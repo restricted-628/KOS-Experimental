@@ -19,6 +19,7 @@
 #define ASQL_RELEASE 11u
 #define ASQL_QUERY 12u
 #define ASQL_STOP_ALL 13u
+#define ASQL_MIX 14u
 #define ASQL_PENDING 1
 #define ASQL_DECLINED 2
 #define ASQL_INVALID -1

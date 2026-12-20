@@ -129,6 +129,13 @@ int main(int argc,char **argv) {
                 aica_music_live_service(music,100);
                 CHECK(br[0].voice_refs==1 && music->music.voices[0].state==AICA_MUSIC_HELD);
                 CHECK(music->backend.start_token[0]==1 && writes>0);
+                uint32_t mix[4]={0,AICA_MIX_PAN,50,AICA_MIX_LIVE}, query[4]={0};
+                CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,mix)<0 && errno==ENOTSUP);
+                features|=AICA_DRIVER_FEATURE_CHANNEL_MIX;
+                CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,mix)>=0);finish(&o);
+                aica_music_live_service(music,120);
+                CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_INSPECT,0,1,query)>=0);finish(&o);
+                CHECK(o.client.receipt.snapshot.mix[AICA_MIX_PAN]==50);
                 CHECK(aica_music_owner_quiesce(&o)>=0);finish(&o);
                 CHECK(!br[0].producer_refs && br[0].voice_refs==1 && music->bank.leases[0][0]==1);
                 CHECK(o.client.admission_closed && music->backend.claimed && reserved==64 && attached==64 && !closed);

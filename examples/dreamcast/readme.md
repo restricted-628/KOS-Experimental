@@ -319,6 +319,7 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [spu-transfer](sound/spu-transfer/) — Validates queued DMA and exact-byte PIO sound-RAM upload and readback requests
   - [stereo-sq](sound/stereo-sq/) — **Writes AICA RAM** — Test stereo PCM16 transfers to two scratch ranges
   - [stream-service](sound/stream-service/) — Runs checked stream polling on one optional thread with caller-owned stack storage and bounded ownership teardown
+  - [sound-project](sound/sound-project/) — Stage a pack in the background, fade stems and mix marked cues with libSND
   - [stream-status](sound/stream-status/) — Exercises checked streaming, silence-padded short reads, live controls, progress, underrun accounting, and bounded teardown without external assets
   - [stream_lr_test](sound/stream_lr_test/) — Listen for a left-only 440 Hz tone and inspect the played-byte estimate and underruns
 

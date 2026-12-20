@@ -79,9 +79,14 @@ typedef char aica_channel_status_region_must_fit[
     AICA_MEM_CHANNEL_STATUS + 64 * sizeof(aica_channel_status_ext_t) <=
     AICA_RAM_START ? 1 : -1];
 
+#ifndef AICA_NO_MUSIC
+static uint32_t work_start;
 static aica_music_live_t *const music = (aica_music_live_t *)AICA_MEM_MUSIC_STATE;
+#endif
+#ifndef AICA_NO_SEQUENCE
 static asq_resource_runtime_t *const sequence_resources =
     (asq_resource_runtime_t *)AICA_MEM_SEQUENCE_STATE;
+#endif
 
 #ifndef AICA_DRIVER_FINITE_STOPS
 #define AICA_DRIVER_FINITE_STOPS ((volatile aica_finite_stop_t *)AICA_MEM_FINITE_STOPS)
@@ -109,6 +114,7 @@ static aica_observer_t observer = {
     (volatile aica_completion_channel_t *)AICA_MEM_COMPLETION_CHANNELS,
     aica_get_loop_end, timed_stops
 };
+#ifndef AICA_NO_BANKS
 static const uint8_t *bank_map(uint32_t address, uint32_t bytes) {
     (void)bytes; /* Registry validates the complete retail extent first. */
     return (const uint8_t *)(uintptr_t)address;
@@ -118,6 +124,7 @@ static aica_bank_registry_t banks = {
     .records = (volatile aica_bank_record_t *)AICA_MEM_BANK_RECORDS,
     .map = bank_map
 };
+#endif
 _Static_assert(AICA_MEM_CHANNEL_STATUS + 64 * sizeof(aica_channel_status_ext_t)
                <= AICA_MEM_OBSERVATION_HEADER, "observation after legacy status");
 _Static_assert(AICA_MEM_OBSERVATION_END <= AICA_RAM_START,
@@ -263,20 +270,35 @@ static void respond_with_driver_info(uint32 command_id, uint32 action_result) {
     response->misc[0] = action_result;
     info->protocol_version = AICA_DRIVER_PROTOCOL_VERSION;
     info->firmware_version = AICA_DRIVER_FIRMWARE_VERSION;
-    const uint32 prior_features = AICA_DRIVER_FEATURE_SYNC_CHANNELS |
+    enum { driver_features =
+                     AICA_DRIVER_FEATURE_SYNC_STOP | AICA_DRIVER_FEATURE_SYNC_CHANNELS |
                      AICA_DRIVER_FEATURE_VALIDATION |
                      AICA_DRIVER_FEATURE_POSITION |
                      AICA_DRIVER_FEATURE_CHANNEL_CONTROL |
+#ifndef AICA_NO_BANKS
                      AICA_DRIVER_FEATURE_BANK_REGISTRY | AICA_DRIVER_FEATURE_BANK_LAYERS |
-                     AICA_DRIVER_FEATURE_MUSIC | AICA_DRIVER_FEATURE_MIDI_INPUT |
+#endif
+#ifndef AICA_NO_MUSIC
+                     AICA_DRIVER_FEATURE_MUSIC | AICA_DRIVER_FEATURE_SERVICE_GATE |
+                     AICA_DRIVER_FEATURE_CHANNEL_MIX |
+#endif
+#ifndef AICA_NO_MIDI
+                     AICA_DRIVER_FEATURE_MIDI_INPUT | AICA_DRIVER_FEATURE_MIDI_OUTPUT |
+#endif
+#ifndef AICA_NO_SEQUENCE
                      AICA_DRIVER_FEATURE_SEQUENCE_RESOURCE |
                      AICA_DRIVER_FEATURE_SEQUENCE_CONTROL |
-                     AICA_DRIVER_FEATURE_OBSERVATION | AICA_DRIVER_FEATURE_COMPLETION;
-    info->features = prior_features | AICA_DRIVER_FEATURE_OBSERVATION_TL |
+#endif
+                     AICA_DRIVER_FEATURE_OBSERVATION | AICA_DRIVER_FEATURE_COMPLETION |
+                     AICA_DRIVER_FEATURE_OBSERVATION_TL |
                      AICA_DRIVER_FEATURE_FINITE_STOP |
                      AICA_DRIVER_FEATURE_OBSERVATION_FAST_RELEASE |
                      AICA_DRIVER_FEATURE_OBSERVATION_TIMED_STOP |
-                     AICA_DRIVER_FEATURE_STOP_ALL;
+                     AICA_DRIVER_FEATURE_STOP_ALL };
+#ifdef AICA_EXPECTED_FEATURES
+    _Static_assert(driver_features == AICA_EXPECTED_FEATURES, "firmware profile mismatch");
+#endif
+    info->features = driver_features;
     info->uptime_ms = timer;
     info->commands_processed = commands_processed;
     info->commands_rejected = commands_rejected;
@@ -483,9 +505,28 @@ void aica_music_hw_apply(unsigned channel, unsigned operation,
 int aica_music_hw_invalidate(uint32_t low, uint32_t high) {
     return aica_observer_external(&observer,low,high);
 }
+static int music_intersects(uint32_t low, uint32_t high) {
+#ifdef AICA_NO_MUSIC
+    (void)low;
+    (void)high;
+    return 0;
+#else
+    return aica_music_live_intersects(music, low, high);
+#endif
+}
+
+static int music_owns(unsigned channel) {
+#ifdef AICA_NO_MUSIC
+    (void)channel;
+    return 0;
+#else
+    return aica_music_live_owned(music, channel);
+#endif
+}
+
 static uint32_t checked_channel_apply(uint32_t channel,
     const aica_channel_control_t *control, int observed) {
-    if(channel>=64 || aica_music_live_owned(music,channel))
+    if(channel>=64 || music_owns(channel))
         return AICA_OBSERVATION_BAD_CONFIG;
     uint32_t start_flags = control->start_flags;
     switch(control->operation) {
@@ -573,7 +614,7 @@ int process_chn(uint32 chn, aica_channel_t *chndat) {
                    raw clients while the dedicated command covers all 64. */
                 if(!chn)
                     return 0;
-                aica_sync_play(chn, 0);
+                aica_sync_keys(chn, 0, AICA_CHANNEL_KEYONB);
                 for(selected = 0; selected < 32; ++selected)
                     if(chn & ((uint32)1 << selected))
                         status_refresh(selected);
@@ -638,19 +679,28 @@ int process_chn(uint32 chn, aica_channel_t *chndat) {
 }
 
 static uint32 force_stop_all(void) {
+#ifndef AICA_NO_MUSIC
+#ifndef AICA_NO_SEQUENCE
     asql_t *control = &sequence_resources->control;
-    if(music->wire.pending || control->pending)
+    if(control->pending || music->wire.pending)
         return AICA_DRIVER_ACTION_BUSY;
     if(music->wire.faulted || music->music.faulted || control->faulted)
         return AICA_DRIVER_ACTION_FAULT;
     if(asql_stop_all(control))
         return AICA_DRIVER_ACTION_FAULT;
+#else
+    if(music->wire.pending)
+        return AICA_DRIVER_ACTION_BUSY;
+    if(music->wire.faulted || music->music.faulted)
+        return AICA_DRIVER_ACTION_FAULT;
+#endif
 
     for(unsigned i = 0; i < 8; ++i) {
         const aica_music_port_t *port = &music->music.ports[i];
         if(port->open)
             aica_music_silence(&music->music, i, port->generation, 0);
     }
+#endif
     for(unsigned channel = 0; channel < 64; ++channel) {
         if(!channel_statuses[channel].configured)
             continue;
@@ -660,7 +710,11 @@ static uint32 force_stop_all(void) {
         status_refresh(channel);
         aica_observer_mark_stopped(&observer, channel);
     }
-    return music->music.faulted ? AICA_DRIVER_ACTION_FAULT : AICA_DRIVER_ACTION_APPLIED;
+#ifndef AICA_NO_MUSIC
+    if(music->music.faulted)
+        return AICA_DRIVER_ACTION_FAULT;
+#endif
+    return AICA_DRIVER_ACTION_APPLIED;
 }
 
 /* Dispatch a copied, size-bounded packet. */
@@ -687,8 +741,8 @@ static void process_packet(aica_cmd_t *pkt, uint32 size) {
                 uint32 operation = channel->cmd & AICA_CH_CMD_MASK;
                 int group = operation == AICA_CH_CMD_START &&
                             (channel->cmd & AICA_CH_START_SYNC);
-                if((!group && (pkt->cmd_id >= 64 || aica_music_live_owned(music,pkt->cmd_id))) ||
-                   (group && aica_music_live_intersects(music,pkt->cmd_id,0)) ||
+                if((!group && (pkt->cmd_id >= 64 || music_owns(pkt->cmd_id))) ||
+                   (group && music_intersects(pkt->cmd_id,0)) ||
                    !process_chn(pkt->cmd_id, channel))
                     ++commands_rejected;
                 else if(group) {
@@ -708,23 +762,30 @@ static void process_packet(aica_cmd_t *pkt, uint32 size) {
                 ++commands_rejected;
             break;
         case AICA_CMD_SYNC_CLOCK:
+#ifndef AICA_NO_MUSIC
             if(music->wire.protected_ports) { ++commands_rejected;break; }
+#endif
             if(size == sizeof(aica_cmd_t) / sizeof(uint32)) {
                 timer = 0;
+#ifndef AICA_NO_MUSIC
+                work_start=0;
                 aica_music_clock_rebase(&music->backend);
+#endif
             }
             else
                 ++commands_rejected;
             break;
+        case AICA_CMD_STOP_CHANNELS:
         case AICA_CMD_SYNC_CHANNELS:
             if(size == AICA_CMDSTR_CHANNEL_MASK_SIZE) {
                 aica_channel_mask_t *mask =
                     (aica_channel_mask_t *)pkt->cmd_data;
                 if((mask->low || mask->high) &&
-                   !aica_music_live_intersects(music,mask->low,mask->high)) {
+                   !music_intersects(mask->low,mask->high)) {
                     uint32 channel;
 
-                    aica_sync_play(mask->low, mask->high);
+                    aica_sync_keys(mask->low, mask->high,
+                                   pkt->cmd == AICA_CMD_SYNC_CHANNELS ? AICA_CHANNEL_KEYONB : 0);
                     for(channel = 0; channel < 64; ++channel) {
                         uint32 selected = channel < 32 ?
                             (mask->low & ((uint32)1 << channel)) :
@@ -757,7 +818,7 @@ static void process_packet(aica_cmd_t *pkt, uint32 size) {
             break;
         case AICA_CMD_CHANNEL_CONTROL:
             if(size == AICA_CMDSTR_CHANNEL_CONTROL_SIZE && pkt->cmd_id < 64 &&
-               !aica_music_live_owned(music,pkt->cmd_id)) {
+               !music_owns(pkt->cmd_id)) {
                 aica_channel_control_t *control =
                     (aica_channel_control_t *)pkt->cmd_data;
                 if(!process_channel_control(pkt->cmd_id, control))
@@ -775,6 +836,7 @@ static void process_packet(aica_cmd_t *pkt, uint32 size) {
             if(!aica_observer_command(&observer, pkt, timer))
                 ++commands_rejected;
             break;
+#ifndef AICA_NO_SEQUENCE
         case ASQ_WIRE_COMMAND:
             if(!observer.header->ready || observer.header->sequence==UINT32_MAX ||
                !asq_wire_command(&sequence_resources->wire,pkt,observer.header->active_session))
@@ -786,16 +848,21 @@ static void process_packet(aica_cmd_t *pkt, uint32 size) {
                !asql_command(&sequence_resources->control,pkt,observer.header->active_session))
                 ++commands_rejected;
             break;
+#endif
+#ifndef AICA_NO_MUSIC
         case AICA_MUSIC_WIRE_COMMAND:
             if(!observer.header->ready || observer.header->sequence==UINT32_MAX ||
                !aica_music_live_command(music,pkt,observer.header->active_session))
                 ++commands_rejected;
             break;
+#endif
+#ifndef AICA_NO_BANKS
         case AICA_CMD_BANK_REGISTER:
         case AICA_CMD_BANK_UNREGISTER:
             if(!aica_bank_registry_command(&banks, pkt, observer.header->active_session))
                 ++commands_rejected;
             break;
+#endif
         default:
             ++commands_rejected;
             break;
@@ -894,18 +961,48 @@ static void refresh_channel(uint32 channel) {
                               aica_get_loop_end() : 0);
 }
 
+#ifndef AICA_NO_MUSIC
+_Static_assert(AICA_MEM_CLOCK + 4 <= AICA_MEM_SERVICE_REQUEST &&
+               AICA_MEM_SERVICE_REQUEST + 4 <= AICA_MEM_SERVICE_ACK &&
+               AICA_MEM_SERVICE_ACK + 4 <= AICA_MEM_FINITE_STOPS,
+               "service words must fit in the clock page");
+
+/* Only the main loop calls this, outside every command, observer and
+   resident service. A cancelled pause can be skipped entirely. Echo
+   the newer release even in that case so the next pause can proceed. */
+static int service_parked(uint32 request, volatile uint32 *ack, uint32 *last) {
+    if(request != *last) {
+        *last = request;
+        *ack = request | (music->backend.claimed ? AICA_SERVICE_CLAIMED : 0);
+    }
+    return request & 1u;
+}
+#endif
+
 int arm_main(void) {
     int i;
     uint32 j;
 
+#ifndef AICA_NO_MUSIC
+    volatile uint32 *request = (volatile uint32 *)AICA_MEM_SERVICE_REQUEST;
+    volatile uint32 *ack = (volatile uint32 *)AICA_MEM_SERVICE_ACK;
+    uint32 last = 0;
+    *ack = 0;
+#endif
     aica_observer_init(&observer);
+#ifndef AICA_NO_BANKS
     aica_bank_registry_init(&banks);
+#endif
+#ifndef AICA_NO_MUSIC
     aica_music_live_init(music,&banks,
         (volatile aica_music_receipt_t *)AICA_MEM_MUSIC_RECEIPT);
+#endif
+#ifndef AICA_NO_SEQUENCE
     asq_resource_runtime_init(sequence_resources,
         (volatile asq_receipt_t *)AICA_MEM_SEQUENCE_RECEIPT);
     asq_resource_control_init(sequence_resources,music,&banks,
         (volatile asql_receipt_t *)AICA_MEM_SEQUENCE_CONTROL_RECEIPT);
+#endif
     commands_processed = 0;
     commands_rejected = 0;
     malformed_packets = 0;
@@ -951,6 +1048,13 @@ int arm_main(void) {
 
     /* Wait for a command */
     for(; ;) {
+#ifndef AICA_NO_MUSIC
+        if(service_parked(*request, ack, &last)) {
+            timer_wait(1);
+            continue;
+        }
+        work_start=timer;
+#endif
         /* Update channel position counters and coherent public status. */
         for(i = 0; i < 64; i++)
             refresh_channel(i);
@@ -959,16 +1063,29 @@ int arm_main(void) {
         if(q_cmd->process_ok)
             process_cmd_queue();
 
+#ifndef AICA_NO_BANKS
         /* One aggregate, fair budget; registration never scans all banks here. */
         aica_bank_registry_service(&banks);
+#endif
+#ifndef AICA_NO_MUSIC
         aica_music_live_service(music,timer);
+#endif
+#ifndef AICA_NO_SEQUENCE
         asq_wire_service(&sequence_resources->wire);
         asql_service(&sequence_resources->control,timer);
+#endif
 
 #ifdef AICA_FLYCAST_PCM16_PAUSE
         flycast_cut_service();
 #endif
 
+#ifndef AICA_NO_MUSIC
+        /* Exclude the idle wait and DSP park. Clock sync restarts this sample. */
+        music->wire.work_ticks=timer-work_start;
+        if(music->wire.work_ticks>music->wire.peak_ticks)
+            music->wire.peak_ticks=music->wire.work_ticks;
+        ++music->wire.passes;
+#endif
         /* Little delay to prevent memory lock */
         timer_wait(10);
     }

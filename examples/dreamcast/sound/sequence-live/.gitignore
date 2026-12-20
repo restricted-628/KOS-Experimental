@@ -3,3 +3,6 @@
 *.map
 bank.h
 score.h
+
+/aica-client-*.d
+/main.d

@@ -2,3 +2,5 @@ dsp-build-test
 dsp-build-sanitize
 effects-test
 effects-sanitize
+
+*.dSYM/

@@ -125,7 +125,41 @@ static void failure_tests(void) {
     CHECK(aica_music_message(&m,0,g,0x90,128,0,0)==AICA_MUSIC_INVALID);
     CHECK(aica_music_message(&m,0,g,0x90,60,127,32)==AICA_MUSIC_INVALID);
 }
+static void channel_mix(void) {
+    init(4);
+    const uint32_t values[]={32,0,14,8,127,127};
+    uint32_t args[4]={15,0,0,AICA_MIX_FUTURE};
+    message(0x9f,60,127,1);
+    aica_channel_config_t original=outputs[0];
+    for(unsigned field=0;field<6;field++) {
+        args[1]=field;args[2]=values[field];
+        CHECK(!aica_music_mix(&m,0,g,args));
+    }
+    CHECK(!aica_music_message(&m,0,g,0x9f,61,127,1));
+    CHECK(aica_music_service(&m,0)==4 && aica_music_service(&m,0)==3);
+    CHECK(m.queue_peak==7 && outputs[1].vol==64 && !outputs[1].pan);
+    CHECK(outputs[1].effect_channel==14 && outputs[1].effect_send==8);
+    CHECK(outputs[1].pitch_lfo_depth==7 && outputs[1].amplitude_lfo_depth==7);
+    message(0xef,0,64,0); /* Force a refresh of both notes. */
+    CHECK(!memcmp(&original,&outputs[0],sizeof(original)));
+    message(0x90,62,127,1);
+    args[1]=AICA_MIX_BUS;args[2]=3;args[3]=AICA_MIX_LIVE;
+    CHECK(!aica_music_mix(&m,0,g,args) && aica_music_service(&m,1)==1);
+    CHECK(outputs[0].effect_channel==3 && outputs[1].effect_channel==3);
+    CHECK(!outputs[2].effect_channel && outputs[0].vol==original.vol && outputs[1].vol==64);
+    message(0xbf,7,127,0);
+    CHECK(outputs[0].vol==255 && outputs[1].vol==255 && outputs[2].vol==original.vol);
+    message(0xbf,121,0,0);
+    CHECK(outputs[1].vol==original.vol && outputs[1].pan==128 && !outputs[1].effect_send);
+    CHECK(!outputs[1].effect_channel && !outputs[1].amplitude_lfo_depth);
+    args[2]=17;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
+    args[2]=16;CHECK(aica_music_mix(&m,0,g+1,args)==AICA_MUSIC_INVALID);
+    args[3]=2;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
+    args[3]=0;args[0]=16;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
+    args[0]=0;args[1]=6;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
+}
 int main(void) {
+    channel_mix();
     pitch_tests();music_tests();failure_tests();
     printf("resident music: %u checks PASS; engine bytes=%zu\n",checks,sizeof(m));return 0;
 }

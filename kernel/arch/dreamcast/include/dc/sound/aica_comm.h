@@ -224,6 +224,7 @@ typedef struct aica_driver_info {
     \brief                               Negotiated firmware feature flags
     @{
 */
+#define AICA_DRIVER_FEATURE_SYNC_STOP 0x00020000u
 #define AICA_DRIVER_FEATURE_SYNC_CHANNELS 0x00000001
 #define AICA_DRIVER_FEATURE_VALIDATION    0x00000002
 #define AICA_DRIVER_FEATURE_POSITION      0x00000004
@@ -239,6 +240,7 @@ typedef struct aica_driver_info {
 #define AICA_CMD_CHAN       0x00000002  /**< \brief Perform a wavetable action   */
 #define AICA_CMD_SYNC_CLOCK 0x00000003  /**< \brief Reset the millisecond clock  */
 #define AICA_CMD_SYNC_CHANNELS 0x00000004 /**< \brief Key on a 64-channel mask */
+#define AICA_CMD_STOP_CHANNELS 0x00000011 /**< \brief Key off a 64-channel mask */
 #define AICA_CMD_QUERY_DRIVER 0x00000005 /**< \brief Query firmware capabilities */
 #define AICA_CMD_CHANNEL_CONTROL 0x00000006 /**< \brief Checked full channel control */
 /** @} */

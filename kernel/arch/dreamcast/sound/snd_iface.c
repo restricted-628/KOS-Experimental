@@ -25,6 +25,7 @@
 #include <dc/g2bus.h>
 #include <dc/spu.h>
 #include <dc/sound/sound.h>
+#include <dc/sound/dsp.h>
 
 #include "arm/aica_cmd_iface.h"
 #include "snd_iface_internal.h"
@@ -43,6 +44,9 @@ static mutex_t queue_proc_mutex = RECURSIVE_MUTEX_INITIALIZER;
 static mutex_t response_mutex = RECURSIVE_MUTEX_INITIALIZER;
 static uint32_t next_command_id = 1;
 static uint32_t driver_features;
+/* Serialized by queue_proc_mutex. Never reuse an acknowledgment within
+   one firmware lifetime, including after a timed-out pause. */
+static uint32_t service_ticket;
 
 static snd_driver_error_callback_t driver_error_callback;
 static _Thread_local bool delivering_driver_error;
@@ -80,6 +84,14 @@ static int report_driver_error(const char *operation, int result) {
     return result;
 }
 
+_Static_assert(SND_DRIVER_FEATURE_MIDI_OUTPUT == AICA_DRIVER_FEATURE_MIDI_OUTPUT,
+               "MIDI output capability mismatch");
+_Static_assert(SND_DRIVER_FEATURE_CHANNEL_MIX == AICA_DRIVER_FEATURE_CHANNEL_MIX,
+               "music mix capability mismatch");
+_Static_assert(SND_DRIVER_FEATURE_SERVICE_GATE == AICA_DRIVER_FEATURE_SERVICE_GATE,
+               "resident service gate capability mismatch");
+_Static_assert(SND_DRIVER_FEATURE_SYNC_STOP == AICA_DRIVER_FEATURE_SYNC_STOP,
+               "synchronized stop capability mismatch");
 _Static_assert(SND_DRIVER_FEATURE_SYNC_CHANNELS ==
                AICA_DRIVER_FEATURE_SYNC_CHANNELS,
                "synchronized-channel capability ABI");
@@ -308,7 +320,52 @@ bool snd_iface_is_initialized(void) {
     return initted != 0;
 }
 
-int snd_iface_exclusive_begin(uint32_t timeout_ms) {
+static int service_wait(uint64_t deadline, bool *claimed) {
+    for(;;) {
+        uint32_t ack = g2_read_32(SPU_RAM_UNCACHED_BASE + AICA_MEM_SERVICE_ACK);
+        if((ack & ~AICA_SERVICE_CLAIMED) == service_ticket) {
+            if(claimed)
+                *claimed = (ack & AICA_SERVICE_CLAIMED) != 0;
+            return 0;
+        }
+        if(timer_ms_gettime64() >= deadline) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        thd_pass();
+    }
+}
+
+static void service_advance(void) {
+    ++service_ticket;
+    g2_write_32(SPU_RAM_UNCACHED_BASE + AICA_MEM_SERVICE_REQUEST, service_ticket);
+}
+
+int snd_dsp_wait_resume(uint32_t timeout_ms) {
+    if(!timeout_ms || irq_inside_int()) {
+        errno = !timeout_ms ? EINVAL : EPERM;
+        return -1;
+    }
+    uint64_t deadline = timer_ms_gettime64() + timeout_ms;
+    if(mutex_lock_timed(&queue_proc_mutex, timeout_ms) < 0)
+        return -1;
+
+    int rc = -1;
+    if(!initted)
+        errno = ENODEV;
+    else if(!(driver_features & AICA_DRIVER_FEATURE_MUSIC))
+        rc = 0;
+    else if(!(driver_features & AICA_DRIVER_FEATURE_SERVICE_GATE))
+        errno = ENOTSUP;
+    else if(service_ticket & 1u)
+        errno = EBUSY;
+    else
+        rc = service_wait(deadline, NULL);
+    mutex_unlock(&queue_proc_mutex);
+    return rc;
+}
+
+int snd_iface_exclusive_begin(uint32_t timeout_ms, bool *claimed) {
     uint64_t deadline;
     bool empty;
     bool processing;
@@ -348,6 +405,32 @@ int snd_iface_exclusive_begin(uint32_t timeout_ms) {
         thd_pass();
     }
 
+    *claimed = false;
+    if(driver_features & AICA_DRIVER_FEATURE_MUSIC) {
+        if(!(driver_features & AICA_DRIVER_FEATURE_SERVICE_GATE)) {
+            errno = ENOTSUP;
+            goto fail;
+        }
+        if(service_ticket & 1u) {
+            errno = EBUSY;
+            goto fail;
+        }
+        if(service_ticket >= AICA_SERVICE_CLAIMED - 2u) {
+            errno = EOVERFLOW;
+            goto fail;
+        }
+        /* Wait out an earlier release before issuing a distinct pause.
+           No SH-4 producer can enqueue while this mutex is held. */
+        if(service_wait(deadline, NULL) < 0)
+            goto fail;
+        service_advance();
+        if(service_wait(deadline, claimed) < 0) {
+            service_advance(); /* Cancel even if ARM has not seen the pause. */
+            goto fail;
+        }
+        return 0;
+    }
+
     /* No producer can enter snd_sh4_to_aica() while this recursive mutex is
        held. Emptying the queue first means the ARM has finished the last
        admitted command before processing is paused. */
@@ -361,8 +444,11 @@ fail:
 }
 
 void snd_iface_exclusive_end(void) {
-    g2_write_32(SPU_RAM_UNCACHED_BASE + AICA_MEM_CMD_QUEUE +
-                offsetof(aica_queue_t, process_ok), 1);
+    if(service_ticket & 1u)
+        service_advance();
+    else
+        g2_write_32(SPU_RAM_UNCACHED_BASE + AICA_MEM_CMD_QUEUE +
+                    offsetof(aica_queue_t, process_ok), 1);
     mutex_unlock(&queue_proc_mutex);
 }
 
@@ -439,6 +525,7 @@ static int snd_driver_init_in_transition(void) {
 
         initted = 1;
         driver_features = 0;
+        service_ticket = 0;
         /* Firmware initialization can outlast the initial scheduling delay.
            Wait for both queues before admitting one status request, sharing
            the existing budget with that request. ENODEV after admission is
@@ -531,6 +618,7 @@ int snd_shutdown_in_transition(void) {
         snd_dsp_system_shutdown();
         initted = 0;
         driver_features = 0;
+        service_ticket = 0;
         return snd_mem_reconfigure_shutdown();
     }
     return 0;
@@ -670,7 +758,7 @@ int snd_driver_has_pending_commands(bool *pending) {
     return 0;
 }
 
-int snd_channels_start_sync(uint64_t channels) {
+static int channels_sync(uint64_t channels, uint32_t command, uint32_t feature) {
     AICA_CMDSTR_CHANNEL_MASK(tmp, cmd, mask);
 
     if(!initted) {
@@ -678,7 +766,7 @@ int snd_channels_start_sync(uint64_t channels) {
         return -1;
     }
 
-    if(!(driver_features & SND_DRIVER_FEATURE_SYNC_CHANNELS)) {
+    if(!(driver_features & feature)) {
         errno = ENOTSUP;
         return -1;
     }
@@ -690,10 +778,18 @@ int snd_channels_start_sync(uint64_t channels) {
 
     memset(tmp, 0, sizeof(tmp));
     cmd->size = AICA_CMDSTR_CHANNEL_MASK_SIZE;
-    cmd->cmd = AICA_CMD_SYNC_CHANNELS;
+    cmd->cmd = command;
     mask->low = (uint32_t)channels;
     mask->high = (uint32_t)(channels >> 32);
     return snd_sh4_to_aica(tmp, cmd->size);
+}
+
+int snd_channels_start_sync(uint64_t channels) {
+    return channels_sync(channels, AICA_CMD_SYNC_CHANNELS, SND_DRIVER_FEATURE_SYNC_CHANNELS);
+}
+
+int snd_channels_stop_sync(uint64_t channels) {
+    return channels_sync(channels, AICA_CMD_STOP_CHANNELS, SND_DRIVER_FEATURE_SYNC_STOP);
 }
 
 int snd_channel_config_init(snd_channel_config_t *config) {

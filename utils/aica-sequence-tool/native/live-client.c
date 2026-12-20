@@ -7,12 +7,13 @@ static int session(asql_client_t *c) {
     return active==c->session?1:lost(c);
 }
 static int valid(unsigned op,unsigned p,uint32_t g,const uint32_t *a) {
-    if(!a || op<ASQL_BIND || op>ASQL_STOP_ALL) return 0;
+    if(!a || op<ASQL_BIND || op>ASQL_MIX) return 0;
     if(op==ASQL_STOP_ALL) return !p && !g && zero(a,4);
     if(p>=8 || !g) return 0;
     if(op==ASQL_PLAY || op==ASQL_CHAIN) return a[0]<8 && a[1] && a[2]<128 && a[3]<(op==ASQL_PLAY?32u:1u);
     if(op==ASQL_SPEED) return (int32_t)a[0]>=-4032 && (int32_t)a[0]<=8191 && a[1]<=32767 && zero(a+2,2);
     if(op==ASQL_BEAT) return a[0]<=1 && a[1]<=(a[0]?3u:6u) && zero(a+2,2);
+    if(op==ASQL_MIX) return aica_music_mix_valid(a);
     if(op==ASQL_RELEASE) return a[0]<=1 && zero(a+1,3);
     return zero(a,4);
 }

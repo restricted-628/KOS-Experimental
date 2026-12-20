@@ -47,7 +47,7 @@ static int queue_delayed_start(int channel,
 }
 
 static int wait_for_snapshots(snd_channel_status_ex_t *left,
-                              snd_channel_status_ex_t *right) {
+                              snd_channel_status_ex_t *right, bool playing) {
     uint64_t deadline = timer_ms_gettime64() + 100;
 
     do {
@@ -62,6 +62,7 @@ static int wait_for_snapshots(snd_channel_status_ex_t *left,
             if(right_result < 0 && errno != EAGAIN)
                 return -1;
             if(right_result == 0 && left->configured && right->configured &&
+               left->playing == playing && right->playing == playing &&
                left->config.pan == 0 && right->config.pan == 255 &&
                left->config.envelope.attack_rate == 24 &&
                right->config.envelope.release_rate == 20)
@@ -165,13 +166,25 @@ int main(int argc, char **argv) {
     }
 
     snd_sh4_to_aica_start();
-    if(wait_for_snapshots(&left_status, &right_status) < 0) {
+    if(wait_for_snapshots(&left_status, &right_status, true) < 0) {
         perror("checked channel snapshot");
         goto cleanup;
     }
 
-    puts("Channels 31 and 32 started from one synchronized key-on.");
+    puts("Observed channels 31 and 32 keyed on after one group start.");
     thd_sleep(2000);
+    if(driver_status.features & SND_DRIVER_FEATURE_SYNC_STOP) {
+        if(snd_channels_stop_sync((UINT64_C(1) << LEFT_CHANNEL) |
+                                  (UINT64_C(1) << RIGHT_CHANNEL)) < 0) {
+            perror("synchronized key-off");
+            goto cleanup;
+        }
+        if(wait_for_snapshots(&left_status, &right_status, false) < 0) {
+            perror("checked key-off snapshot");
+            goto cleanup;
+        }
+        puts("Observed both channels keyed off after one group stop.");
+    }
     result = EXIT_SUCCESS;
 
 cleanup:
@@ -179,8 +192,8 @@ cleanup:
         snd_channel_stop(LEFT_CHANNEL);
     if(allocated > RIGHT_CHANNEL)
         snd_channel_stop(RIGHT_CHANNEL);
-    if(sample_address)
-        snd_mem_free(sample_address);
+    /* Keep the sample allocation until snd_shutdown disables the SPU.
+       Neither a queued stop nor a key-off snapshot proves final fetch. */
 
     while(allocated)
         snd_sfx_chn_free(channels[--allocated]);

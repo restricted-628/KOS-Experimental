@@ -125,7 +125,9 @@ int aica_music_live_command(aica_music_live_t *s, const aica_cmd_t *p, uint32_t 
 void aica_music_live_service(aica_music_live_t *s, uint32_t tick) {
     uint32_t elapsed=aica_music_clock_step(&s->backend,tick);
     if(s->wire.faulted) fault(s);
-    aica_music_wire_service_input(&s->wire, aica_midi_input_read);
+#ifndef AICA_NO_MIDI
+    aica_music_wire_service_input(&s->wire, aica_midi_input_read, aica_midi_output_write);
+#endif
     aica_music_service(&s->music,elapsed);
     aica_music_wire_service(&s->wire);
     s->backend.quiesced=s->music.quiescing;

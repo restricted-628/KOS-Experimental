@@ -3,6 +3,7 @@
 #undef main
 #include "live-owner.h"
 #include <dc/sound/aica_sequence_resource.h>
+#include <dc/sound/aica_music_live.h>
 #include <dc/sound/aica_observation.h>
 #include <errno.h>
 static asql_owner_t host;
@@ -63,6 +64,14 @@ int main(int argc,char **argv) {
     }
     step(0);C(asql_owner_poll(&host)==1 && asql_owner_consume(&host)==0);
     C(host_command(ASQL_PLAY,play)==0);step(0);for(unsigned i=0;i<5;i++) step(0);
+    const uint32_t mix[4]={0,AICA_MIX_PAN,42,AICA_MIX_LIVE};
+    C(asql_owner_command(&host,ASQL_MIX,0,1,mix)<0 && errno==ENOTSUP);
+    features|=AICA_DRIVER_FEATURE_CHANNEL_MIX;
+    C(mcommand(AICA_MUSIC_WIRE_MIX,0,1,0,AICA_MIX_PAN,7,1)==AICA_MUSIC_BUSY);
+    C(host_command(ASQL_MIX,mix)==0);
+    step(0);
+    C(mcommand(AICA_MUSIC_WIRE_INSPECT,0,1,0,0,0,0)==0);
+    C(mr.snapshot.bound_ports==1 && mr.snapshot.mix[AICA_MIX_PAN]==42);
     C(host_command(ASQL_PAUSE,zero)==0);C(asql_owner_command(&host,ASQL_CONTINUE,0,1,zero)==1);
     C(asql_owner_poll(&host)==0 && asql_owner_cancel(&host,0)==1);step(0);
     C(asql_owner_poll(&host)==1 && host.client.receipt.cancelled_result==ASQL_CANCELLED);

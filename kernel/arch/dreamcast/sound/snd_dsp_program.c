@@ -52,6 +52,16 @@ int snd_dsp_program_init(snd_dsp_program_t *program) {
     return 0;
 }
 
+bool snd_dsp_program_uses_ram(const snd_dsp_program_t *program) {
+    if(program) {
+        for(size_t i = 0; i < SND_DSP_STEP_COUNT; ++i) {
+            if(program->steps[i].word[2] & (DSP_PROGRAM_READ | DSP_PROGRAM_WRITE))
+                return true;
+        }
+    }
+    return false;
+}
+
 int snd_dsp_program_validate(const snd_dsp_program_t *program,
                              size_t *required_work_bytes) {
     size_t required;

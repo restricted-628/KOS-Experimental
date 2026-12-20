@@ -135,7 +135,10 @@ def check(args):
             require(Path(name).name == name and name.endswith(".o"), "object name")
             source = mapping.get(name, Path(name).with_suffix(".c"))
             output = temporary / name
-            command = [*common, "-fstack-usage", "-Wall", "-Wextra", "-Werror", "-c", str(source), "-o", str(output)]
+            flags = common
+            if name in args.size_objects.split():
+                flags = ["-Os" if f == "-O2" else f for f in common]
+            command = [*flags, "-fstack-usage", "-Wall", "-Wextra", "-Werror", "-c", str(source), "-o", str(output)]
             subprocess.run(command, cwd=arm, check=True)
             require(Elf(output).allocated() == Elf(arm / name).allocated(), "stack probe differs from built object " + name)
             for line in output.with_suffix(".su").read_text().splitlines():
@@ -153,7 +156,8 @@ def check(args):
     total, end, reserve = sum(size for name, size in frames), elf.symbol("_end")[1], 512
     require(frames and end + total + reserve < 0x10000, "image/BSS plus static stack bound collides with stack top")
     require(0x2a000 + music <= 0x2f000 and 0x2f000 + sequence <= 0x30000, "private state overlap")
-    return {"image_bytes": len(image), "image_sha256": hashlib.sha256(image).hexdigest(),
+    return {"flags": args.flags, "size_objects": args.size_objects.split(),
+            "image_bytes": len(image), "image_sha256": hashlib.sha256(image).hexdigest(),
             "end": end, "stack_top": 65536, "all_c_frames": total, "helper_reserve": reserve,
             "headroom": 65536 - end - total - reserve, "music_bytes": music, "sequence_bytes": sequence}
 
@@ -162,6 +166,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", required=True)
     parser.add_argument("--flags", default="")
+    parser.add_argument("--size-objects", default="")
     parser.add_argument("--includes", default="")
     parser.add_argument("objects", nargs="+")
     try:

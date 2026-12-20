@@ -190,7 +190,15 @@ static void input_words(const uint32_t *words, unsigned count) {
     CHECK(count <= sizeof(midi_words)/sizeof(*midi_words));
     memcpy(midi_words, words, count*sizeof(*words));
     midi_head=0;midi_end=count;
-    aica_music_wire_service_input(&music->wire,aica_midi_input_read);
+    aica_music_wire_service_input(&music->wire,aica_midi_input_read,aica_midi_output_write);
+}
+
+static int output(uint32_t cookie,uint32_t n,uint32_t x,uint32_t y,uint32_t z) {
+    init_packet(AICA_MUSIC_WIRE_COMMAND,16,cookie);
+    data[8]=7;data[9]=AICA_MUSIC_WIRE_OUTPUT;data[11]=1;
+    data[12]=n;data[13]=x;data[14]=y;data[15]=z;
+    dispatch();
+    return music_receipt.result;
 }
 
 static void external_midi(void) {
@@ -230,14 +238,58 @@ static void external_midi(void) {
     input_words((const uint32_t[]){0x80,61,0},3);
     CHECK(music->music.count==5 && e[4].status==0x80);
 
-    input_mode(6,1,0);
+    CHECK(output(6,3,0x90,60,100)==0 && music_receipt.midi.queued==3);
+    CHECK(output(6,3,0x90,60,100)==0 && music->wire.count==3);
+    CHECK(output(7,3,0x80,60,0)==0);
+    CHECK(output(8,3,0x90,61,10)==AICA_MUSIC_BUSY);
+    CHECK(output(9,AICA_MIDI_THRU,1,0,0)==AICA_MUSIC_BUSY);
+    input_words((const uint32_t[]){0x1100},1);
+    CHECK(!midi_written && music->wire.count==6);
+    input_words((const uint32_t[]){0x100},1);
+    CHECK(midi_written==6 && !memcmp(midi_out,(uint8_t[]){0x90,60,100,0x80,60,0},6));
+    CHECK(output(10,AICA_MIDI_THRU,1,0,0)==0);
+    CHECK(output(11,1,0xf8,0,0)==AICA_MUSIC_BUSY);
+    input_words((const uint32_t[]){0xf0,1,2,0xf7,0xf8},5);
+    CHECK(midi_written==11 && !memcmp(midi_out+6,(uint8_t[]){0xf0,1,2,0xf7,0xf8},5));
+    input_words((const uint32_t[]){0x10f8,0x1100},2);
+    CHECK(output(12,0,0,0,0)==0 && music_receipt.midi.thru && music_receipt.midi.queued==1);
+    CHECK(music_receipt.midi.written==11 && music_receipt.midi.overflows==1);
+    input_mode(13,1,0);
+    CHECK(!music->wire.thru && music->wire.dropped==1 && !music->wire.count);
     unsigned before=midi_reads;
     input_words((const uint32_t[]){0x90,64,100},3);
     CHECK(music_receipt.result==0 && midi_reads==before && !music->wire.input_generation);
-    input_mode(7,1,1);
+    input_mode(14,1,1);
     music->wire.protected_ports=1;
-    aica_music_wire_service_input(&music->wire,aica_midi_input_read);
+    aica_music_wire_service_input(&music->wire,aica_midi_input_read,aica_midi_output_write);
     CHECK(midi_reads==before && !music->wire.input_generation);
+}
+
+static void midi_loopback(void) {
+    fresh();
+    registry_header.session=7;
+    registry_records[0]=(aica_bank_record_t){.session=7,.generation=1,.state=AICA_BANK_ACTIVE};
+    request(AICA_MUSIC_WIRE_CLAIM,1,1,0);
+    request(AICA_MUSIC_WIRE_OPEN,2,0,1);
+    input_mode(3,1,1);
+    aica_music_live_service(music,10);
+    const uint8_t pans[]={17,101,64};
+    for(unsigned i=0;i<sizeof(pans);++i) {
+        unsigned cookie=4+3*i;
+        CHECK(!output(cookie,3,0xbf,10,pans[i]));
+        aica_music_live_service(music,11+2*i);
+        CHECK(midi_written==3*(i+1));
+        const uint8_t *tx=midi_out+3*i;
+        input_words((const uint32_t[]){tx[0],tx[1],tx[2]},3);
+        aica_music_live_service(music,12+2*i);
+        init_packet(AICA_MUSIC_WIRE_COMMAND,16,cookie+1);
+        data[8]=7;data[9]=AICA_MUSIC_WIRE_INSPECT;data[11]=1;data[12]=15;
+        dispatch();
+        CHECK(!music_receipt.result && music_receipt.snapshot.mix[AICA_MIX_PAN]==pans[i]);
+        CHECK(!output(cookie+2,AICA_MIDI_STATUS,0,0,0));
+        CHECK(music_receipt.midi.written==midi_written && !music_receipt.midi.dropped &&
+              !music_receipt.midi.overflows && !music_receipt.midi.queued);
+    }
 }
 
 static void coordinated_stop(void) {
@@ -290,6 +342,7 @@ static void coordinated_stop(void) {
 int main(void) {
     observation_regression();clocks();claims();backend_and_guards();sequence_publication();sequence_controls();
     external_midi();
+    midi_loopback();
     coordinated_stop();
     printf("LIVE music: %u actual-C checks passed; no hardware/retirement proof\n",checks);
     return 0;

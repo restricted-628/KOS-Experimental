@@ -68,8 +68,22 @@ int main(void) {
     REQUIRE(command(ASQL_PLAY,0,1,0,20)==0);thd_sleep(100);
     REQUIRE(command(ASQL_QUERY,0,0,0,0)==0 && sequences.client.receipt.notes==20);
     memset(args,0,sizeof(args));
-    REQUIRE(aica_music_owner_command(&music,AICA_MUSIC_WIRE_QUERY,0,1,args)>=0 && await_music()==0);
-    REQUIRE(music.client.receipt.active>0);
+    /* Read through the music owner. Only the sequence owner may change
+       this port. Admission can precede both dispatch and hardware updates. */
+    REQUIRE(command(ASQL_MIX,0,AICA_MIX_PAN,40,AICA_MIX_LIVE)==0);
+    deadline=timer_ms_gettime64()+1000;
+    const aica_music_receipt_t *report=&music.client.receipt;
+    const aica_music_snapshot_t *channel=&report->snapshot;
+    do {
+        REQUIRE(aica_music_owner_command(&music,AICA_MUSIC_WIRE_INSPECT,0,1,args)>=0 && await_music()==0);
+        REQUIRE(timer_ms_gettime64()<deadline);
+    } while(report->queued || report->updates_pending);
+    REQUIRE(channel->mix[AICA_MIX_PAN]==40 && channel->voices==report->active && channel->voices);
+    REQUIRE(channel->bound_ports==1 && channel->active_channels==1 && channel->passes);
+    printf("CHANNEL MIX PASS voices=%lu peak queue=%lu work=%lu peak=%lu ticks passes=%lu\n",
+           (unsigned long)channel->voices,(unsigned long)channel->queue_peak,
+           (unsigned long)channel->work_ticks,(unsigned long)channel->peak_ticks,
+           (unsigned long)channel->passes);
     REQUIRE(command(ASQL_PAUSE,0,0,0,0)==0);
     uint32_t ticks[2]={sequences.client.receipt.ticks[0],sequences.client.receipt.ticks[1]};
     thd_sleep(100);REQUIRE(command(ASQL_QUERY,0,0,0,0)==0);

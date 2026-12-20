@@ -368,19 +368,21 @@ static void snd_mem_free_locked(snd_block_t *e) {
 
 /* Free a chunk of SPU RAM; pointer is expected to be an offset into
    SPU RAM. */
-void snd_mem_free(uint32_t addr) {
+int snd_mem_free_checked(uint32_t addr) {
     snd_block_t *e;
 
     if(addr == 0)
-        return;
+        return 0;
 
-    if(mutex_lock_irqsafe(&snd_mem_mutex))
-        return;
+    if(mutex_lock_irqsafe(&snd_mem_mutex)) {
+        errno = EAGAIN;
+        return -1;
+    }
 
     if(!initted) {
         mutex_unlock(&snd_mem_mutex);
         errno = ENODEV;
-        return;
+        return -1;
     }
 
     /* Look for the block */
@@ -394,24 +396,29 @@ void snd_mem_free(uint32_t addr) {
                addr);
         mutex_unlock(&snd_mem_mutex);
         errno = EINVAL;
-        return;
+        return -1;
     }
 
     if(!e->inuse) {
         dbglog(DBG_ERROR, "snd_mem_free: duplicate free at %08lx\n", addr);
         mutex_unlock(&snd_mem_mutex);
         errno = EALREADY;
-        return;
+        return -1;
     }
 
     if(e->reservation) {
         mutex_unlock(&snd_mem_mutex);
         errno = EBUSY;
-        return;
+        return -1;
     }
 
     snd_mem_free_locked(e);
     mutex_unlock(&snd_mem_mutex);
+    return 0;
+}
+
+void snd_mem_free(uint32_t addr) {
+    (void)snd_mem_free_checked(addr);
 }
 
 uint32_t snd_mem_available(void) {

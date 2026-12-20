@@ -302,6 +302,19 @@ not these music cores. DSP linear-memory effects remain unqualified on the
 retained emulator because its interpreter ignores NOFL; host models are not
 audio execution. Full driver parity and physical retirement remain open.
 
+**Integration update, 2026-12-20** — The full ARM profile now includes
+bank, music, sequence and MIDI services. This supersedes the earlier
+source-only status. Match services through feature bits. Keep sequence
+objects at `-O2` after an all-`-Os` build failed live playback in Flycast.
+The [audio guide](doc/manual/audio.md) describes optional profiles and
+DSP change restrictions. The service gate confirms ARM progress only.
+
+[libSND](addons/libSND/README.md) owns software mixing, pack staging and
+control helpers. The serialized caller publishes a staged pack after joining
+its worker and releasing previous borrows. Software voices can release a
+source after the last synchronous read. AICA voices retain their physical
+sample ownership through release, even after logical completion.
+
 ## D14 — Dedicated LZ4 addon ownership
 
 **Accepted:** Give the Dreamcast LZ4 addon a dedicated subsystem chat. It owns

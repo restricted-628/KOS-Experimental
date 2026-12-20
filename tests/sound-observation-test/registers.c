@@ -120,6 +120,20 @@ int main(void) {
     expected[0x29] = 128;
     expected[63 * 0x80 + 0x29] = 255;
     CHECK(!memcmp(registers, expected, sizeof(expected)));
+    /* One trigger across both mask words, leaving unrelated keys alone. */
+    for(unsigned n = 0; n < 64; ++n)
+        registers[n * 32] = AICA_CHANNEL_KEYONB | 0x123;
+    aica_sync_keys(1u << 31, 0x80000001u, 0);
+    for(unsigned n = 0; n < 64; ++n) {
+        uint32_t bits = n == 31 ? AICA_CHANNEL_KEYONEX :
+                        n == 32 || n == 63 ? 0 : AICA_CHANNEL_KEYONB;
+        CHECK(registers[n * 32] == (bits | 0x123));
+    }
+    aica_sync_keys(1u << 31, 0x80000001u, AICA_CHANNEL_KEYONB);
+    for(unsigned n = 0; n < 64; ++n) {
+        uint32_t bits = AICA_CHANNEL_KEYONB | (n == 31 ? AICA_CHANNEL_KEYONEX : 0);
+        CHECK(registers[n * 32] == (bits | 0x123));
+    }
     printf("ARM register sequencing: %u checks passed\n", checks);
     return 0;
 }

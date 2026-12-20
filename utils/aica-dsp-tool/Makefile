@@ -3,7 +3,7 @@ DREAMCAST = ../../kernel/arch/dreamcast
 CFLAGS = -std=c11 -O2 -g -Wall -Wextra -Werror -Wconversion -pedantic
 SOURCES = test.c dsp_build.c $(DREAMCAST)/sound/snd_dsp_program.c
 HEADERS = dsp_build.h $(DREAMCAST)/include/dc/sound/dsp.h
-INCLUDES = -I../snd-dsp-test/include -I$(DREAMCAST)/include
+INCLUDES = -I../../tests/snd-dsp-test/include -I$(DREAMCAST)/include
 .PHONY: test sanitize
 test: dsp-build-test effects-test
 	./dsp-build-test

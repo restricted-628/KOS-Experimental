@@ -24,13 +24,16 @@ io:c->error=AICA_MC_IO;return 0;
 }
 static int valid_request(unsigned op,unsigned p,uint32_t g,const uint32_t *a) {
     int32_t value;
-    if(!a || op<1 || op>AICA_MUSIC_WIRE_INPUT_MODE || p>=8) return 0;
+    if(!a || op<1 || op>AICA_MUSIC_WIRE_OUTPUT || p>=8) return 0;
     if(op==AICA_MUSIC_WIRE_CLAIM) return !p && !g && (a[0] || a[1]) && !a[2] && !a[3];
     if(op>=AICA_MUSIC_WIRE_QUIESCE && op<=AICA_MUSIC_WIRE_CLOSE_ALL)
         return !p && !g && zeros(a,4);
     if(op==AICA_MUSIC_WIRE_OPEN) return !g && a[0]<128 && a[1] && !a[2] && !a[3];
     if(op==AICA_MUSIC_WIRE_QUERY) return zeros(a,4);
     if(!g) return 0;
+    if(op==AICA_MUSIC_WIRE_OUTPUT) return aica_midi_output_valid(a);
+    if(op==AICA_MUSIC_WIRE_MIX) return aica_music_mix_valid(a);
+    if(op==AICA_MUSIC_WIRE_INSPECT) return a[0]<16 && zeros(a+1,3);
     switch(op) {
         case AICA_MUSIC_WIRE_CLOSE:case AICA_MUSIC_WIRE_RESET:return zeros(a,4);
         case AICA_MUSIC_WIRE_MESSAGE:return a[0]>=0x80 && a[0]<0xf0 && a[1]<=127 && a[2]<=127 && a[3]<=31;
@@ -85,10 +88,29 @@ int aica_music_client_quiesce(aica_music_client_t *c) {
     }
     return prepare(c,AICA_MUSIC_WIRE_QUIESCE,0,0,zero);
 }
+static int snapshot_valid(const aica_music_receipt_t *r) {
+    if(r->operation==AICA_MUSIC_WIRE_OUTPUT && !r->result)
+        return r->midi.queued<=AICA_MIDI_QUEUE && r->midi.thru<=1 && zeros(r->midi.reserved,14);
+    if(r->operation!=AICA_MUSIC_WIRE_INSPECT || r->result)
+        return zeros(r->reserved,19);
+    const aica_music_snapshot_t *s=&r->snapshot;
+    unsigned channel=r->request[4];
+    if(channel>=16 || s->bank>127 || s->program>127 || s->expression>127 ||
+       s->sustain>1 || s->bend < -8192 || s->bend>8191 || s->voices>r->active ||
+       s->active_channels>65535 || !!s->active_channels!=!!r->active ||
+       !!s->voices!=((s->active_channels>>channel)&1u) || s->bound_ports>255 ||
+       s->queue_peak<r->queued || s->queue_peak>AICA_MUSIC_QUEUE ||
+       s->queue_peak>s->admitted || s->peak_ticks<s->work_ticks) return 0;
+    for(unsigned i=0;i<6;i++) {
+        uint32_t args[4]={channel,i,s->mix[i],0};
+        if(!aica_music_mix_valid(args)) return 0;
+    }
+    return 1;
+}
 static int shape(const aica_music_receipt_t *r) {
     unsigned i;
     if(r->version!=1 || r->ready!=1 || (r->flags & ~0xff07u) ||
-       !zeros(r->reserved,19) || r->result>1 || r->result < AICA_MUSIC_FAULT ||
+       !snapshot_valid(r) || r->result>1 || r->result < AICA_MUSIC_FAULT ||
        r->open>1 || r->mute>65535 || r->gm>1 || r->release_mode>1 || r->mailbox>127 ||
        r->bank>=128 || r->volume < -127 || r->volume>127 ||
        r->pan < -127 || r->pan>127 || r->pitch < -32768 || r->pitch>32767 ||

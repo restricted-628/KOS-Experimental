@@ -283,10 +283,9 @@ void aica_play(int ch, int delay) {
     }
 }
 
-/* Stage every selected channel's key-on bit before issuing one global key-on
-   execute. Writing the execute bit per channel would start early channels
-   before the complete group had been armed. */
-void aica_sync_play(uint32 low, uint32 high) {
+/* Stage all selected key bits before one global execute. The execute
+   applies every staged change, including keys outside this request. */
+void aica_sync_keys(uint32 low, uint32 high, uint32 key_bit) {
     int channel;
     int trigger = -1;
 
@@ -297,8 +296,8 @@ void aica_sync_play(uint32 low, uint32 high) {
 
         if(selected) {
             CHNREG32(channel, 0) =
-                (CHNREG32(channel, 0) & ~AICA_CHANNEL_KEYONEX) |
-                AICA_CHANNEL_KEYONB;
+                (CHNREG32(channel, 0) & ~(AICA_CHANNEL_KEYONEX | AICA_CHANNEL_KEYONB)) |
+                key_bit;
             if(trigger < 0)
                 trigger = channel;
         }
@@ -352,6 +351,13 @@ int aica_get_pos(int ch) {
 int aica_is_playing(int ch) {
     return (CHNREG32(ch, 0) & AICA_CHANNEL_KEYONB) != 0;
 }
+
+#ifndef AICA_NO_MIDI
+void aica_midi_output_write(unsigned char byte) {
+    /* The adjacent byte selects the monitored channel. */
+    SNDREG8(0x280c) = byte;
+}
+#endif
 
 uint32 aica_midi_input_read(void) {
     return SNDREG32(0x2808);

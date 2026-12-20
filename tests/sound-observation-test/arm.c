@@ -25,7 +25,12 @@ static aica_observation_header_t header;
 static aica_completion_header_t completion_header;
 static aica_completion_channel_t completions[64];
 static unsigned lp_reads, selected_channel;
-static unsigned midi_reads;
+static unsigned midi_reads, midi_written;
+static uint8_t midi_out[128];
+void aica_midi_output_write(uint8_t byte) {
+    assert(midi_written<sizeof(midi_out));
+    midi_out[midi_written++]=byte;
+}
 static uint32_t midi_words[32];
 static unsigned midi_head, midi_end;
 
@@ -59,7 +64,9 @@ static uint32_t selected_low, selected_high;
 static void touch(int ch) { assert(ch >= 0 && ch < 64); ++writes; }
 void aica_init(void) {}
 void aica_play(int ch, int delay) { (void)delay; touch(ch); }
-void aica_sync_play(uint32 low, uint32 high) {
+static int selected_start;
+void aica_sync_keys(uint32 low, uint32 high, uint32 key_bit) {
+    selected_start = key_bit == AICA_CHANNEL_KEYONB;
     selected_low = low; selected_high = high; ++writes;
 }
 void aica_stop(int ch) { touch(ch); }
@@ -106,7 +113,7 @@ static void reset(void) {
     observer.completion_header = &completion_header;
     observer.completions = completions;
     lp_reads = 0; memset(lp_bits, 0, sizeof(lp_bits));
-    midi_reads = midi_head = midi_end = 0;
+    midi_written = midi_reads = midi_head = midi_end = 0;
     aica_observer_init(&observer); aica_observer_ready(&observer);
     test_clock = 42; writes = reads = commands_rejected = 0;
 }
@@ -157,6 +164,16 @@ static void test_timed_stop(void) {
 }
 
 int main(void) {
+    uint32_t last = 0, echo = 0;
+    CHECK(!service_parked(0, &echo, &last) && !echo);
+    CHECK(service_parked(1, &echo, &last) && echo == 1);
+    CHECK(service_parked(1, &echo, &last) && echo == 1);
+    CHECK(!service_parked(2, &echo, &last) && echo == 2);
+    test_music.backend.claimed = 1;
+    CHECK(!service_parked(4, &echo, &last) && echo == (4u | AICA_SERVICE_CLAIMED));
+    CHECK(service_parked(5, &echo, &last) && echo == (5u | AICA_SERVICE_CLAIMED));
+    CHECK(!service_parked(6, &echo, &last) && echo == (6u | AICA_SERVICE_CLAIMED));
+    test_music.backend.claimed = 0;
     reset(); bind(7, 1); CHECK(header.active_session == 7);
     bind(7, 2); CHECK(header.bind_result == AICA_OBSERVATION_BIND_OK);
     bind(8, 3); CHECK(header.active_session == 7 && header.bind_result == AICA_OBSERVATION_BIND_CONFLICT);
@@ -220,6 +237,12 @@ int main(void) {
     CHECK(writes == before && commands_rejected == rejected + 1);
     init_packet(AICA_CMD_SYNC_CHANNELS, AICA_CMDSTR_CHANNEL_MASK_SIZE, 0);
     data[8] = 1; data[9] = 1u << 31; dispatch();
+    CHECK(selected_start);
+    init_packet(AICA_CMD_STOP_CHANNELS, AICA_CMDSTR_CHANNEL_MASK_SIZE, 0);
+    before = writes; rejected = commands_rejected; dispatch();
+    CHECK(writes == before && commands_rejected == rejected + 1);
+    data[8] = 1; data[9] = 1u << 31; dispatch();
+    CHECK(!selected_start && selected_low == 1 && selected_high == (1u << 31));
     CHECK(observations[0].attribution_kind == AICA_OBSERVATION_ATTR_LEGACY);
     CHECK(!observations[0].attribution_token && results[0].token == 26);
     init_packet(AICA_CMD_CHANNEL_CONTROL, AICA_CMDSTR_CHANNEL_CONTROL_SIZE, 1);

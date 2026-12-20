@@ -32,6 +32,14 @@
 /* The clock value (in milliseconds) */
 #define AICA_MEM_CLOCK      0x021000    /* 4 bytes */
 
+/* Separate SH-4 request and ARM acknowledgment words in the clock page.
+   Odd tickets park the service loop, even tickets release it. Bit 31 in
+   the acknowledgment reports a claimed music pool at this boundary. */
+#define AICA_MEM_SERVICE_REQUEST 0x021040u
+#define AICA_MEM_SERVICE_ACK     0x021080u
+#define AICA_SERVICE_CLAIMED     0x80000000u
+#define AICA_DRIVER_FEATURE_SERVICE_GATE 0x00040000u
+
 /* Coherent extended status for the checked channel-control API. Keep this on
    its own page so the legacy channel array and clock retain their addresses. */
 #define AICA_MEM_CHANNEL_STATUS 0x022000

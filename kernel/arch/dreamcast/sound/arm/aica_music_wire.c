@@ -21,13 +21,33 @@ static int publish(aica_music_wire_t *w,int result) {
         r->volume=v->fades[0].value;r->pan=v->fades[1].value;r->pitch=v->fades[2].value;
         r->direct=v->direct;r->effect=v->effect;
         for(i=0;i<3;i++) r->fade_remaining[i]=v->fades[i].duration-v->fades[i].elapsed;
+        int inspect=w->request[1]==AICA_MUSIC_WIRE_INSPECT && !result;
+        volatile aica_music_snapshot_t *s=&r->snapshot;
+        if(inspect) {
+            const aica_music_channel_t *c=&v->channels[w->request[4]];
+            for(i=0;i<6;i++) s->mix[i]=c->mix[i];
+            s->bank=c->bank;s->program=c->program;s->expression=c->expression;
+            s->sustain=c->sustain;s->bend=c->bend;
+            s->bound_ports=w->protected_ports;s->admitted=m->admitted;s->queue_peak=m->queue_peak;
+            s->work_ticks=w->work_ticks;s->peak_ticks=w->peak_ticks;s->passes=w->passes;
+        }
         for(i=0;i<m->voice_count;i++) if(m->voices[i].port==p && m->voices[i].state) {
+            if(inspect) {
+                s->active_channels|=1u<<m->voices[i].channel;
+                if(m->voices[i].channel==w->request[4]) ++s->voices;
+            }
             ++active;if(m->voices[i].dirty) ++updates;
             if(m->voices[i].state==AICA_MUSIC_HELD) ++held;
             else if(m->voices[i].state==AICA_MUSIC_SUSTAINED) ++sustained;
             else if(m->voices[i].state==AICA_MUSIC_RELEASE) ++releasing;
         }
     }
+#ifndef AICA_NO_MIDI
+    if(w->request[1]==AICA_MUSIC_WIRE_OUTPUT && !result) {
+        r->midi.queued=w->count;r->midi.written=w->written;r->midi.dropped=w->dropped;
+        r->midi.overflows=w->overflows;r->midi.thru=w->thru;
+    }
+#endif
     r->active=active;r->held=held;r->sustained=sustained;r->releasing=releasing;r->updates_pending=updates;
     r->queued=m->count;r->applied=m->applied;r->rejected=m->rejected;
     r->declined=m->declined;r->stolen=m->stolen;r->last_result=m->last_result;r->token=m->token;
@@ -48,6 +68,17 @@ static int unpin(aica_music_wire_t *w,unsigned p) {
     }
     w->bank_pins=(uint8_t)(w->bank_pins&~(1u<<p));return 1;
 }
+#ifndef AICA_NO_MIDI
+static void disconnect(aica_music_wire_t *w) {
+    w->dropped+=w->count;
+    w->count=w->head=w->thru=0;
+    w->input_generation=0;
+}
+static void put_byte(aica_music_wire_t *w,uint8_t byte) {
+    w->bytes[(w->head+w->count)%AICA_MIDI_QUEUE]=byte;
+    ++w->count;
+}
+#endif
 static int apply(aica_music_wire_t *w) {
     const uint32_t *v=w->request,*a=v+4;unsigned op=v[1],p=v[2];uint32_t g=v[3],out;
     aica_music_t *m=w->music;int result;
@@ -82,6 +113,9 @@ static int apply(aica_music_wire_t *w) {
         if(!blank(a,4) || (g && m->ports[p].generation!=g)) return AICA_MUSIC_INVALID;
         return 0;
     }
+    if(op==AICA_MUSIC_WIRE_INSPECT)
+        return a[0]<16 && blank(a+1,3) && m->ports[p].open && m->ports[p].generation==g
+            ?0:AICA_MUSIC_INVALID;
     if(op==AICA_MUSIC_WIRE_CLOSE) {
         if(!blank(a,4)) return AICA_MUSIC_INVALID;
         result=aica_music_close(m,p,g);if(result) return result;
@@ -104,22 +138,39 @@ static int apply(aica_music_wire_t *w) {
     }
     if(!(w->bank_pins&(1u<<p))) return AICA_MUSIC_INVALID;
     switch(op) {
+#ifndef AICA_NO_MIDI
+        case AICA_MUSIC_WIRE_OUTPUT:
+            if(!g || g!=w->input_generation || p!=w->input_port ||
+               !m->ports[p].open || m->ports[p].generation!=g || !aica_midi_output_valid(a))
+                return AICA_MUSIC_INVALID;
+            if(a[0]==AICA_MIDI_THRU) {
+                if(w->count && a[1]!=w->thru) return AICA_MUSIC_BUSY;
+                w->thru=(uint8_t)a[1];
+            }
+            else if(a[0]) {
+                if(w->thru || a[0]>AICA_MIDI_QUEUE-w->count) return AICA_MUSIC_BUSY;
+                for(unsigned j=1;j<=a[0];j++) put_byte(w,(uint8_t)a[j]);
+            }
+            return 0;
         case AICA_MUSIC_WIRE_INPUT_MODE:
             if(a[0] > 1 || !blank(a+1,3) || !m->ports[p].open ||
                m->ports[p].generation != g)
                 return AICA_MUSIC_INVALID;
             if(!a[0]) {
                 if(w->input_generation == g && w->input_port == p)
-                    w->input_generation = 0;
+                    disconnect(w);
                 return 0;
             }
             if(w->input_generation != g || w->input_port != p) {
+                disconnect(w);
                 w->input_generation = g;
                 w->input_port = (uint8_t)p;
                 w->input_sync = 1;
                 w->input_status = w->input_partial = 0;
             }
             return 0;
+#endif
+        case AICA_MUSIC_WIRE_MIX:return aica_music_mix(m,p,g,a);
         case AICA_MUSIC_WIRE_MESSAGE:return aica_music_message(m,p,g,a[0],a[1],a[2],a[3]);
         case AICA_MUSIC_WIRE_MUTE:
             return blank(a+1,3)?aica_music_mute(m,p,g,a[0]):AICA_MUSIC_INVALID;
@@ -147,7 +198,8 @@ int aica_music_wire_command(aica_music_wire_t *w,const aica_cmd_t *packet,uint32
     if(packet->cmd_id<w->cookie || (w->pending && op!=AICA_MUSIC_WIRE_QUIESCE)) return 0;
     guarded=w->protected_ports &&
         (op==AICA_MUSIC_WIRE_QUIESCE || op==AICA_MUSIC_WIRE_CLOSE_ALL || op==AICA_MUSIC_WIRE_RESET_ALL ||
-         (v[2]<8 && (w->protected_ports&(1u<<v[2])) && op!=AICA_MUSIC_WIRE_QUERY && op!=AICA_MUSIC_WIRE_CLAIM));
+         (v[2]<8 && (w->protected_ports&(1u<<v[2])) && op!=AICA_MUSIC_WIRE_QUERY &&
+          op!=AICA_MUSIC_WIRE_INSPECT && op!=AICA_MUSIC_WIRE_CLAIM));
     if(guarded && w->pending) return 0; /* Never overwrite a foreign receipt. */
     /* Reserve both publications; urgent quiesce uses only one final receipt. */
     if((w->receipt->sequence&1u) ||
@@ -169,6 +221,7 @@ int aica_music_wire_command(aica_music_wire_t *w,const aica_cmd_t *packet,uint32
     }
     return publish(w,apply(w));
 }
+#ifndef AICA_NO_MIDI
 static void input_byte(aica_music_wire_t *w, uint8_t byte) {
     if(byte >= 0xf8)
         return; /* Realtime messages leave channel running status intact. */
@@ -195,33 +248,49 @@ static void input_byte(aica_music_wire_t *w, uint8_t byte) {
     }
 }
 
-void aica_music_wire_service_input(aica_music_wire_t *w, uint32_t (*read_fifo)(void)) {
+void aica_music_wire_service_input(aica_music_wire_t *w, uint32_t (*read_fifo)(void),
+                                   void (*write_fifo)(uint8_t)) {
     if(!w->input_generation || w->pending)
         return;
     const aica_music_port_t *port = &w->music->ports[w->input_port];
     if(!port->open || port->generation != w->input_generation ||
        (w->protected_ports & (1u << w->input_port)) || w->faulted ||
        w->music->faulted || w->music->quiescing) {
-        w->input_generation = 0;
+        disconnect(w);
         return;
     }
 
-    enum { MIDI_EMPTY = 0x100, MIDI_OVERFLOW = 0x400 };
+    enum { MIDI_EMPTY = 0x100, MIDI_OVERFLOW = 0x400, MIDI_FULL = 0x1000 };
     for(unsigned int n = 0; n < 16; ++n) {
         uint32_t word = read_fifo();
         if(word & MIDI_OVERFLOW) {
+            ++w->overflows;
             w->input_status = w->input_partial = 0;
             w->input_sync = 1;
         }
-        if(word & MIDI_EMPTY) {
-            w->input_sync = 0;
-            return;
+        /* Reading output status also pops an input byte. Handle both in
+           this one bounded loop, with no second status reader. */
+        if(!(word & MIDI_EMPTY) && !w->input_sync) {
+            if(w->thru) {
+                if(w->count<AICA_MIDI_QUEUE) put_byte(w,(uint8_t)word);
+                else ++w->dropped;
+            }
+            input_byte(w,(uint8_t)word);
         }
-        if(!w->input_sync)
-            input_byte(w, (uint8_t)word);
+        if(w->count && !(word & MIDI_FULL)) {
+            write_fifo(w->bytes[w->head]);
+            w->head=(uint8_t)((w->head+1u)%AICA_MIDI_QUEUE);
+            --w->count;
+            ++w->written;
+        }
+        if(word & MIDI_EMPTY) {
+            w->input_sync=0;
+            if(!w->count || (word & MIDI_FULL)) return;
+        }
     }
 }
 
+#endif
 void aica_music_wire_service(aica_music_wire_t *w) {
     if(!w || !w->pending || (w->music->count && !w->music->faulted)) return;
     w->pending=0;publish(w,apply(w));

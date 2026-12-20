@@ -20,7 +20,7 @@ catalog-check: $(CATALOG_SOURCES) $(CATALOG_HEADERS)
 catalog-asan: $(CATALOG_SOURCES) $(CATALOG_HEADERS)
 	$(CC) $(CFLAGS) -I$(ARM) -fsanitize=address,undefined -fno-omit-frame-pointer $(CATALOG_SOURCES) -o $@
 
-WIRE_CPPFLAGS = -I$(ARM) -I../../../kernel/arch/dreamcast/include -include ../../sound-observation-test/stubs/types.h
+WIRE_CPPFLAGS = -I$(ARM) -I../../../kernel/arch/dreamcast/include -include ../../../tests/sound-observation-test/stubs/types.h
 WIRE_SOURCES = wire-test.c wire.c catalog.c asq.c $(ARM)/aica_sequence.c
 .PHONY: wire-test wire-sanitize
 wire-fixture.h: wire-fixture.py ../asq.py ../test_asq.py

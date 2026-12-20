@@ -1,0 +1,12 @@
+{
+  "programs": [
+    {"id": 0, "effect": "gain", "routes": [[32,0,2048],[33,1,2048]], "returns": [[0,15,0],[1,15,255]]},
+    {"id": 1, "effect": "reverb", "input": 32, "output": 0, "returns": [[0,12,128]]},
+    {"id": 2, "effect": "delay", "input": 32, "output": 1, "ring": 1, "dry": 0,
+     "lines": [[4400,1500,1800],[6200,1200,1600]], "returns": [[1,12,128]]},
+    {"id": 3, "effect": "modulation", "input": 32, "modulator": 33, "output": 2, "returns": [[2,12,128]]},
+    {"id": 4, "effect": "program", "ring": 0, "returns": [[0,15,128]],
+     "steps": [{"xsel":1,"ira":32,"ysel":1,"zero":1,"q12":2048},{"ewt":1,"ewa":0,"zero":1,"ysel":1}]},
+    {"id": 5, "effect": "stereo", "sources": [[32,2048],[33,2048],[34,2048],[35,2048]]}
+  ]
+}

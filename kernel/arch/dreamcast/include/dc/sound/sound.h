@@ -58,6 +58,9 @@ uint32_t snd_mem_malloc(size_t size);
 */
 void snd_mem_free(uint32_t addr);
 
+/** Return 0 on release or a null offset, -1 on error with ownership retained. */
+int snd_mem_free_checked(uint32_t addr);
+
 /** \brief  Get the size of the largest allocateable block in the SPU RAM pool.
 
     This function returns the largest size that can be currently passed to
@@ -132,6 +135,10 @@ void snd_shutdown(void);
     \brief                                Negotiated AICA firmware features
     @{
 */
+#define SND_DRIVER_FEATURE_MIDI_OUTPUT   0x00100000u
+#define SND_DRIVER_FEATURE_CHANNEL_MIX   0x00080000u
+#define SND_DRIVER_FEATURE_SERVICE_GATE  0x00040000u
+#define SND_DRIVER_FEATURE_SYNC_STOP     0x00020000u
 #define SND_DRIVER_FEATURE_SYNC_CHANNELS 0x00000001u
 #define SND_DRIVER_FEATURE_VALIDATION    0x00000002u
 #define SND_DRIVER_FEATURE_POSITION      0x00000004u
@@ -265,6 +272,12 @@ int snd_driver_has_pending_commands(bool *pending);
                             errno set appropriately.
 */
 int snd_channels_start_sync(uint64_t channels);
+
+/** Queue one synchronized key-off for a nonempty set of caller-owned channels.
+    As with synchronized start, admission does not prove execution. Never mix
+    raw channel writes with a managed owner. Key-off can start a release tail
+    and does not retire sample storage. Returns -1/ENOTSUP on older firmware. */
+int snd_channels_stop_sync(uint64_t channels);
 
 /** \brief  Transfer a packet of data from the AICA's SH4 queue.
 

@@ -45,6 +45,7 @@ static snd_dsp_preset_ids_t dsp_preset_ids = {
     SND_DSP_PRESET_NONE, SND_DSP_PRESET_NONE
 };
 static uint32_t dsp_allocation_base;
+static bool dsp_uses_ram;
 
 static uint32_t dsp_register(uint32_t offset) {
     return DSP_REGISTER_BASE + offset;
@@ -214,6 +215,23 @@ static int active_effect_send(void) {
     return 0;
 }
 
+/* Pause resident producers before inspecting their routing. A service
+   acknowledgment is not a DSP memory fence, so only allow programs that
+   cannot touch either ring while the physical music pool is claimed. */
+static int program_change_begin(uint32_t timeout_ms, bool new_uses_ram, bool check_sends) {
+    bool claimed;
+    if(snd_iface_exclusive_begin(timeout_ms, &claimed) < 0)
+        return -1;
+    if(claimed && (dsp_uses_ram || new_uses_ram))
+        errno = EBUSY;
+    else if((!claimed && !check_sends) || active_effect_send() == 0)
+        return 0;
+    int error = errno;
+    snd_iface_exclusive_end();
+    errno = error;
+    return -1;
+}
+
 static uint32_t next_generation(void) {
     uint32_t generation = dsp_status.generation + 1u;
 
@@ -242,7 +260,6 @@ static int program_load(const snd_dsp_program_t *program,
     uint32_t allocation_base;
     uint32_t work_address;
     uint32_t old_allocation;
-    int send_status;
 
     if(!timeout_ms || irq_inside_int()) {
         errno = !timeout_ms ? EINVAL : EPERM;
@@ -272,13 +289,9 @@ static int program_load(const snd_dsp_program_t *program,
         spu_memload(work_address, program->work_initial_data,
                     program->work_initial_bytes);
 
-    if(snd_iface_exclusive_begin(timeout_ms) < 0)
+    bool uses_ram = snd_dsp_program_uses_ram(program);
+    if(program_change_begin(timeout_ms, uses_ram, true) < 0)
         goto fail_allocation;
-    send_status = active_effect_send();
-    if(send_status != 0) {
-        snd_iface_exclusive_end();
-        goto fail_allocation;
-    }
 
     if(outputs) {
         memcpy(dsp_status.output, outputs, sizeof(dsp_status.output));
@@ -288,6 +301,7 @@ static int program_load(const snd_dsp_program_t *program,
     dsp_preset_ids.program_id = program_id;
     old_allocation = dsp_allocation_base;
     dsp_allocation_base = allocation_base;
+    dsp_uses_ram = uses_ram;
     dsp_status.loaded = true;
     dsp_status.generation = next_generation();
     dsp_status.work_address = work_address;
@@ -300,8 +314,11 @@ static int program_load(const snd_dsp_program_t *program,
     mutex_unlock(&dsp_mutex);
     return 0;
 
-fail_allocation:
+fail_allocation: {
+    int error = errno;
     snd_mem_free(allocation_base);
+    errno = error;
+}
 fail_mutex:
     mutex_unlock(&dsp_mutex);
     return -1;
@@ -333,7 +350,6 @@ static void clear_preset_ids(void) {
 
 int snd_dsp_program_clear(uint32_t timeout_ms) {
     uint32_t old_allocation;
-    int send_status;
 
     if(!timeout_ms || irq_inside_int()) {
         errno = !timeout_ms ? EINVAL : EPERM;
@@ -345,20 +361,13 @@ int snd_dsp_program_clear(uint32_t timeout_ms) {
     }
     if(mutex_lock_timed(&dsp_mutex, timeout_ms) < 0)
         return -1;
-    if(snd_iface_exclusive_begin(timeout_ms) < 0)
+    if(program_change_begin(timeout_ms, false, dsp_status.loaded) < 0)
         goto fail_mutex;
-
-    if(dsp_status.loaded) {
-        send_status = active_effect_send();
-        if(send_status != 0) {
-            snd_iface_exclusive_end();
-            goto fail_mutex;
-        }
-    }
 
     hardware_clear(true);
     old_allocation = dsp_allocation_base;
     dsp_allocation_base = 0;
+    dsp_uses_ram = false;
     memset(&dsp_status.output, 0, sizeof(dsp_status.output));
     clear_preset_ids();
     dsp_status.loaded = false;
@@ -581,6 +590,7 @@ void snd_dsp_system_reset(void) {
     if(mutex_lock(&dsp_mutex) < 0)
         return;
     dsp_allocation_base = 0;
+    dsp_uses_ram = false;
     memset(&dsp_status, 0, sizeof(dsp_status));
     clear_preset_ids();
     dsp_status.ring_size = SND_DSP_RING_16K;
@@ -596,6 +606,7 @@ void snd_dsp_system_shutdown(void) {
     hardware_clear(true);
     old_allocation = dsp_allocation_base;
     dsp_allocation_base = 0;
+    dsp_uses_ram = false;
     memset(&dsp_status, 0, sizeof(dsp_status));
     clear_preset_ids();
     dsp_status.ring_size = SND_DSP_RING_16K;

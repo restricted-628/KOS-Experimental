@@ -107,6 +107,18 @@ int snd_dsp_program_init(snd_dsp_program_t *program);
 int snd_dsp_program_validate(const snd_dsp_program_t *program,
                              size_t *required_work_bytes);
 
+/** Return true if an instruction reads or writes external DSP work RAM.
+    Supply a validated image. Even a program without memory instructions
+    reserves its ring. A NULL pointer returns false. */
+bool snd_dsp_program_uses_ram(const snd_dsp_program_t *program);
+
+/** Wait for the ARM to acknowledge the latest service resume request.
+    Program load and clear request resume on every exit after a pause. This
+    optional fence includes cancellation after a timeout. Retry on ETIMEDOUT.
+    A resumed service loop does not prove completion of DSP memory accesses.
+    Returns 0 without a wait on drivers without resident music. */
+int snd_dsp_wait_resume(uint32_t timeout_ms);
+
 /** \brief Load one validated DSP program synchronously.
 
     KOS allocates and aligns an isolated sound-RAM work area, initializes it,
@@ -120,13 +132,18 @@ int snd_dsp_program_validate(const snd_dsp_program_t *program,
     set those sends to zero with snd_channel_update(), observe the updated
     channel snapshots, and retry. The command queue is held exclusively while
     the hardware program changes, preventing a new routed start from racing
-    admission.
+    admission. With a claimed resident music pool, both the installed and
+    proposed programs must be free of DSP memory accesses. Changing an
+    image with memory instructions requires an unclaimed pool. Finish such
+    changes before opening a music owner. A resident driver without the
+    service handshake returns ENOTSUP. Resume is posted on exit. Use
+    snd_dsp_wait_resume() when the next operation needs its acknowledgment.
 
     \param program         Complete program image.
     \param timeout_ms      Nonzero deadline for command-queue drain.
     \retval 0              Program installed and work memory owned by KOS.
     \retval -1             On error with errno set to EINVAL, ENODEV, ENOMEM,
-                           EBUSY, EAGAIN, EPROTO, EPERM, or ETIMEDOUT.
+                           EBUSY, EAGAIN, EPROTO, EPERM, ENOTSUP, EOVERFLOW, or ETIMEDOUT.
 */
 int snd_dsp_program_load(const snd_dsp_program_t *program,
                          uint32_t timeout_ms);
@@ -134,8 +151,9 @@ int snd_dsp_program_load(const snd_dsp_program_t *program,
 /** \brief Stop and remove the current DSP program synchronously.
 
     As with loading, clearing returns EBUSY while a playing channel has a
-    nonzero DSP send. On success the effect returns are muted and owned work
-    memory is released.
+    nonzero DSP send or when an installed memory program has a claimed
+    resident music pool. On success the effect returns are muted and owned
+    work memory is released. Resume follows the same rules as loading.
 
     \param timeout_ms      Nonzero deadline for command-queue drain.
     \retval 0              DSP stopped; also succeeds when already clear.

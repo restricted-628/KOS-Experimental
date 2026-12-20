@@ -11,6 +11,7 @@
 #define uint8 uint8_t
 #include "../../kernel/arch/dreamcast/include/dc/sound/aica_comm.h"
 #include "../../kernel/arch/dreamcast/sound/arm/aica_cmd_iface.h"
+#include <dc/sound/aica_music_live.h>
 #undef uint32
 #undef uint8
 #define SPU_RAM_UNCACHED_BASE 0xa0800000u
@@ -26,7 +27,29 @@ static unsigned malformed,query_error,query_cost,missing_feature,alloc_error;
 static unsigned advance_on_response;
 static uint32_t query_budget;
 static int initted;
-static uint32_t driver_features;
+static uint32_t driver_features, service_ticket;
+static uint32_t request, ack, response_delay, response_flags;
+static int queue_proc_mutex, paused, processing = 1;
+static int irq_inside_int(void) { return 0; }
+static int mutex_lock_timed(int *m, uint32_t timeout) {
+    if(!timeout || *m) return -1;
+    *m=1;
+    return 0;
+}
+static void mutex_unlock(int *m) { *m=0; }
+static uint32_t g2_read_32(uint32_t address) {
+    if(!queue_proc_mutex || address!=SPU_RAM_UNCACHED_BASE+AICA_MEM_SERVICE_ACK) abort();
+    if(!paused && now>=response_delay) ack=request|response_flags;
+    return ack;
+}
+static void g2_write_32(uint32_t address, uint32_t value) {
+    if(!queue_proc_mutex) abort();
+    if(address==SPU_RAM_UNCACHED_BASE+AICA_MEM_SERVICE_REQUEST)
+        request=value;
+    else if(address==SPU_RAM_UNCACHED_BASE+AICA_MEM_CMD_QUEUE+offsetof(aica_queue_t,process_ok))
+        processing=(int)value;
+    else abort();
+}
 static unsigned char snd_stream_drv_data[4];
 static size_t snd_stream_drv_size=3;
 #define C(x) do { ++checks;if(!(x)) { fprintf(stderr,"line %d: %s\n",__LINE__,#x);abort(); } } while(0)
@@ -44,7 +67,7 @@ static uint32_t g2_read_32_raw(uint32_t address) {
     if(field==offsetof(aica_queue_t,data)) return base+sizeof(aica_queue_t);
     if(field==offsetof(aica_queue_t,size)) return malformed==(response?2u:1u)?3u:end-base-sizeof(aica_queue_t);
     if(field==offsetof(aica_queue_t,head) || field==offsetof(aica_queue_t,tail)) return 0;
-    if(field==offsetof(aica_queue_t,process_ok)) return 1;
+    if(field==offsetof(aica_queue_t,process_ok)) return processing;
     C(0);return 0;
 }
 static void snd_observation_load_begin(void) {}
@@ -94,6 +117,17 @@ static int snd_shutdown_in_transition(void) {
     return -1;
 }
 static void snd_dsp_system_reset(void) { ++dsp_count; }
+#define uint32 uint32_t
+#define SND_DRIVER_FEATURE_SYNC_STOP AICA_DRIVER_FEATURE_SYNC_STOP
+static unsigned packet_count, expected_cmd;
+static int snd_sh4_to_aica(void *packet, uint32_t size) {
+    const aica_cmd_t *cmd = packet;
+    const aica_channel_mask_t *mask = (const aica_channel_mask_t *)cmd->cmd_data;
+    C(size == AICA_CMDSTR_CHANNEL_MASK_SIZE && cmd->cmd == expected_cmd);
+    C(mask->low == 1 && mask->high == 0x80000000u);
+    ++packet_count;
+    return 0;
+}
 #include "startup.inc"
 static void reset(void) {
     C(!owned);
@@ -102,7 +136,61 @@ static void reset(void) {
     malformed=query_error=query_cost=missing_feature=alloc_error=advance_on_response=0;
     query_budget=0;initted=0;driver_features=99;errno=0;
 }
+static void service_tests(void) {
+    bool claimed;
+    reset();
+    C(snd_dsp_wait_resume(1)<0 && errno==ENODEV);
+    initted=1;
+    driver_features=0;
+    C(!snd_iface_exclusive_begin(5,&claimed) && !claimed && !processing);
+    snd_iface_exclusive_end();
+    C(processing && !queue_proc_mutex && request==0);
+    driver_features=AICA_DRIVER_FEATURE_MUSIC;
+    C(snd_iface_exclusive_begin(5,&claimed)<0 && errno==ENOTSUP);
+    C(snd_dsp_wait_resume(5)<0 && errno==ENOTSUP);
+    driver_features|=AICA_DRIVER_FEATURE_SERVICE_GATE;
+    processing=0;
+    C(snd_iface_exclusive_begin(5,&claimed)<0 && errno==EBUSY && !request);
+    processing=1;
+    response_delay=2;
+    response_flags=AICA_SERVICE_CLAIMED;
+    C(!snd_iface_exclusive_begin(5,&claimed) && claimed && now==2);
+    C(queue_proc_mutex && processing && request==1 && service_ticket==1);
+    snd_iface_exclusive_end();
+    C(request==2 && !queue_proc_mutex);
+    paused=1;
+    C(snd_dsp_wait_resume(3)<0 && errno==ETIMEDOUT && request==2);
+    C(snd_iface_exclusive_begin(3,&claimed)<0 && errno==ETIMEDOUT && request==2);
+    paused=0;
+    C(!snd_dsp_wait_resume(3));
+    paused=1;
+    C(snd_iface_exclusive_begin(3,&claimed)<0 && errno==ETIMEDOUT);
+    C(request==4 && !queue_proc_mutex);
+    ack=3; /* Delayed pause cannot satisfy the pending release. */
+    C(snd_dsp_wait_resume(3)<0 && errno==ETIMEDOUT);
+    response_flags=0;
+    paused=0;
+    C(!snd_iface_exclusive_begin(5,&claimed) && !claimed && request==5);
+    snd_iface_exclusive_end();
+    C(!snd_dsp_wait_resume(1) && ack==6);
+    service_ticket=AICA_SERVICE_CLAIMED-2;
+    C(snd_iface_exclusive_begin(1,&claimed)<0 && errno==EOVERFLOW && !queue_proc_mutex);
+    service_ticket=0;
+}
 int main(void) {
+    service_tests();
+    reset();
+    uint64_t selection = (UINT64_C(1) << 63) | 1;
+    C(snd_channels_stop_sync(selection) < 0 && errno == ENODEV);
+    initted = 1;
+    driver_features = SND_DRIVER_FEATURE_SYNC_CHANNELS;
+    C(snd_channels_stop_sync(selection) < 0 && errno == ENOTSUP);
+    driver_features |= SND_DRIVER_FEATURE_SYNC_STOP;
+    C(snd_channels_stop_sync(0) < 0 && errno == EINVAL && !packet_count);
+    expected_cmd = AICA_CMD_STOP_CHANNELS;
+    C(snd_channels_stop_sync(selection) == 0 && packet_count == 1);
+    expected_cmd = AICA_CMD_SYNC_CHANNELS;
+    C(snd_channels_start_sync(selection) == 0 && packet_count == 2);
     reset();
     owned = true;
     C(snd_init() < 0 && errno == EBUSY);

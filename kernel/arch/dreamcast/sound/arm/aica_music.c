@@ -12,6 +12,7 @@ static aica_music_port_t *port(aica_music_t *m,unsigned p,uint32_t g) {
 }
 static void channel_defaults(aica_music_channel_t *c) {
     clear(c,sizeof(*c));c->volume=100;c->expression=127;c->pan=64;
+    c->bus=c->send=AICA_MIX_INHERIT;
     c->bend_semitones=2;c->rpn_msb=c->rpn_lsb=127;
 }
 uint32_t aica_music_rate(uint32_t rate,int32_t pitch) {
@@ -93,18 +94,33 @@ int aica_music_close(aica_music_t *m,unsigned p,uint32_t g) {
     if(m->layer_count) cancel_head(m,p,g,65535);
     stop_channel(m,p,-1,0,0);v->open=0;return 0;
 }
-int aica_music_message(aica_music_t *m,unsigned p,uint32_t g,unsigned status,
+/* Internal 0xf0 events never enter through the public MIDI byte path. */
+static int enqueue(aica_music_t *m,unsigned p,uint32_t g,unsigned status,
                        unsigned a,unsigned b,unsigned priority) {
     aica_music_port_t *v=port(m,p,g);aica_music_event_t *e;
-    if(!v || status<0x80 || status>=0xf0 || a>127 || b>127 || priority>31)
-        return AICA_MUSIC_INVALID;
+    if(!v) return AICA_MUSIC_INVALID;
     if(m->faulted) return AICA_MUSIC_FAULT;
     if(m->quiescing || m->count==AICA_MUSIC_QUEUE) return AICA_MUSIC_BUSY;
     e=&m->queue[(m->head+m->count)%AICA_MUSIC_QUEUE];
-    *e=(aica_music_event_t){.generation=g,.bank=v->bank,.bank_generation=v->bank_generation,
-        .port=(uint8_t)p,.channel=(uint8_t)(status&15),.status=(uint8_t)(status&0xf0),
-        .a=(uint8_t)a,.b=(uint8_t)b,.priority=(uint8_t)priority};
-    ++m->count;increment(&m->admitted);return 0;
+    /* Store the whole event explicitly. ARM GCC -Os otherwise emits a
+       call to memset for the padding of the compound initializer. */
+    e->generation=g;e->bank=v->bank;e->bank_generation=v->bank_generation;
+    e->port=(uint8_t)p;e->channel=(uint8_t)(status&15);e->status=(uint8_t)(status&0xf0);
+    e->a=(uint8_t)a;e->b=(uint8_t)b;e->priority=(uint8_t)priority;
+    e->reserved[0]=e->reserved[1]=0;
+    ++m->count;increment(&m->admitted);
+    if(m->count>m->queue_peak) m->queue_peak=m->count;
+    return 0;
+}
+int aica_music_message(aica_music_t *m,unsigned p,uint32_t g,unsigned status,
+                       unsigned a,unsigned b,unsigned priority) {
+    if(status<0x80 || status>=0xf0 || a>127 || b>127 || priority>31)
+        return AICA_MUSIC_INVALID;
+    return enqueue(m,p,g,status,a,b,priority);
+}
+int aica_music_mix(aica_music_t *m,unsigned p,uint32_t g,const uint32_t a[4]) {
+    if(!a || !aica_music_mix_valid(a)) return AICA_MUSIC_INVALID;
+    return enqueue(m,p,g,0xf0u|a[0],a[1],a[2],a[3]);
 }
 int aica_music_silence(aica_music_t *m,unsigned p,uint32_t g,unsigned release) {
     unsigned read,kept=0;
@@ -168,12 +184,15 @@ static void config(aica_music_t *m,const aica_music_voice_t *v,aica_channel_conf
     out->freq=aica_music_rate(out->freq,pitch);
     volume=(uint32_t)clamp((int)out->vol+p->fades[AICA_MUSIC_VOLUME].value*2,0,255);
     volume=(volume*v->velocity+63)/127;
-    volume=(volume*c->volume+63)/127;
+    volume=(volume*v->mix[AICA_MIX_VOLUME]+63)/127;
     out->vol=(volume*c->expression+63)/127;
-    out->pan=(uint32_t)clamp((int)out->pan+((int)c->pan-64)*2+p->fades[AICA_MUSIC_PAN].value*2,0,255);
+    out->pan=(uint32_t)clamp((int)out->pan+((int)v->mix[AICA_MIX_PAN]-64)*2+p->fades[AICA_MUSIC_PAN].value*2,0,255);
     out->direct_level=(uint32_t)clamp((int)out->direct_level+p->direct*15/127,0,15);
+    if(v->mix[AICA_MIX_BUS]!=AICA_MIX_INHERIT) out->effect_channel=v->mix[AICA_MIX_BUS];
+    if(v->mix[AICA_MIX_SEND]!=AICA_MIX_INHERIT) out->effect_send=v->mix[AICA_MIX_SEND];
     out->effect_send=(uint32_t)clamp((int)out->effect_send+p->effect*15/127,0,15);
-    out->pitch_lfo_depth=(uint32_t)clamp((int)out->pitch_lfo_depth+c->modulation*7/127,0,7);
+    out->pitch_lfo_depth=(uint32_t)clamp((int)out->pitch_lfo_depth+v->mix[AICA_MIX_PITCH_LFO]*7/127,0,7);
+    out->amplitude_lfo_depth=(uint32_t)clamp((int)out->amplitude_lfo_depth+v->mix[AICA_MIX_AMP_LFO]*7/127,0,7);
 }
 static int choose(aica_music_t *m,unsigned incoming) {
     unsigned i;int selected=-1;
@@ -205,13 +224,25 @@ static void note_off(aica_music_t *m,const aica_music_event_t *e) {
         else stop_voice(m,i,p->release_mode);
     }
 }
+static void mix_change(aica_music_t *m,const aica_music_event_t *e,unsigned field,unsigned live) {
+    aica_music_channel_t *c=&m->ports[e->port].channels[e->channel];
+    c->mix[field]=e->b;
+    if(!live) return;
+    for(unsigned i=0;i<m->voice_count;i++) {
+        aica_music_voice_t *v=&m->voices[i];
+        if(v->state && v->port==e->port && v->channel==e->channel) {
+            v->mix[field]=e->b;
+            v->dirty=1;
+        }
+    }
+}
 static void controller(aica_music_t *m,const aica_music_event_t *e) {
     aica_music_port_t *p=&m->ports[e->port];
     aica_music_channel_t *c=&p->channels[e->channel];unsigned i;
     switch(e->a) {
-        case 1:c->modulation=e->b;break;
-        case 7:c->volume=e->b;break;
-        case 10:c->pan=e->b;break;
+        case 1:mix_change(m,e,AICA_MIX_PITCH_LFO,1);return;
+        case 7:mix_change(m,e,AICA_MIX_VOLUME,1);return;
+        case 10:mix_change(m,e,AICA_MIX_PAN,1);return;
         case 11:c->expression=e->b;break;
         case 32:c->bank=e->b;break;
         case 48:p->mailbox=e->b;break;
@@ -232,9 +263,12 @@ static void controller(aica_music_t *m,const aica_music_event_t *e) {
         case 121: {
             uint8_t program=c->program,bank=c->bank;
             channel_defaults(c);c->program=program;c->bank=bank;
-            for(i=0;i<m->voice_count;i++) if(m->voices[i].state==AICA_MUSIC_SUSTAINED &&
-                m->voices[i].port==e->port && m->voices[i].channel==e->channel)
-                stop_voice(m,i,p->release_mode);
+            for(i=0;i<m->voice_count;i++) {
+                aica_music_voice_t *v=&m->voices[i];
+                if(!v->state || v->port!=e->port || v->channel!=e->channel) continue;
+                for(unsigned j=0;j<6;j++) v->mix[j]=c->mix[j];
+                if(v->state==AICA_MUSIC_SUSTAINED) stop_voice(m,i,p->release_mode);
+            }
             break;
         }
         case 123:stop_channel(m,e->port,e->channel,p->release_mode,1);break;
@@ -288,7 +322,8 @@ static int event(aica_music_t *m,const aica_music_event_t *e,unsigned *zone_budg
             clear(&next,sizeof(next));next.tone=tone;next.token=m->token+1;
             next.port_generation=e->generation;next.state=AICA_MUSIC_HELD;
             next.port=e->port;next.channel=e->channel;next.key=e->a;
-            next.velocity=e->b;next.priority=e->priority;config(m,&next,&output);
+            for(unsigned j=0;j<6;j++) next.mix[j]=c->mix[j];
+            next.velocity=e->b;next.priority=e->priority&31u;config(m,&next,&output);
             rc=m->ops.retain(m->ops.context,i,&tone);
             if(rc) return layer_failure(m,layered,rc<0?rc:AICA_MUSIC_INVALID);
             /* A failing start still owns its physical lease. No logical success
@@ -299,6 +334,7 @@ static int event(aica_music_t *m,const aica_music_event_t *e,unsigned *zone_budg
             m->voices[i]=next;
             if(more) m->layer_voices[i/32]|=1u<<(i%32);
             return more?AICA_MUSIC_RETRY:layered?AICA_MUSIC_FINAL:0;
+        case 0xf0:mix_change(m,e,e->a,e->priority);return 0;
         case 0xb0:controller(m,e);return 0;
         case 0xc0:c->program=e->a;return 0;
         case 0xe0:c->bend=(int16_t)(((int)e->b<<7)+(int)e->a-8192);dirty(m,e->port,e->channel);return 0;

@@ -8,6 +8,21 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — AICA services and libSND
+
+- Build six firmware profiles, DSP presets and sound packs with the
+  [AICA constructor](doc/manual/audio.md#construct-an-audio-project).
+  The full image adds MIDI output and thru, channel mix controls and
+  service measurements. Keep the host and firmware at the same revision.
+- Use synchronized channel stops and change eligible DSP programs during
+  music playback. Direct samples stay pinned through physical use.
+- Link [libSND](addons/libSND/README.md) for packed cues, background loading,
+  stereo software voices, synchronized stems, marker events and sound RAM
+  caching. The kernel keeps hardware control and stream ownership.
+- Exercise the new paths with the sound project, live sequence and MIDI
+  loopback examples. Physical MIDI, audio quality and release timing still
+  require console tests.
+
 ## 2026-12-20 — SH4ZAM memory routines
 
 - Update SH4ZAM from `d4b53189` to `cd3a6f2d` for C and C++ memory fills,

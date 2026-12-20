@@ -117,6 +117,11 @@ static void failures(void) {
 }
 static void malformed(void) {
     init();open_port();
+    CHECK(command(AICA_MUSIC_WIRE_INSPECT,0,g,UINT32_MAX,0,0,0)==AICA_MUSIC_INVALID);
+    CHECK(command(AICA_MUSIC_WIRE_INSPECT,0,g,0,0,0,1)==AICA_MUSIC_INVALID);
+    CHECK(command(AICA_MUSIC_WIRE_INSPECT,0,g+1,0,0,0,0)==AICA_MUSIC_INVALID);
+    CHECK(command(AICA_MUSIC_WIRE_MIX,0,g,0,AICA_MIX_BUS,UINT32_MAX,1)==AICA_MUSIC_INVALID);
+    CHECK(!receipt.queued && !memcmp(receipt.reserved,(uint32_t[19]){0},sizeof(receipt.reserved)));
     for(unsigned field=0;field<8;field++) {
         aica_cmd_t *p=packet(AICA_MUSIC_WIRE_QUERY,0,g,0,0,0,0);
         uint32_t *words=(uint32_t *)p;words[field]^=0x80000000u;
@@ -132,6 +137,18 @@ static void malformed(void) {
     CHECK(!aica_music_wire_command(&wire,p,2));
     ((uint32_t *)p->cmd_data)[0]=2;CHECK(!aica_music_wire_command(&wire,p,1));free(p);
     CHECK(producer_refs==1 && !starts);
+}
+static void mix_backlog(void) {
+    init();open_port();
+    for(unsigned i=0;i<AICA_MUSIC_QUEUE;i++)
+        CHECK(command(AICA_MUSIC_WIRE_MIX,0,g,0,AICA_MIX_VOLUME,i,AICA_MIX_FUTURE)==0);
+    CHECK(command(AICA_MUSIC_WIRE_MIX,0,g,0,AICA_MIX_VOLUME,99,1)==AICA_MUSIC_BUSY);
+    CHECK(command(AICA_MUSIC_WIRE_INSPECT,0,g,0,0,0,0)==0);
+    CHECK(receipt.queued==64 && receipt.snapshot.queue_peak==64 && receipt.snapshot.admitted==64);
+    CHECK(receipt.snapshot.mix[AICA_MIX_VOLUME]==100);
+    while(music.count) CHECK(aica_music_service(&music,0)==4);
+    CHECK(command(AICA_MUSIC_WIRE_INSPECT,0,g,0,0,0,0)==0);
+    CHECK(!receipt.queued && receipt.snapshot.queue_peak==64 && receipt.snapshot.mix[AICA_MIX_VOLUME]==63);
 }
 static void all_ports(void) {
     init();CHECK(command(AICA_MUSIC_WIRE_CLAIM,0,0,UINT32_MAX,UINT32_MAX,0,0)==0);
@@ -149,6 +166,6 @@ static void all_ports(void) {
     CHECK(command(AICA_MUSIC_WIRE_CLOSE_ALL,0,0,0,0,0,0)==0 && !producer_refs);
 }
 int main(void) {
-    ordering();admission_and_quiesce();failures();malformed();all_ports();
+    ordering();admission_and_quiesce();failures();malformed();mix_backlog();all_ports();
     printf("private music wire: %u checks PASS; receipt bytes=%zu\n",checks,sizeof(receipt));return 0;
 }

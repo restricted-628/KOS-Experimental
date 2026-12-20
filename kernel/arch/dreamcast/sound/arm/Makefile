@@ -24,25 +24,33 @@ stream.drv: stream.drv.prebuilt
 	cp $< $@
 endif
 
+# Keep the image, BSS and stack below the command queue at 64 KiB.
+# Limit size optimization to the resident ARM driver.
+# Sequence playback admission fails in Flycast with the full -Os build.
+# Keep the tested sequence compilation path and its matching stack probe.
+AICA_CFLAGS = $(DC_ARM_CFLAGS)
+AICA_SIZE_OBJS = $(filter-out $(ASQ_OBJS),$(FIRMWARE_C_OBJS))
 ASQ_DIR = $(KOS_BASE)/utils/aica-sequence-tool/native
 ASQ_OBJS = aica_sequence_resource.o aica_sequence.o aica_music_sequence.o asq_native.o asq_catalog.o asq_wire.o asq_live.o
 
 MUSIC_OBJS = aica_music.o aica_music_bank.o aica_music_wire.o aica_music_live.o
 FIRMWARE_C_OBJS = main.o aica.o aica_observer.o aica_bank_registry.o $(MUSIC_OBJS) $(ASQ_OBJS)
 
+$(AICA_SIZE_OBJS): private AICA_CFLAGS := $(patsubst -O2,-Os,$(DC_ARM_CFLAGS))
+
 prog.elf: crt0.o $(FIRMWARE_C_OBJS)
-	$(DC_ARM_CC) -Wl,-Ttext,0x00000000,-Map,prog.map,-N -nostartfiles -nostdlib -e reset -o prog.elf crt0.o $(FIRMWARE_C_OBJS) -lgcc
+	$(DC_ARM_CC) $(AICA_HELPERS) -Wl,-Ttext,0x00000000,-Map,prog.map,-N -nostartfiles -nostdlib -e reset -o prog.elf crt0.o $(FIRMWARE_C_OBJS) -lgcc
 
 .PHONY: check-layout
 check-layout: prog.elf stream.drv
-	python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+	python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
 
 .PHONY: check-layout-test
 check-layout-test:
 	python3 $(KOS_BASE)/tests/aica-firmware-check/test.py --cc="$(DC_ARM_CC)"
 
 %.o: %.c
-	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(ASQ_DIR) -I $(KOS_BASE)/kernel/arch/dreamcast/include -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(ASQ_DIR) -I $(KOS_BASE)/kernel/arch/dreamcast/include -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound -c $< -o $@
 
 %.o: %.s
 	$(DC_ARM_AS) $(DC_ARM_AFLAGS) $< -o $@
@@ -53,7 +61,7 @@ clean:
 main.o aica_observer.o: aica_observer.h $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_observation.h
 
 main.o aica_observer.o: $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_completion.h
-aica.o main.o: aica.h
+aica.o main.o: aica.h aica_cmd_iface.h
 aica.o: aica_pitch.h
 main.o: flycast_pcm16_cut.h flycast_pcm16_cut.inc
 main.o aica_bank_registry.o: aica_bank_registry.h $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_bank_registry.h
@@ -66,13 +74,13 @@ main.o $(ASQ_OBJS): aica_sequence.h $(ASQ_DIR)/asq.h
 main.o aica_sequence_resource.o: $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_sequence_resource.h $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_music_live.h
 asq_wire.o: $(ASQ_DIR)/asq.h aica_cmd_iface.h
 asq_native.o: $(ASQ_DIR)/asq.c $(ASQ_DIR)/asq.h aica_sequence.h
-	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_catalog.o: $(ASQ_DIR)/catalog.c $(ASQ_DIR)/catalog.h $(ASQ_DIR)/asq.h
-	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_wire.o: $(ASQ_DIR)/wire.c $(ASQ_DIR)/wire.h $(ASQ_DIR)/catalog.h
-	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_live.o: $(ASQ_DIR)/live.c $(ASQ_DIR)/live.h $(ASQ_DIR)/catalog.h $(ASQ_DIR)/asq.h aica_music_sequence.h aica_music_wire.h
-	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 
 # Every aggregate user must rebuild when private music state/callbacks change.
-$(FIRMWARE_C_OBJS): aica_music.h aica_music_bank.h aica_music_live.h
+$(FIRMWARE_C_OBJS): Makefile aica_music.h aica_music_bank.h aica_music_live.h

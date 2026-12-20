@@ -174,4 +174,28 @@ static void exhaustion_and_validation(void) {
     aica_music_client_ops_t ops=client.ops;CHECK(aica_music_client_init(&client,1,&ops)==0);
     CHECK(aica_music_client_poll(&client)<0); /* no adoption */
 }
-int main(void) { ordering();uncertainty();cancellation();malformed();ports_and_fades();exhaustion_and_validation();printf("music client checks: %u\n",checks);return 0; }
+static void inspect(void) {
+    initialize();open_port();
+    command(AICA_MUSIC_WIRE_MIX,0,1,15,AICA_MIX_SEND,12,AICA_MIX_FUTURE);
+    command(AICA_MUSIC_WIRE_MESSAGE,0,1,0x9f,60,100,4);
+    command(AICA_MUSIC_WIRE_INSPECT,0,1,15,0,0,0);
+    CHECK(receipt.queued==2 && receipt.snapshot.queue_peak==2 && !receipt.active);
+    CHECK(receipt.snapshot.mix[AICA_MIX_SEND]==AICA_MIX_INHERIT);
+    CHECK(aica_music_service(&music,0)==2);
+    wire.passes=5;wire.work_ticks=2;wire.peak_ticks=4;
+    command(AICA_MUSIC_WIRE_INSPECT,0,1,15,0,0,0);
+    CHECK(receipt.snapshot.mix[AICA_MIX_SEND]==12 && receipt.snapshot.voices==1);
+    CHECK(receipt.snapshot.active_channels==0x8000 && receipt.snapshot.passes==5);
+    CHECK(receipt.snapshot.admitted==2 && !receipt.queued && receipt.snapshot.queue_peak==2);
+    command(AICA_MUSIC_WIRE_INSPECT,0,1,0,0,0,0);
+    CHECK(!receipt.snapshot.voices && receipt.snapshot.active_channels==0x8000);
+    command(AICA_MUSIC_WIRE_QUERY,0,1,0,0,0,0);
+    CHECK(!memcmp(receipt.reserved,(uint32_t[19]){0},sizeof(receipt.reserved)));
+    uint32_t args[4]={16};
+    CHECK(aica_music_client_begin(&client,AICA_MUSIC_WIRE_INSPECT,0,1,args)<0);
+    args[0]=15;
+    CHECK(aica_music_client_begin(&client,AICA_MUSIC_WIRE_INSPECT,0,1,args)==1);
+    receipt.snapshot.peak_ticks=1;
+    CHECK(aica_music_client_poll(&client)<0 && client.state==AICA_MC_LOST);
+}
+int main(void) { inspect();ordering();uncertainty();cancellation();malformed();ports_and_fades();exhaustion_and_validation();printf("music client checks: %u\n",checks);return 0; }

@@ -8,6 +8,8 @@ routing aid, not permission for broad changes. Owning lane: **AICA audio**.
 ARM command firmware, SH-4 transport, sound RAM, playback/DSP, PCM streams and bounded ADX support.
 
 - `kernel/arch/dreamcast/sound`
+- `addons/libSND` and `addons/include/dc/sound` — SH-4 software voices, packs, scene controls, cache, markers and stems. The kernel retains hardware and transfer ownership.
+- `utils/aica` — firmware profiles, DSP construction, music client build rules and sound packs. See [audio projects](../manual/audio.md#construct-an-audio-project) and `tests/sound-project-test`.
 - `snd_gdstream.c` and `dc/sound/gdstream.h` — direct READ2 playback, coordinated with [G1](disc-g1.md). Exercise `make playback` in `examples/dreamcast/cdrom/direct-aica`.
 - `kernel/arch/dreamcast/hardware/spu.c`
 - `kernel/arch/dreamcast/hardware/spu_request.c`
@@ -16,6 +18,7 @@ ARM command firmware, SH-4 transport, sound RAM, playback/DSP, PCM streams and b
 - `kernel/arch/dreamcast/sound/arm` — firmware source, startup and image build
 - `environ_dreamcast.sh` — ARM compiler/assembler settings (integration co-review)
 - `utils/kos-chain/Makefile.aica.cfg` — AICA toolchain configuration (integration co-review)
+- `arm/aica_music.c` and `arm/aica_music_wire.c` — ordered mix events and activity snapshots. Bound writes use `ASQL_MIX` through the sequence owner. Check future and live routing with `music-live` and `sequence-live`.
 - `utils/aica-music-client` — explicit private live owner/client; retained physical
   pool and bank ownership, no automatic reset/shutdown or natural completion.
 - `utils/aica-sequence-tool/native` — private catalog, publication protocol and
@@ -79,6 +82,7 @@ Host test directories with inspected Makefile targets:
   host owner; `make test sanitize host-test host-sanitize`. Fake MMIO/transport
   is distinct from target execution; retained leases are not physical retirement.
 - `tests/sound-port-test` — actual software allocator/port admission tests (`make test`).
+- `arm/aica_music.c` and `arm/aica_music_wire.c` — ordered mix events and activity snapshots. Bound writes use `ASQL_MIX` through the sequence owner. Check future and live routing with `music-live` and `sequence-live`.
 - `utils/aica-music-client` — explicit private live owner/client; retained physical
   pool and bank ownership, no automatic reset/shutdown or natural completion.
 - `utils/aica-bank-tool` — host authoring (`make test`); `native/` provides
@@ -111,12 +115,13 @@ revision and result. Separate host, target-link, emulator and hardware evidence.
 
 ## Known gate and task handoff
 
-Resident music and sequence services continue independently of command-queue
-processing. Do not replace/clear DSP programs while those producers can run:
-the current exclusive command-queue operation is not an acknowledged ARM
-service-boundary pause. Acknowledged exclusion/resume and physical DSP-work
-retirement remain separate unresolved contracts. Current live fixtures use no
-DSP sends; their success does not qualify this composition.
+Ordinary queue suspension leaves resident music and sequence services running.
+Program load/clear use the separate ARM service gate. Test pause, timeout,
+late acknowledgment and resume with `tests/sound-init-test` and
+`tests/sound-observation-test`. Use the `music-live` example's `dsp` target
+for the combined path. A claimed pool excludes incoming and outgoing programs
+with DSP memory instructions. Service acknowledgment does not establish
+physical DSP-work or sample retirement.
 
 No imported proprietary banks/firmware. Host decoding and command models are not listening tests or physical sound-RAM DMA proof.
 

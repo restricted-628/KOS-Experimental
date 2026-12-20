@@ -15,7 +15,7 @@
 
 bool snd_iface_is_initialized(void);
 int snd_iface_force_stop_all(uint32_t timeout_ms);
-int snd_iface_exclusive_begin(uint32_t timeout_ms);
+int snd_iface_exclusive_begin(uint32_t timeout_ms, bool *claimed);
 void snd_iface_exclusive_end(void);
 
 void snd_dsp_system_reset(void);

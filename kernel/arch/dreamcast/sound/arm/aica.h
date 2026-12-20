@@ -16,7 +16,8 @@
 
 void aica_init(void);
 void aica_play(int ch, int delay);
-void aica_sync_play(uint32 low, uint32 high);
+/* key_bit is AICA_CHANNEL_KEYONB for start or zero for stop. */
+void aica_sync_keys(uint32 low, uint32 high, uint32 key_bit);
 void aica_stop(int ch);
 void aica_vol(int ch);
 void aica_channel_set_tl(int ch, uint8 tl);
@@ -27,6 +28,7 @@ int aica_get_pos(int ch);
 /* Destructive LP read for the channel selected by aica_get_pos. */
 uint32 aica_get_loop_end(void);
 uint32 aica_midi_input_read(void);
+void aica_midi_output_write(unsigned char byte);
 int aica_is_playing(int ch);
 void aica_channel_start(int ch, const aica_channel_config_t *config,
                         int delayed);

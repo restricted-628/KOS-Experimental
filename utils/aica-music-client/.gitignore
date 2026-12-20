@@ -1,2 +1,4 @@
 client-test
 client-sanitize
+
+*.dSYM/

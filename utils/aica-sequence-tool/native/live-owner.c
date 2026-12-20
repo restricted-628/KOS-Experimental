@@ -1,6 +1,7 @@
 #include "live-owner.h"
 #include "snd_iface_internal.h"
 #include <dc/sound/aica_sequence_resource.h>
+#include <dc/sound/aica_music_live.h>
 #include <dc/sound/aica_observation.h>
 #include <arch/timer.h>
 #include <kos/irq.h>
@@ -44,6 +45,9 @@ int asql_owner_init(asql_owner_t *o,aica_music_owner_t *m,asq_owner_t *r,uint32_
 int asql_owner_command(asql_owner_t *o,unsigned op,unsigned p,uint32_t g,const uint32_t a[4]) {
     if(context(o)<0) return -1;
     if(!a) { errno=EINVAL;return -1; }
+    if(op==ASQL_MIX && !(snd_iface_observation_features()&AICA_DRIVER_FEATURE_CHANNEL_MIX)) {
+        errno=ENOTSUP;return -1;
+    }
     if(o->music->client.state!=AICA_MC_IDLE || o->resources->client.state!=ASQC_IDLE ||
        o->resources->active!=8 || o->resources->lost) { errno=EBUSY;return -1; }
     if(op==ASQL_PLAY || op==ASQL_CHAIN) {

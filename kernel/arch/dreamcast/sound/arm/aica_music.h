@@ -43,10 +43,13 @@ typedef struct {
     uint32_t elapsed, duration;
 } aica_music_fade_t;
 typedef struct {
-    uint8_t program, bank, volume, expression, pan, sustain, modulation;
-    uint8_t bend_semitones, bend_cents, rpn_msb, rpn_lsb, reserved_byte;
+    union {
+        uint8_t mix[6];
+        struct { uint8_t volume, pan, bus, send, modulation, tremolo; };
+    };
+    uint8_t program, bank, expression, sustain;
+    uint8_t bend_semitones, bend_cents, rpn_msb, rpn_lsb;
     int16_t bend;
-    uint16_t reserved;
 } aica_music_channel_t;
 typedef struct {
     aica_music_channel_t channels[AICA_MUSIC_CHANNELS];
@@ -59,7 +62,10 @@ typedef struct {
 typedef struct {
     aica_music_tone_t tone;
     uint32_t age, token, port_generation;
-    uint8_t state, port, channel, key, velocity, priority, dirty, reserved;
+    /* Private in-memory flags only. Keep the 64-voice pool within its lane. */
+    uint8_t state, port, channel, key, velocity;
+    uint8_t priority:7, dirty:1;
+    uint8_t mix[6]; /* Latched on note-on. Live writes update only their own field. */
 } aica_music_voice_t;
 typedef struct {
     /* One call may do bounded incremental lookup and return RETRY. The event
@@ -90,7 +96,7 @@ typedef struct {
     aica_music_ops_t ops;
     uint32_t token, tick, admitted, applied, declined, rejected, stolen;
     int32_t last_result;
-    uint16_t head, count;
+    uint16_t head, count, queue_peak;
     uint8_t voice_count, voice_cursor, quiescing, faulted;
     uint8_t fault_voice, layer_count, layer_bank, layer_program;
     uint8_t layer_drum, resolving, reserved[2];
@@ -107,6 +113,18 @@ int aica_music_open(aica_music_t *,unsigned port,uint32_t bank,uint32_t generati
 int aica_music_close(aica_music_t *,unsigned port,uint32_t generation);
 int aica_music_message(aica_music_t *,unsigned port,uint32_t generation,
                        unsigned status,unsigned a,unsigned b,unsigned priority);
+enum {
+    AICA_MIX_VOLUME, AICA_MIX_PAN, AICA_MIX_BUS, AICA_MIX_SEND,
+    AICA_MIX_PITCH_LFO, AICA_MIX_AMP_LFO
+};
+enum { AICA_MIX_FUTURE, AICA_MIX_LIVE };
+#define AICA_MIX_INHERIT 16u
+/* Channel 0..15, field, raw value (pan center 64), scope. */
+static inline int aica_music_mix_valid(const uint32_t a[4]) {
+    return a[0]<16 && a[1]<=AICA_MIX_AMP_LFO && a[3]<=AICA_MIX_LIVE &&
+        a[2]<=((a[1]==AICA_MIX_BUS || a[1]==AICA_MIX_SEND)?AICA_MIX_INHERIT:127u);
+}
+int aica_music_mix(aica_music_t *,unsigned port,uint32_t generation,const uint32_t args[4]);
 /* Urgent logical stop for a port owner. Cancel queued note events, retain
    queued controller/program changes and all physical bank leases. */
 int aica_music_silence(aica_music_t *,unsigned port,uint32_t generation,unsigned release);

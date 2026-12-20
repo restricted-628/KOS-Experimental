@@ -8,13 +8,14 @@ static int equal(const uint32_t *a,const uint32_t *b) {
 static void split(volatile uint32_t *p,uint64_t n) { p[0]=(uint32_t)n;p[1]=(uint32_t)(n>>32); }
 static int shape(const uint32_t *v) {
     unsigned op=v[1];const uint32_t *a=v+4;
-    if(op<ASQL_BIND || op>ASQL_STOP_ALL) return 0;
+    if(op<ASQL_BIND || op>ASQL_MIX) return 0;
     if(op==ASQL_STOP_ALL) return !v[2] && !v[3] && zero(a,4);
     if(v[2]>=8 || !v[3]) return 0;
     if(op==ASQL_PLAY || op==ASQL_CHAIN)
         return a[0]<8 && a[1] && a[2]<ASQ_MAX_PROGRAMS && a[3]<(op==ASQL_PLAY?32u:1u);
     if(op==ASQL_SPEED) return (int32_t)a[0]>=-4032 && (int32_t)a[0]<=8191 && a[1]<=32767 && zero(a+2,2);
     if(op==ASQL_BEAT) return a[0]<=1 && a[1]<=(a[0]?3u:6u) && zero(a+2,2);
+    if(op==ASQL_MIX) return aica_music_mix_valid(a);
     if(op==ASQL_RELEASE) return a[0]<=1 && zero(a+1,3);
     return zero(a,4);
 }
@@ -133,6 +134,10 @@ static int apply(asql_t *s,uint32_t tick) {
         s->clocks[p].remainder=s->clocks[p].paused_remainder=0;return 0;
     }
     if(!bound_generation(s,p,g)) return ASQL_INVALID;
+    if(op==ASQL_MIX) {
+        result=aica_music_mix(s->music->music,p,g,a);
+        return result==AICA_MUSIC_BUSY?ASQL_BUSY:result?ASQL_INVALID:0;
+    }
     if(op==ASQL_UNBIND) {
         result=aica_music_sequence_unbind(s->adapter,p);
         if(result || s->catalog->faulted) { s->faulted=1;return ASQL_FAULT; }
