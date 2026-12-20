@@ -6,7 +6,7 @@
 
 TARGET = asic-event-claim.elf
 OBJS = asic-event-claim.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

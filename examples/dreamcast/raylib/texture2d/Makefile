@@ -9,7 +9,7 @@ TARGET=rayimages.elf
 SRC=main.c
 
 LIBS=-lraylib -lGL
-CFLAGS=-std=c11 -g
+CFLAGS=$(KOS_CSTD) -g
 
 KOS_ROMDISK_DIR = images
 

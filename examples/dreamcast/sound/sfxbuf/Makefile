@@ -7,7 +7,7 @@ TARGET = sfxbuf.elf
 OBJS = main.o romdisk.o 
 KOS_ROMDISK_DIR = romdisk
 
-all: clean $(TARGET)
+all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 

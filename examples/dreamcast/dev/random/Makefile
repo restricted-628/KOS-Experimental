@@ -9,7 +9,7 @@ TARGET = random.elf
 # List all of your C files here, but change the extension to ".o"
 OBJS = random.o
 
-KOS_CFLAGS += -std=c99
+KOS_CFLAGS += $(KOS_CSTD)
 
 # The rm-elf step is to remove the target before building, to force the
 # re-creation of the rom disk.

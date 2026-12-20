@@ -7,7 +7,7 @@ TARGET = multistream.elf
 OBJS = romdisk.o main.o
 KOS_ROMDISK_DIR = romdisk
 
-all: clean $(TARGET)
+all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 

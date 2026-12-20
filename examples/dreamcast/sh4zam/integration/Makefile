@@ -69,7 +69,7 @@ SHZ_TRIG_HEADERS = $(KOS_BASE)/addons/include/sh4zam/shz_trig.h \
 $(OBJS) $(U16_OBJS) fast-trig-call.o fast-trig-probe.o: $(SHZ_TRIG_HEADERS)
 
 u16-trig-test.elf: $(U16_OBJS)
-	kos-cc -fno-lto -o $@ $^
+	kos-c++ -fno-lto -o $@ $^
 
 u16-trig-test.o: u16-trig-test.c
 	kos-cc -fno-fast-math -fno-lto -c $< -o $@

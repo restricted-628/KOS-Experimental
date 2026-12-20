@@ -8,7 +8,7 @@ TARGET = browse.elf
 OBJS = browse.o romdisk.o
 KOS_ROMDISK_DIR = romdisk
 
-all: clean $(TARGET)
+all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 

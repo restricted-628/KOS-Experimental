@@ -55,7 +55,6 @@ __BEGIN_DECLS
 #include <dc/net/lan_adapter.h>
 #include <dc/perfctr.h>
 #include <dc/pvr.h>
-#include <libpvr.h>
 #include <dc/elan.h>
 #include <dc/scif.h>
 #include <dc/sci.h>
@@ -76,5 +75,8 @@ __BEGIN_DECLS
 #include <dc/wdt.h>
 
 __END_DECLS
+
+/* libPVR includes SH4ZAM, which needs normal C++ linkage for templates. */
+#include <libpvr.h>
 
 #endif

@@ -5,7 +5,7 @@
 
 TARGET = framebuffer-query.elf
 OBJS = framebuffer-query.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

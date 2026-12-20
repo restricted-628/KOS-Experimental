@@ -6,7 +6,7 @@
 
 TARGET = micropython.elf
 
-CFLAGS += -std=c99
+CFLAGS += $(KOS_CSTD)
 CFLAGS += -I.
 CFLAGS += -Wall -Og
 

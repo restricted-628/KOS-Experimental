@@ -77,8 +77,9 @@ __BEGIN_DECLS
 #include <arch/stack.h>
 #include <arch/byteorder.h>
 #include <arch/rtc.h>
-#include <arch/kos.h>
 
 __END_DECLS
+
+#include <arch/kos.h>
 
 #endif

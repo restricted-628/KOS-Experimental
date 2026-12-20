@@ -6,7 +6,7 @@
 
 TARGET = fiber-service-probe.elf
 OBJS = fiber-service-probe.o fiber-service-math.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: $(TARGET)
 

@@ -6,7 +6,7 @@
 
 TARGET = fiber-service-sync.elf
 OBJS = fiber-service-sync.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

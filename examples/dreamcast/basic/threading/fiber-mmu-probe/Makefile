@@ -6,7 +6,7 @@
 
 TARGET = fiber-mmu-probe.elf
 OBJS = fiber-mmu-probe.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

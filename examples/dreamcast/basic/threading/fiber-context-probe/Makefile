@@ -7,7 +7,7 @@
 TARGET = fiber-context-probe.elf
 RUNTIME_TARGET = fiber-runtime-probe.elf
 OBJS = fiber-context-probe.o fiber-context-switch.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: $(TARGET) $(RUNTIME_TARGET)
 

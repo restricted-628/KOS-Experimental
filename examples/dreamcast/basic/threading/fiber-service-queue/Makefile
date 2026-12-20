@@ -6,7 +6,7 @@
 
 TARGET = fiber-service-queue.elf
 OBJS = fiber-service-queue.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

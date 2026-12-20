@@ -6,7 +6,7 @@
 TARGET = spu-transfer.elf
 OBJS = main.o
 
-all: clean $(TARGET)
+all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 

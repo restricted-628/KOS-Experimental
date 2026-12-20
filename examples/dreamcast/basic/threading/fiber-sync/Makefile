@@ -6,7 +6,7 @@
 
 TARGET = fiber-sync.elf
 OBJS = fiber-sync.o ownership.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 

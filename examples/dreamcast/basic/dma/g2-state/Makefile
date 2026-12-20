@@ -6,7 +6,7 @@
 
 TARGET = g2-state.elf
 OBJS = g2-state.o
-KOS_CFLAGS += -std=c11
+KOS_CFLAGS += $(KOS_CSTD)
 
 all: rm-elf $(TARGET)
 
