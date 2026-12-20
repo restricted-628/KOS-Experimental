@@ -209,8 +209,8 @@ static bool verify_fill(void) {
 }
 
 static bool verify_release_memory(void) {
-    uint8_t source[256] __attribute__((aligned(32)));
-    uint8_t destination[256] __attribute__((aligned(32)));
+    uint8_t source[288] __attribute__((aligned(32)));
+    uint8_t destination[288] __attribute__((aligned(32)));
 
     for(size_t i = 0; i < sizeof(source); ++i)
         source[i] = (uint8_t)(i * 37u + 11u);
@@ -256,6 +256,29 @@ static bool verify_release_memory(void) {
                     printf("SH4ZAM byte fill mismatch: dst=%u bytes=%u at=%u\n",
                            (unsigned)dst, (unsigned)bytes, (unsigned)i);
                     return false;
+                }
+            }
+        }
+    }
+    /* Compare against the untouched source, including both guard regions.
+       Straddle the small-copy threshold in each direction. */
+    static const uint16_t lengths[] = {
+        0, 1, 2, 3, 7, 15, 16, 31, 32, 33, 63, 64, 65, 127, 193, 255, 256, 257
+    };
+    for(size_t src = 1; src <= 16; ++src) {
+        for(size_t dst = 1; dst <= 16; ++dst) {
+            for(size_t n = 0; n < sizeof(lengths) / sizeof(lengths[0]); ++n) {
+                size_t bytes = lengths[n];
+                memcpy(destination, source, sizeof(source));
+                if(shz_memmove(destination + dst, destination + src, bytes) != destination + dst)
+                    return false;
+                for(size_t i = 0; i < sizeof(destination); ++i) {
+                    size_t index = i >= dst && i - dst < bytes ? src + (i - dst) : i;
+                    if(destination[i] != source[index]) {
+                        printf("SH4ZAM move mismatch src=%u dst=%u bytes=%u at=%u\n",
+                               (unsigned)src, (unsigned)dst, (unsigned)bytes, (unsigned)i);
+                        return false;
+                    }
                 }
             }
         }

@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — SH4ZAM overlapping moves
+
+- Update SH4ZAM from `cd3a6f2d` to `1365c49d` for optimized SH-4
+  `shz_memmove` paths. Size-optimized builds select compact copy and
+  byte-fill paths by default. Standard libc symbols remain unchanged.
+- Extend the shared host and Dreamcast release checks to cover overlapping
+  moves, return pointers and guard bytes across the 256-byte boundary.
+
 ## 2026-12-20 — KallistiOS through `06c34108`
 
 - Merge upstream from `f93b5899`. Initialize the non-thread Newlib state

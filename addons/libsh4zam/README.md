@@ -9,16 +9,22 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`cd3a6f2d1e89b16fe5e7469b982fb01f20caefd6`, from
+`1365c49d0f194b0c7df8824abfd0566e48cbc10f`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
 of a moving branch.
 
-The update from `d4b53189` adds `shz_memset` in C and `shz::memset` in C++.
-For smaller call sites, define `SHZ_MEMSET_SMALL=1` before including SH4ZAM
-headers. The default favors inlining. Link the matching archive for large
-fills. Use `(shz_memset)` or `(shz_memcpy)` to take a function address.
+The update from `cd3a6f2d` adds optimized overlapping moves on SH-4.
+Use `shz_memmove` or `shz::memmove` when ranges can overlap. Keep
+`shz_memcpy` for disjoint ranges. Link the matching archive for the
+addressable `(shz_memcpy)`, `(shz_memset)` and `(shz_memmove)` functions.
+The SDK leaves the standard libc symbols in place.
+
+The upstream headers now default `SHZ_MEMCPY_SMALL` and `SHZ_MEMSET_SMALL`
+to 1 when optimizing for size and 0 otherwise. Define either value before
+including the headers to override that choice. Rebuild inline consumers
+when changing options or updating the pin.
 
 The update from `039c904d` adds XMTRX quaternion products and revises
 rotation extraction and memory copies. The archive needs both the C and

@@ -176,7 +176,10 @@ memory copies for every source/destination offset 0..7 and size 0..132,
 aligned 2-byte/4-byte variants within their documented size constraints, return
 pointers and surrounding guards. The byte fill probe checks lengths 0 through
 193 at all 32 cache-line offsets, including truncation of the fill value to
-one byte. Math probes cover each zero-scale axis,
+one byte. The move probe compares both overlap directions, equal addresses
+and disjoint ranges with an untouched copy. It includes lengths 255, 256
+and 257 to cross the SH-4 small-move boundary.
+Math probes cover each zero-scale axis,
 negative scales, screen initialization after NaN/Inf XMTRX contents, and
 cardinal unsigned-16-bit angles under the normal strict compiler policy.
 The 0.9.0 probes add non-affine scale extraction (nonzero W lanes), one-off
