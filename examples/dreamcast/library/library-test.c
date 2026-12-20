@@ -38,7 +38,7 @@ static symtab_handler_t st_libtest = {
 
 static void __attribute__((__noreturn__)) wait_exit(int status) {
     maple_device_t *dev;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     dbglog(DBG_INFO, "Press any button to exit.\n");
 
@@ -46,9 +46,8 @@ static void __attribute__((__noreturn__)) wait_exit(int status) {
         dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
         if(dev) {
-            state = (cont_state_t *)maple_dev_status(dev);
-            if(state) {
-                if(state->buttons) {
+            if(cont_get_snapshot(dev, &pad) == 0) {
+                if(pad.state.buttons) {
                     exit(status);
                 }
             }

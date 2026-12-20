@@ -42,7 +42,6 @@ static kos_blockdev_t sd_dev;
 static uint8_t partition_type;
 
 int main(int argc, char **argv) {
-    cont_state_t *cond;
     
     int content_count = 0;
     int selector_index = 0;
@@ -57,7 +56,8 @@ int main(int argc, char **argv) {
     bool mounted_sd = false;
     bool changed_directory = true;
 
-    vid_set_mode(DM_640x480, PM_RGB555);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB555) < 0)
+        return 1;
 
     /* Mount the SD card if one is attached to the Dreamcast */
     mounted_sd = mount_sd_fat();
@@ -66,24 +66,31 @@ int main(int argc, char **argv) {
     strcpy(current_directory, "/");
     content_count = browse_directory(current_directory, directory_contents);
    
-    unsigned int current_buttons = 0;
-    unsigned int changed_buttons = 0;
-    unsigned int previous_buttons = 0;
+    uint32_t sequence = 0;
+    maple_device_t *last = NULL;
+    for(;;) {
+        cont_snapshot_t pad;
+        vid_waitvbl();
+        maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(!device || cont_get_snapshot(device, &pad) < 0) {
+            last = NULL;
+            continue;
+        }
 
-    while(true) {
-        cond = get_cont_state();
-        current_buttons = cond->buttons;
-        changed_buttons = current_buttons ^ previous_buttons;
-        previous_buttons = current_buttons;
+        /* A sample can span several frames. Consume its edges only once. */
+        if(device == last && pad.sequence == sequence)
+            continue;
+        last = device;
+        sequence = pad.sequence;
         
         /* Clear the stat if any button is pressed */
-        if(statting && button_pressed(current_buttons, changed_buttons, 0)) {
+        if(statting && pad.pressed) {
             statting = false;           /* Get us out of captivity */
             changed_directory = true;   /* Force redraw of the screen to clear stat */
         }
 
         /* Enter a directory */
-        else if(button_pressed(current_buttons, changed_buttons, CONT_A)) {
+        else if(pad.pressed & CONT_A) {
             if(prompting) {
                 prompting = false;
                 changed_directory = true;
@@ -145,7 +152,7 @@ int main(int argc, char **argv) {
         }
 
         /* Exit a directory */
-        else if(button_pressed(current_buttons, changed_buttons, CONT_B)) {
+        else if(pad.pressed & CONT_B) {
             if(prompting) {
                 prompting = false;
                 changed_directory = true;
@@ -170,7 +177,7 @@ int main(int argc, char **argv) {
         }
 
         /* Stat an entry */
-        else if(button_pressed(current_buttons, changed_buttons, CONT_Y)) {
+        else if(pad.pressed & CONT_Y) {
             if(!prompting) {
                 memset(directory_temp, 0, BUFFER_LENGTH);
                 fs_path_append(directory_temp, current_directory, BUFFER_LENGTH);
@@ -180,7 +187,7 @@ int main(int argc, char **argv) {
         }
         
         /* Navigate the directory */
-        else if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_DOWN)) {
+        else if(pad.pressed & CONT_DPAD_DOWN) {
             if(prompting) {
                 highlight_yes = !highlight_yes;
                 show_prompt(current_directory, mounted_sd, highlight_yes);
@@ -192,7 +199,7 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        else if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_UP)) {
+        else if(pad.pressed & CONT_DPAD_UP) {
             if(prompting) {
                 highlight_yes = !highlight_yes;
                 show_prompt(current_directory, mounted_sd, highlight_yes);
@@ -206,7 +213,7 @@ int main(int argc, char **argv) {
         }
 
         /* Exit Program */
-        else if(button_pressed(current_buttons, changed_buttons, CONT_START))
+        else if(pad.pressed & CONT_START)
             break;
 
         /* Update the screen if we navigate a directory */
@@ -390,21 +397,4 @@ static bool draw_stat(const char *path) {
     timestring);
 
     return true;
-}
-
-static cont_state_t *get_cont_state(void) {
-    maple_device_t *cont;
-    cont_state_t *state;
-
-    cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    if(cont) {
-        state = (cont_state_t*)maple_dev_status(cont);
-        return state;
-    }
-
-    return NULL;
-}
-
-static bool button_pressed(unsigned int current_buttons, unsigned int changed_buttons, unsigned int button) {
-    return !!(changed_buttons & current_buttons & button);
 }

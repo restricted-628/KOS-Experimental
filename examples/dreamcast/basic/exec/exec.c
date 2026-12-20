@@ -5,46 +5,44 @@
 */
 
 #include <kos.h>
-#include <assert.h>
 
-int main(int argc, char **argv) {
-    file_t f;
-    ssize_t s, rv;
-    void *subbin;
+int main(void) {
+    /* This ROM disk contains the companion program built by the Makefile.
+       Only transfer control once the entire image is resident. */
+    file_t f = fs_open("/rd/sub.bin", O_RDONLY);
+    if(f == FILEHND_INVALID) {
+        perror("open sub.bin");
+        return 1;
+    }
 
-    /* Print a hello */
-    printf("\n\nHello world from the exec.elf process\n");
+    size_t size = fs_total(f);
+    if(!size || size == (size_t)-1) {
+        fs_close(f);
+        return 1;
+    }
+    uint8_t *image = malloc(size);
+    if(!image) {
+        fs_close(f);
+        return 1;
+    }
 
-    /* Open the sub-bin. Note normally this wouldn't be from a
-       romdisk as that means that you'd already have it loaded
-       in memory.
-    */
-    f = fs_open("/rd/sub.bin", O_RDONLY);
-    assert(f != FILEHND_INVALID);
-
-    /* Get the size of sub.bin */
-    s = fs_total(f);
-    assert(s > 0);
-
-    /* Allocate space for it */
-    subbin = malloc(s);
-    assert(subbin);
-
-    /* Copy in the sub.bin */
-    rv = fs_read(f, subbin, s);
-    assert(rv == s);
-
-    /* Lets be nice and tidy up after ourselves */
+    uint64_t start = timer_us_gettime64();
+    size_t loaded = 0;
+    while(loaded < size) {
+        ssize_t bytes = fs_read(f, image + loaded, size - loaded);
+        if(bytes <= 0)
+            break;
+        loaded += bytes;
+    }
+    uint64_t elapsed = timer_us_gettime64() - start;
     fs_close(f);
+    if(loaded != size) {
+        printf("Incomplete sub.bin: %zu of %zu bytes\n", loaded, size);
+        free(image);
+        return 1;
+    }
 
-    /* Tell exec to replace us */
-    printf("sub.bin loaded at %08x, jumping to it!\n\n\n", (uintptr_t)subbin);
-    arch_exec(subbin, s);
-
-    /* Shouldn't get here */
-    assert_msg(false, "exec call failed");
-
-    return 0;
+    printf("Read %zu bytes in %llu us. Replacing exec.elf with sub.bin from %p\n",
+           loaded, (unsigned long long)elapsed, (void *)image);
+    arch_exec(image, size);
 }
-
-

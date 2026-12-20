@@ -33,7 +33,7 @@ static uint8_t tbuf[TEST_BLOCK_COUNT * 512] __attribute__((aligned(32)));
 
 static void __attribute__((__noreturn__)) wait_exit(void) {
     maple_device_t *dev;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     printf("Press any button to exit.\n");
 
@@ -41,10 +41,8 @@ static void __attribute__((__noreturn__)) wait_exit(void) {
         dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
         if(dev) {
-            state = (cont_state_t *)maple_dev_status(dev);
-
-            if(state)   {
-                if(state->buttons)
+            if(cont_get_snapshot(dev, &pad) == 0)   {
+                if(pad.state.buttons)
                     exit(0);
             }
         }

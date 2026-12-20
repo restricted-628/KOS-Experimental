@@ -8,6 +8,21 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — Native Dreamcast examples
+
+- The default example build selects the SDK set. Use `gmake -C examples showcase`
+  for 19 native programs, `ports` for external demos or `all` for both sets.
+  The [catalog](examples/dreamcast/readme.md) links related SDK and ports examples.
+  Parallel catalog builds order cleanup before linking in each directory so a
+  repeat build keeps its executables.
+- PVRMark compares three submission paths on the same SH4ZAM mesh. Graphics
+  samples demonstrate checked video layouts, strided storage, tracked rendering
+  and asynchronous YUV uploads. Use `gmake -C examples flycast`
+  for separate CPU-packed 4:2:2 and PVR-only transfer examples.
+- Input examples use Maple snapshots. Threading examples report timer overruns,
+  the stereo sample reports stream progress, and the DMA benchmark measures
+  repeated transfers in MiB/s. MMU examples use the default startup owner.
+
 ## 2026-12-19 — Host tools and SDK tests
 
 - Keep build, packaging and content tools in [utils](utils/readme.md).

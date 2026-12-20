@@ -16,45 +16,45 @@
 #include <kos.h>
 
 int main(int argc, char **argv) {
-    unsigned short x, y, mb;
+    vid_mode_t mode;
+    if(vid_set_mode_checked(DM_640x480 | DM_MULTIBUFFER, PM_RGB565) < 0 ||
+       vid_get_mode(&mode) < 0 || !mode.fb_count)
+        return 1;
 
-    /* Press all buttons to exit */
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
-
-
-    /* Set the video mode */
-    vid_set_mode(DM_640x480 | DM_MULTIBUFFER, PM_RGB565);
-
-    /* Cycle through each frame buffer populating it with different 
-        patterns and text labelling it. */
-    for(mb = 0; mb < vid_mode->fb_count; mb++) {
-
-        for(y = 0; y < 480; y++) {
-            for(x = 0; x < 640; x++) {
-                int c = (x ^ y) & 0xff;
-                vram_s[y * 640 + x] = ( ((c >> 3) << 12)
-                                      | ((c >> 2) << 5)
-                                      | ((c >> 3) << (mb % 5))) & 0xffff;
+    /* Fill each configured slot once. Afterward only scanout changes. */
+    for(unsigned i = 0; i < mode.fb_count; ++i) {
+        vid_framebuffer_info_t fb;
+        if(vid_get_framebuffer_info(i, &fb) < 0)
+            return 1;
+        uint16_t *pixels = fb.address;
+        size_t pitch = fb.stride_bytes / sizeof(*pixels);
+        for(unsigned y = 0; y < fb.height; ++y) {
+            for(unsigned x = 0; x < fb.width; ++x) {
+                unsigned c = (x ^ y) & 255;
+                pixels[y * pitch + x] = ((c >> 3) << 11) | ((c >> 2) << 5)
+                                      | ((i * 7) & 31);
             }
         }
-
-        bfont_draw_str_fmt(vram_s + (640 * BFONT_HEIGHT) + (BFONT_THIN_WIDTH * 2), 640, 1,
-                       "This is FB %u", (mb + 1) % vid_mode->fb_count);
-
-        /* This tells the pvr to move to the framebuffer we've been drawing to, 
-            then adjusts the vram_* pointers to the next one. */
-        vid_flip(-1);
+        bfont_draw_str_fmt(pixels + pitch * BFONT_HEIGHT + 24, pitch, 1,
+                           "Slot %u  Offset %08lx  Pitch %lu", i,
+                           (unsigned long)fb.vram_offset, (unsigned long)fb.stride_bytes);
     }
 
-    printf("\n\nPress all buttons simultaneously to exit.\n");
-    fflush(stdout);
+    printf("Cycling %u framebuffer slots. START exits.\n", mode.fb_count);
+    unsigned slot = 0;
+    uint64_t next = 0;
+    for(;;) {
+        vid_waitvbl();
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        cont_snapshot_t pad;
+        if(dev && cont_get_snapshot(dev, &pad) == 0 && (pad.state.buttons & CONT_START))
+            return 0;
 
-    /* Now flip through each frame until stopped, waiting a bit each time. */
-    while(1) {
-        vid_flip(-1);
-        thd_sleep(1500);
+        uint64_t now = timer_ms_gettime64();
+        if(now >= next) {
+            vid_flip(slot);
+            slot = (slot + 1) % mode.fb_count;
+            next = now + 1500;
+        }
     }
-
-    return 0;
 }

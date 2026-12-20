@@ -7,7 +7,9 @@
 TARGET = general_pthread_test.elf
 OBJS = general_pthread_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+general_pthread_test.o: ../../common/quit.h ../../common/heartbeat.h
 
 include $(KOS_BASE)/Makefile.rules
 

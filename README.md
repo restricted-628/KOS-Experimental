@@ -57,30 +57,10 @@ KallistiOS itself is licensed under the BSD-like **KOS License**. **Attribution 
 See [LICENSE.md](doc/LICENSE.md) for more information on licensing, as well as [LICENSE.KOS](doc/license/LICENSE.KOS) for the actual **KOS License** text.
 
 ## Examples
-Once you've set up the environment and are ready to begin developing, a good place to start learning is the examples directory, which provides demos for the various KOS APIs and for interacting with the Dreamcast's hardware. Examples include:
-- Hello World
-- Console Input/Output
-- Assertions, stacktraces, threading
-- Drawing directly to the framebuffer
-- Rendering with OpenGL
-- Rendering with KGL
-- Rendering with KOS PVR API
-- Texturing with libPNG
-- Bump maps, modifier volumes, render-to-texture PVR effects
-- Audio playback on the ARM SPU
-- Audio playback using SDL Audio
-- Audio playback using OGG, MP3, and CDDA
-- Querying controller input
-- Querying keyboard input
-- Querying mouse input
-- Querying lightgun input
-- Accessing the VMU filesystem
-- Accessing the SD card filesystem
-- Networking with the modem, broadband adapter, and LAN adapter
-- Taking pictures with the DreamEye webcam
-- Reading and Writing to/from ATA devices
-- Testing 32MB RAM hardware mod
-- Interactive Lua interpreter terminal
+
+From a configured SDK shell, run `gmake -C examples starter` for eight [introductory programs](doc/manual/system.md#working-with-examples). Next, build `gmake -C examples showcase` to compare SH4ZAM and libPVR geometry submission paths, inspect texture memory use, measure DMA throughput and follow sound, input and timer events.
+
+The [Dreamcast catalog](examples/dreamcast/readme.md) groups examples by subsystem and lists [optional ports](examples/dreamcast/readme.md#optional-ports) separately. Build the SDK set with `gmake -C examples sdk`. Read the prerequisites before running programs that use physical devices or write to storage.
 
 ## Resources
 [dreamcast.wiki](http://dreamcast.wiki): Large collection of tutorials and articles for beginners  

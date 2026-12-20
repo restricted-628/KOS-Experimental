@@ -365,10 +365,8 @@ static bool check_exit(void) {
         We're only using it here for educational purposes. ;)
     */
     if(SHZ_LIKELY(cont)) {
-        // Grab the status of the device, which contains its button states.
-        cont_state_t* state = (cont_state_t *)maple_dev_status(cont);
-        // Return true if the state exists and the start button is pressed.
-        if(SHZ_UNLIKELY(state && state->start))
+        cont_snapshot_t pad;
+        if(SHZ_UNLIKELY(cont_get_snapshot(cont, &pad) == 0 && pad.state.start))
             return true;
     }
 

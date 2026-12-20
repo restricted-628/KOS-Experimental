@@ -14,15 +14,13 @@
 
 int buttonPressed(int button) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
     if(cont) {
-        state = (cont_state_t *)maple_dev_status(cont);
-
-        if(state) {
-            return state->buttons & button;
+        if(cont_get_snapshot(cont, &pad) == 0) {
+            return pad.state.buttons & button;
         }
     }
 

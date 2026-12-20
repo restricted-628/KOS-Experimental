@@ -60,6 +60,7 @@ static const char rcsid[] __attribute__((unused)) =
 #include <string.h>
 #include <unistd.h>
 #include "hdr.h"
+#include "../../common/quit.h"
 
 int
 main(int argc, char **argv) {
@@ -68,7 +69,8 @@ main(int argc, char **argv) {
     struct text *kk;
 
     /* If the user hits start, bail */
-    cont_btn_callback(0, CONT_START, (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_START, example_quit) < 0)
+        return EXIT_FAILURE;
 
     pvr_init_defaults();
     conio_init(CONIO_TTY_PVR, CONIO_INPUT_LINE);

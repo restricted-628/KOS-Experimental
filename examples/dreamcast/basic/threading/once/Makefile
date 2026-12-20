@@ -7,7 +7,9 @@
 TARGET = once_test.elf
 OBJS = once_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+once_test.o: ../../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

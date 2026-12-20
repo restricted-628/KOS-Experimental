@@ -2,14 +2,19 @@
    applies pretty equally to all the other file systems. */
 
 #include <kos.h>
+#include <dc/fs_iso9660.h>
+#include <stdalign.h>
 
 
-char buffer[2048];
+static alignas(32) char buffer[2048];
 void cdfs_test(void) {
     file_t fd;
     file_t d;
     const dirent_t *de;
-    int amt;
+    ssize_t amt;
+
+    printf("/cd uses %s commands\n",
+           fs_iso9660_get_backend() == FS_ISO9660_BACKEND_DIRECT ? "direct SPI" : "BIOS");
 
     printf("Reading directory from CD-Rom:\r\n");
 
@@ -42,11 +47,12 @@ void cdfs_test(void) {
         return;
     }
 
-    while((amt = fs_read(fd, buffer, 2048))) {
-        int i;
-
-        for(i = 0; i < amt; i++) printf("%c", buffer[i]);
+    while((amt = fs_read(fd, buffer, sizeof(buffer))) > 0) {
+        if(fwrite(buffer, 1, amt, stdout) != (size_t)amt)
+            break;
     }
+    if(amt < 0)
+        perror("read /cd/readme.txt");
 
     fs_close(fd);
 }

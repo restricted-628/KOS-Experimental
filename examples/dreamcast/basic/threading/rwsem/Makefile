@@ -7,7 +7,9 @@
 TARGET = rwsem_test.elf
 OBJS = rwsem_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+rwsem_test.o: ../../../common/quit.h ../../../common/heartbeat.h
 
 include $(KOS_BASE)/Makefile.rules
 

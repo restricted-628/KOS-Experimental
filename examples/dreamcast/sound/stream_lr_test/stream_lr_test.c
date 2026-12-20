@@ -11,6 +11,7 @@
 */
 
 #include <stdint.h>
+#include <errno.h>
 #include <kos.h>
 #include <dc/sound/stream.h>
 
@@ -47,7 +48,9 @@ static void *get_data(snd_stream_hnd_t hnd, int req_bytes, int *got_bytes) {
 int main(int argc, char **argv) {
     snd_stream_hnd_t hnd;
     maple_device_t *cont;
-    cont_state_t *st;
+    snd_stream_config_t config;
+    snd_stream_status_t status;
+    int result = 1;
     int i;
 
     (void)argc;
@@ -60,7 +63,8 @@ int main(int argc, char **argv) {
         tone[i] = (int16_t)((v - PERIOD / 4) * 600);
     }
 
-    vid_set_mode(DM_640x480, PM_RGB565);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0)
+        return 1;
     bfont_draw_str(vram_s + 20 * 640 + 20, 640, 1, "Tone should play in the LEFT ear only.");
     bfont_draw_str(vram_s + 44 * 640 + 20, 640, 1, "Press START to exit.");
 
@@ -80,20 +84,49 @@ int main(int argc, char **argv) {
         return -1;
     }
 
-    snd_stream_start(hnd, FREQ, 1);
-
-    for(;;) {
-        snd_stream_poll(hnd);
-        thd_sleep(20);
-
-        cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-        if(cont && (st = (cont_state_t *)maple_dev_status(cont)) &&
-           (st->buttons & CONT_START))
-            break;
+    if(snd_stream_config_init(&config) < 0)
+        goto destroy;
+    config.channels = 2;
+    config.sample_rate = FREQ;
+    config.channel[0].pan = 0;
+    config.channel[1].pan = 255;
+    if(snd_stream_start_ex(hnd, &config) < 0) {
+        perror("snd_stream_start_ex");
+        goto destroy;
     }
 
-    snd_stream_stop(hnd);
-    snd_stream_destroy(hnd);
+    unsigned polls = 0;
+    for(;;) {
+        cont_snapshot_t pad;
+        if(snd_stream_poll_ex(hnd) < 0 && errno != ENODATA) {
+            perror("snd_stream_poll_ex");
+            break;
+        }
+        if(++polls == 50) {
+            if(snd_stream_get_status(hnd, &status) < 0)
+                break;
+            printf("Left stream: %llu estimated bytes played, %lu underruns\n",
+                   (unsigned long long)status.played_bytes,
+                   (unsigned long)status.underruns);
+            polls = 0;
+        }
+        cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(cont && cont_get_snapshot(cont, &pad) == 0 && (pad.state.buttons & CONT_START)) {
+            result = 0;
+            break;
+        }
+        thd_sleep(20);
+    }
+
+    if(snd_stream_stop_ex(hnd, 1000) < 0) {
+        perror("snd_stream_stop_ex");
+        result = 1;
+    }
+destroy:
+    if(snd_stream_destroy_ex(hnd, 1000) < 0) {
+        perror("snd_stream_destroy_ex");
+        result = 1;
+    }
     snd_stream_shutdown();
-    return 0;
+    return result;
 }

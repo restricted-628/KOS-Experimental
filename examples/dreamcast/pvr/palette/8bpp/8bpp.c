@@ -19,8 +19,8 @@
    the START button to exit the demo.
 */
 
+#include <dc/sh4zam.h>
 #include <stdlib.h>
-#include <math.h>
 #include <assert.h>
 
 #include <dc/pvr.h>
@@ -77,7 +77,7 @@ static float distance(float x0, float y0, float x1, float y1) {
     const float dx = x1 - x0;
     const float dy = y1 - y0;
 
-    return fsqrt(dx * dx + dy * dy);
+    return shz_sqrtf(dx * dx + dy * dy);
 }
 
 static pvr_ptr_t generate_texture(uint32_t width, uint32_t height) {
@@ -93,6 +93,7 @@ static pvr_ptr_t generate_texture(uint32_t width, uint32_t height) {
     mid_x = width / 2;
     mid_y = height / 2;
     max_dist = distance(0, 0, mid_x, mid_y);
+    const float angle_scale = F_PI / max_dist;
 
     /* Allocate temp storage in RAM to generate texture in */
     texbuf = calloc(width * height, sizeof(uint8_t));
@@ -101,7 +102,7 @@ static pvr_ptr_t generate_texture(uint32_t width, uint32_t height) {
     /* Generate the texture */
     for(i = 0; i < height; i++)
         for(j = 0; j < width; j++)
-            texbuf[i * width + j] = fsin((distance(j, i, mid_x, mid_y) / max_dist) * F_PI) * 256.0f;
+            texbuf[i * width + j] = shz_sinf(distance(j, i, mid_x, mid_y) * angle_scale) * 255.0f;
 
     /* Allocate VRAM for the texture and upload it, twiddling it in the process */
     texptr = pvr_mem_malloc(width * height);

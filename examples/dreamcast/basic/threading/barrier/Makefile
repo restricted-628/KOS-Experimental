@@ -8,7 +8,9 @@
 TARGET = barrier.elf
 OBJS = barrier.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+barrier.o: ../../../common/heartbeat.h
 
 include $(KOS_BASE)/Makefile.rules
 

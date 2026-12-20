@@ -7,7 +7,9 @@
 TARGET = wump.elf
 OBJS = wump.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+wump.o: ../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

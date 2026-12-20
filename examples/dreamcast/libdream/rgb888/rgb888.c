@@ -1,6 +1,4 @@
-/* This isn't a very well supported mode under KOS but it's here
-   for completeness. This is kind of cool actually because thanks to the
-   extra pixel precision you can see further into the XOR pattern. */
+/* RGB0888 has one unused byte per pixel. RGB888P uses packed bytes. */
 
 #include <kos.h>
 
@@ -8,12 +6,19 @@ int main(int argc, char **argv) {
     int x, y;
 
     /* Do initial setup */
-    vid_set_mode(DM_640x480, PM_RGB888);
+    vid_framebuffer_info_t fb;
+    if(vid_set_mode_checked(DM_640x480, PM_RGB0888) < 0 ||
+       vid_get_framebuffer_info(VID_FRAMEBUFFER_DRAW, &fb) < 0)
+        return 1;
+    uint32_t *pixels = fb.address;
+    size_t pitch = fb.stride_bytes / sizeof(*pixels);
+    printf("%ux%u, %lu bytes per row\n", fb.width, fb.height,
+           (unsigned long)fb.stride_bytes);
 
-    for(y = 0; y < 480; y++)
-        for(x = 0; x < 640; x++) {
+    for(y = 0; y < fb.height; y++)
+        for(x = 0; x < fb.width; x++) {
             int c = (x ^ y) & 255;
-            vram_l[y * 640 + x] = (c << 17)
+            pixels[y * pitch + x] = (c << 16)
                                   | (c << 8)
                                   | (c << 0);
         }

@@ -4,9 +4,9 @@
    (c)2002 Megan Potter
 */
 
+#include <dc/sh4zam.h>
 #include <kos.h>
 #include <stdlib.h>
-#include <math.h>
 
 /*
    Simple plasma effect from Stars
@@ -67,8 +67,9 @@ void plasma_init(void) {
     hsv = 0.0f;
 
     for(i = 0; i < 512; i++) {
-        pcos[i] = (short)(fcos(i * 2 * (2 * F_PI / 512.0f)) * 256.0f);
-        psin[i] = (short)(fsin(i * 2 * (2 * F_PI / 512.0f)) * 256.0f);
+        shz_sincos_t wave = shz_sincosu16((uint16_t)(i * 256u));
+        pcos[i] = (short)(wave.cos * 256.0f);
+        psin[i] = (short)(wave.sin * 256.0f);
     }
 }
 

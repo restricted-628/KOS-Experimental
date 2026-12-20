@@ -53,6 +53,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
+#include <stdio.h>
+#include <dc/video.h>
 
 #include <dc/pvr.h>
 #include <dc/maple.h>
@@ -92,35 +94,34 @@
 #define COLOR_WHITE   0xFFFF
 
 static pvr_poly_hdr_t hdr;
-static pvr_vertex_t verts[4];
+static pvr_vertex_t verts[4] __attribute__((aligned(32)));
 
-static pvr_ptr_t board_texture;
-
-static void draw_frame(void) {
+static int draw_frame(void) {
+    pvr_render_ticket_t ticket;
+    if(pvr_wait_ready() < 0)
+        return -1;
     pvr_scene_begin();
-
-    pvr_list_begin(PVR_LIST_OP_POLY);
-
-    pvr_prim(&hdr, sizeof(hdr));
-
-    pvr_prim(&verts[0], sizeof(pvr_vertex_t));
-    pvr_prim(&verts[1], sizeof(pvr_vertex_t));
-    pvr_prim(&verts[2], sizeof(pvr_vertex_t));
-    pvr_prim(&verts[3], sizeof(pvr_vertex_t));
-
-    pvr_list_finish();
-    pvr_scene_finish();
+    if(pvr_list_begin(PVR_LIST_OP_POLY) < 0) {
+        pvr_scene_finish();
+        return -1;
+    }
+    int failed = pvr_prim(&hdr, sizeof(hdr)) < 0 ||
+                 pvr_prim(verts, sizeof(verts)) < 0;
+    int closed = pvr_list_finish();
+    if(pvr_scene_finish_tracked(&ticket) < 0 || closed < 0 || failed)
+        return -1;
+    return pvr_render_ticket_wait(&ticket, PVR_RENDER_STAGE_DISPLAYED, 2000);
 }
 
-static void load_texture(void) {
+static int load_texture(const pvr_txr_surface_t *surface) {
     pvr_poly_cxt_t cxt;
-    uint16_t *grid_texture;
+    uint16_t *grid_texture = memalign(32, surface->byte_size);
+    if(!grid_texture)
+        return -1;
 
-    /* Allocate memory for the texture with 32-byte alignment */
-    grid_texture = (uint16_t *)aligned_alloc(32, TEXTURE_WIDTH * TEXTURE_HEIGHT * 2);
-
+    /* Fill the padded rows too. The UVs select only the first 480. */
     /* Generate a chessboard pattern */
-    for(int y = 0; y < TEXTURE_HEIGHT; y++) {
+    for(int y = 0; y < TEXTURE_PADDED_HEIGHT; y++) {
         for(int x = 0; x < TEXTURE_WIDTH; x++) {
             /* Determine if we are in an even or odd square. */
             int square_x = x / 32;
@@ -132,24 +133,21 @@ static void load_texture(void) {
         }
     }
 
-    /* Allocate space in VRAM for the texture */
-    board_texture = pvr_mem_malloc(TEXTURE_WIDTH * TEXTURE_HEIGHT * 2);
+    int rc = pvr_txr_surface_upload(surface, grid_texture, surface->byte_size,
+                                    PVR_TXR_TRANSFER_SQ);
+    free(grid_texture);
+    if(rc < 0)
+        return -1;
 
-    /* Load the chessboard pattern into VRAM */
-    pvr_txr_load(grid_texture, board_texture,
-                 TEXTURE_WIDTH * TEXTURE_HEIGHT * 2);
-
-    /* Set texture context format for nontwiddled, strided texture */
-    pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
-                     PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED
-                     | PVR_TXRFMT_X32_STRIDE, TEXTURE_PADDED_WIDTH,
-                     TEXTURE_PADDED_HEIGHT, board_texture, PVR_FILTER_NONE);
+    uint32_t format = pvr_txr_surface_pvr_format(surface);
+    if(format == UINT32_MAX)
+        return -1;
+    pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY, format, TEXTURE_PADDED_WIDTH,
+                     TEXTURE_PADDED_HEIGHT, surface->vram, PVR_FILTER_NONE);
     pvr_poly_compile(&hdr, &cxt);
 
-    /* Set the global non-power-of-two stride register */
     pvr_txr_set_stride(TEXTURE_WIDTH);
-
-    free(grid_texture);
+    return pvr_txr_get_stride() == TEXTURE_WIDTH ? 0 : -1;
 }
 
 /*
@@ -200,21 +198,35 @@ static void setup_vertices(void) {
     verts[3].flags = PVR_CMD_VERTEX_EOL;
 }
 
-int main(int argc, char **argv) {
-
-    pvr_init_defaults();
-
-    /* If the user hits start, bail */
-    cont_btn_callback(0, CONT_START, (cont_btn_callback_t)exit);
-
-    load_texture();
+int main(void) {
+    pvr_txr_surface_t surface;
+    int result = 1;
+    if(pvr_init_defaults() < 0)
+        return 1;
+    if(pvr_txr_surface_alloc(&surface, TEXTURE_WIDTH, TEXTURE_PADDED_HEIGHT,
+                             PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_STRIDE, false) < 0)
+        goto shutdown;
 
     setup_vertices();
-
-    draw_frame();
-
-    /* Wait for exit */
-    for(;;) { }
-
-    return 0;
+    if(load_texture(&surface) == 0 && draw_frame() == 0) {
+        printf("Stride %u, allocated %lu bytes, padded width would use %u bytes\n",
+               TEXTURE_WIDTH, (unsigned long)surface.byte_size,
+               TEXTURE_PADDED_WIDTH * TEXTURE_PADDED_HEIGHT * 2);
+        for(;;) {
+            cont_snapshot_t pad;
+            vid_waitvbl();
+            maple_device_t *cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+            if(cont && cont_get_snapshot(cont, &pad) == 0 && (pad.state.buttons & CONT_START))
+                break;
+        }
+        result = 0;
+    }
+    if(pvr_wait_render_done() == 0)
+        pvr_txr_surface_release(&surface);
+    else
+        result = 1;
+shutdown:
+    if(pvr_shutdown() < 0)
+        result = 1;
+    return result;
 }

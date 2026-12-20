@@ -19,6 +19,8 @@
 
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
+#include "../../../common/quit.h"
+#include "../../../common/heartbeat.h"
 
 #define UNUSED __attribute__((unused))
 
@@ -128,8 +130,12 @@ int main(int argc, char *argv[]) {
     kthread_t *w0, *w1, *r0, *r1, *ll;
 
     /* Exit if the user presses all buttons at once. */
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_RESET_BUTTONS, example_quit) < 0)
+        return EXIT_FAILURE;
+
+    timer_event_t *heartbeat = heartbeat_start();
+    if(!heartbeat)
+        return EXIT_FAILURE;
 
     printf("KallistiOS Reader/Writer Semaphore test program\n");
 
@@ -173,5 +179,7 @@ int main(int argc, char *argv[]) {
     rwsem_destroy(&s);
 
     printf("Reader/Writer semaphore tests completed successfully!\n");
+    if(heartbeat_finish(heartbeat) < 0)
+        return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }

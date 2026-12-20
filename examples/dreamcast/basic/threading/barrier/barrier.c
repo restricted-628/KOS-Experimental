@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include "../../../common/heartbeat.h"
 
 /* Configurable constants */
 #define WATCHDOG_TIMEOUT    (10 * 1000 * 1000) /* 10s */
@@ -102,6 +103,10 @@ static void watchdog_timeout(void *user_data) {
 int main(int argc, char* argv[]) { 
     kthread_t *threads[THREAD_COUNT - 1];
     bool success = true;
+
+    timer_event_t *heartbeat = heartbeat_start();
+    if(!heartbeat)
+        return EXIT_FAILURE;
 
     printf("Initializing Watchdog timer...\n");
     wdt_enable_timer(0, WATCHDOG_TIMEOUT, 0xf, 
@@ -185,6 +190,8 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if(heartbeat_finish(heartbeat) < 0)
+        success = false;
     if(success) {
         printf("\n***** TEST COMPLETE: SUCCESS *****\n\n");
         return EXIT_SUCCESS;

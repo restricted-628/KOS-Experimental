@@ -7,7 +7,9 @@
 TARGET = watchdog.elf
 OBJS = watchdog.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+watchdog.o: ../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

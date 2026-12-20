@@ -21,8 +21,8 @@
    can press the START button on the controller to exit the demo.
 */
 
+#include <dc/sh4zam.h>
 #include <stdlib.h>
-#include <math.h>
 #include <assert.h>
 
 #include <dc/pvr.h>
@@ -113,12 +113,12 @@ static pvr_ptr_t generate_texture(uint32_t width, uint32_t height) {
             /* Calculate distance from center for radial effect */
             dx = x - (float)width / 2;
             dy = y - (float)height / 2;
-            dist = sqrtf(dx * dx + dy * dy);
+            dist = shz_sqrtf(dx * dx + dy * dy);
 
             /* width/2 is the radius */
             if(dist < (float)width / 2) {
                 /* Normalize angle to range [0, 31] */
-                angle = (atan2f(dy, dx) + F_PI) * (31.0 / (2 * F_PI));
+                angle = (shz_atan2f(dy, dx) + F_PI) * (31.0f / (2.0f * F_PI));
 
                 /* Calculate palette index based on distance and angle, skipping index 0 */
                 index = 1 + (size_t)(dist / 8 + angle) % 31;

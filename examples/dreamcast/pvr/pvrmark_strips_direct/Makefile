@@ -6,7 +6,9 @@
 TARGET = pvrmark_strips_direct.elf
 OBJS = pvrmark_strips_direct.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+$(OBJS): ../pvrmark/benchmark.h
 
 include $(KOS_BASE)/Makefile.rules
 

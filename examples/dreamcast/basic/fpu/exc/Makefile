@@ -7,9 +7,11 @@
 TARGET = fpu_exc.elf
 OBJS = fpu_exc.o
 
+fpu_exc.o: ../../../common/quit.h
+
 include $(KOS_BASE)/Makefile.rules
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
 
 clean: rm-elf
 	-rm -f $(OBJS)

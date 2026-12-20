@@ -83,48 +83,46 @@ void setup(void) {
 
 int check_start(void) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
     static int taken = 0;
 
     cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
     if(cont) {
-        state = (cont_state_t *)maple_dev_status(cont);
-
-        if(!state)
+        if(cont_get_snapshot(cont, &pad) < 0)
             return 0;
 
-        if(state->joyy > 64) {
+        if(pad.state.joyy > 64) {
             shadow = CLAMP(0.0f, 1.0f, shadow + 0.01f);
             pvr_set_shadow_scale(true, shadow);
         }
-        else if(state->joyy < -64) {
+        else if(pad.state.joyy < -64) {
             shadow = CLAMP(0.0f, 1.0f, shadow - 0.01f);
             pvr_set_shadow_scale(true, shadow);
         }
 
-        if(state->buttons & CONT_START)
+        if(pad.state.buttons & CONT_START)
             return 1;
 
-        if(state->buttons & CONT_DPAD_UP)
+        if(pad.state.buttons & CONT_DPAD_UP)
             my -= 1.0f;
 
-        if(state->buttons & CONT_DPAD_DOWN)
+        if(pad.state.buttons & CONT_DPAD_DOWN)
             my += 1.0f;
 
-        if(state->buttons & CONT_DPAD_LEFT)
+        if(pad.state.buttons & CONT_DPAD_LEFT)
             mx -= 1.0f;
 
-        if(state->buttons & CONT_DPAD_RIGHT)
+        if(pad.state.buttons & CONT_DPAD_RIGHT)
             mx += 1.0f;
 
-        if((state->buttons & CONT_A) && !taken) {
+        if((pad.state.buttons & CONT_A) && !taken) {
             list = list == PVR_LIST_OP_POLY ? PVR_LIST_TR_POLY :
                    PVR_LIST_OP_POLY;
             setup();
             taken = 1;
         }
-        else if(!(state->buttons & CONT_A)) {
+        else if(!(pad.state.buttons & CONT_A)) {
             taken = 0;
         }
     }

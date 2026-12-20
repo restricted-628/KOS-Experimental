@@ -3,14 +3,11 @@
    input code, and that we support render-to-texture mode. */
 
 #include <stdio.h>
-#include <time.h>
+#include <arch/timer.h>
 
 #include <dc/pvr.h>
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
-
-/* 200 ms delay */
-static const long unsigned int button_delay = ((CLOCKS_PER_SEC * 200) / 1000);
 
 /* A little test program -- creates six rainbow polygons and
    moves them around over a white background. */
@@ -114,9 +111,8 @@ void draw_one_textured_poly(polyplace_t *p) {
 
 int to_texture = 1;
 pvr_ptr_t d_texture;
-uint32_t tx_x = 1024, tx_y = 512;
 
-void draw_frame(void) {
+static int draw_frame(pvr_render_ticket_t *ticket) {
     pvr_poly_cxt_t  cxt;
     pvr_poly_hdr_t  poly;
     int i;
@@ -124,10 +120,12 @@ void draw_frame(void) {
     pvr_poly_cxt_col(&cxt, PVR_LIST_OP_POLY);
     pvr_poly_compile(&poly, &cxt);
 
+    if(pvr_wait_ready() < 0)
+        return -1;
     if(!to_texture)
         pvr_scene_begin();
-    else
-        pvr_scene_begin_rtt(d_texture, 640, 480, tx_x);
+    else if(pvr_scene_begin_rtt(d_texture, 640, 480, 1024) < 0)
+        return -1;
 
     /* Start opaque poly list */
     pvr_list_begin(PVR_LIST_OP_POLY);
@@ -139,24 +137,18 @@ void draw_frame(void) {
     for(i = 0; i < 6; i++)
         draw_one_poly(polys + i);
 
-    /* End of opaque list */
-    pvr_list_finish();
-
-    /* Finish the frame */
-    pvr_scene_finish();
-
-    /* Move all polygons */
+    int closed = pvr_list_finish();
+    if(pvr_scene_finish_tracked(ticket) < 0 || closed < 0)
+        return -1;
     if(!to_texture)
-        move_polys();
-}
+        return 0;
 
-void draw_textured(void) {
-    pvr_poly_cxt_t cxt;
+    /* The texture can be sampled after render completion. Only a screen
+       pass can reach DISPLAYED. */
+    if(pvr_render_ticket_wait(ticket, PVR_RENDER_STAGE_COMPLETE, 2000) < 0 ||
+       pvr_wait_ready() < 0)
+        return -1;
     pvr_poly_hdr_t hdr;
-    int i;
-
-    draw_frame();
-
     pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
                      PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, 1024, 512,
                      d_texture, PVR_FILTER_NONE);
@@ -174,14 +166,8 @@ void draw_textured(void) {
     for(i = 0; i < 6; i++)
         draw_one_textured_poly(polys + i);
 
-    /* End of opaque list */
-    pvr_list_finish();
-
-    /* Finish the frame */
-    pvr_scene_finish();
-
-    /* Move all polygons */
-    move_polys();
+    closed = pvr_list_finish();
+    return pvr_scene_finish_tracked(ticket) < 0 || closed < 0 ? -1 : 0;
 }
 
 /* Main program: init and loop drawing polygons */
@@ -191,67 +177,56 @@ pvr_init_params_t pvr_params = {
     64 * 1024, 0, 0, 0, 0, 0
 };
 
-int main(int argc, char **argv) {
-    maple_device_t *cont;
-    cont_state_t *state;
-    int finished = 0;
-    clock_t timer = clock(), start, end;
-    uint32_t counter = 0;
-    pvr_stats_t stats;
+int main(void) {
+    pvr_render_ticket_t ticket;
+    uint32_t frames = 0, passes = 0;
+    int result = 0;
 
-    pvr_init(&pvr_params);
-
-    /* Allocate our texture to be rendered to */
+    if(pvr_init(&pvr_params) < 0)
+        return 1;
     d_texture = pvr_mem_malloc(1024 * 512 * 2);
-
+    if(!d_texture) {
+        pvr_shutdown();
+        return 1;
+    }
     pvr_set_bg_color(1.0f, 1.0f, 1.0f);
-
-    start = clock();
-
-    while(!finished) {
-        cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-
-        if(cont != NULL) {
-            state = (cont_state_t *) maple_dev_status(cont);
-
-            if(state != NULL && timer < clock()) {
-                if(state->buttons & CONT_START)
-                    finished = 1;
-                else if(state->buttons & CONT_A && (to_texture % 2) != 1) {
-                    ++to_texture;
-                    timer = clock() + button_delay;
-                }
-                else if(state->buttons & CONT_B && to_texture) {
-                    to_texture = 0;
-                    timer = clock() + button_delay;
-                }
-            }
+    puts("A: render through a texture. B: direct. START: report and exit.");
+    uint64_t start = timer_ms_gettime64();
+    for(;;) {
+        cont_snapshot_t pad;
+        maple_device_t *cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(cont && cont_get_snapshot(cont, &pad) == 0) {
+            if(pad.state.buttons & CONT_START)
+                break;
+            if(pad.pressed & CONT_A)
+                to_texture = 1;
+            else if(pad.pressed & CONT_B)
+                to_texture = 0;
         }
-
-        if(!to_texture) {
-            draw_frame();
-            ++counter;
+        if(draw_frame(&ticket) < 0) {
+            perror("render");
+            result = 1;
+            break;
         }
-        else {
-            draw_textured();
-            counter += 2;
-        }
+        passes += to_texture ? 2 : 1;
+        ++frames;
+        move_polys();
+        if(frames == 60)
+            puts("Submitted 60 screen frames");
     }
 
-    end = clock();
-
-    printf("%lu frames in %lu ms = %f FPS\n", counter, (end - start) / (CLOCKS_PER_SEC / 1000),
-           (double)(counter / ((float)(end - start) / CLOCKS_PER_SEC)));
-
-    pvr_get_stats(&stats);
-    printf("From pvr_get_stats:\n\tVBlank Count: %u\n\tFrame Count: %u\n",
-           stats.vbl_count, stats.frame_count);
-
-    pvr_mem_free(d_texture);
-
-    /* Shutdown isn't technically necessary, but is possible */
-    pvr_shutdown();
-
-    return 0;
+    if(!result && frames &&
+       pvr_render_ticket_wait(&ticket, PVR_RENDER_STAGE_DISPLAYED, 2000) < 0)
+        result = 1;
+    uint64_t elapsed = timer_ms_gettime64() - start;
+    if(!result && elapsed)
+        printf("%lu screen frames, %lu passes, %.2f FPS\n",
+               (unsigned long)frames, (unsigned long)passes, frames * 1000.0f / elapsed);
+    if(pvr_wait_render_done() == 0)
+        pvr_mem_free(d_texture);
+    else
+        result = 1;
+    if(pvr_shutdown() < 0)
+        result = 1;
+    return result;
 }
-

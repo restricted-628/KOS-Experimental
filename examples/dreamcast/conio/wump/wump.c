@@ -67,6 +67,7 @@ static const char rcsid[] __attribute__((unused)) =
 #include <unistd.h>
 #include <kos.h>
 #include <conio/conio.h>
+#include "../../common/quit.h"
 /* #include "pathnames.h" */
 
 /* Some KOS macros to help us port */
@@ -160,7 +161,8 @@ int argc;
 char **argv;
 {
     /* If the user hits start, bail */
-    cont_btn_callback(0, CONT_START, (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_START, example_quit) < 0)
+        return EXIT_FAILURE;
 
     pvr_init_defaults();
     conio_init(CONIO_TTY_PVR, CONIO_INPUT_LINE);

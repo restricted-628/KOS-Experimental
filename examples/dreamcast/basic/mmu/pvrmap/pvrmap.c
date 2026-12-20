@@ -6,75 +6,59 @@
 
 #include <kos.h>
 
-/* This sample doesn't particularly do anything helpful, but it shows off
-   the basic usage of the built-in page table functions for remapping
-   regions of memory. That main drawing code should certainly pull
-   a double-take from any good coder ;) */
-
+/* Map only the selected framebuffer into a private, uncached P0 view.
+   INIT_DEFAULT owns MMU startup and shutdown. */
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
 
-int main(int argc, char **argv) {
-    mmucontext_t * cxt;
-    uint16_t * vr;
-    bool done = false;
-    uint16_t x, y = 0;
+#define VIEW_ADDR 0x10000000u
 
-    /* Initialize MMU support */
-    mmu_init();
+int main(void) {
+    vid_framebuffer_info_t fb;
+    if(!mmu_enabled() || mmu_cxt_current ||
+       vid_set_mode_checked(DM_640x480, PM_RGB565) < 0 ||
+       vid_get_framebuffer_info(VID_FRAMEBUFFER_DRAW, &fb) < 0)
+        return 1;
 
-    /* Setup a context */
-    cxt = mmu_context_create(0);
+    uintptr_t physical = (uintptr_t)fb.address & 0x1fffffffu;
+    size_t offset = physical & (PAGESIZE - 1);
+    size_t pages = (offset + fb.visible_bytes + PAGESIZE - 1) >> PAGESIZE_BITS;
+    mmucontext_t *cxt = mmu_context_create(1);
+    if(!cxt)
+        return 1;
+    if(mmu_page_map_ex(cxt, VIEW_ADDR >> PAGESIZE_BITS, physical >> PAGESIZE_BITS,
+                       pages, MMU_ALL_RDWR, MMU_NO_CACHE, false, true) < 0) {
+        mmu_context_destroy(cxt);
+        return 1;
+    }
     mmu_use_table(cxt);
     mmu_switch_context(cxt);
 
-    /* Map the PVR video memory to 0 */
-    mmu_page_map(cxt, 0, 0x05000000 >> PAGESIZE_BITS, (8 * 1024 * 1024) >> PAGESIZE_BITS,
-                 MMU_ALL_RDWR, MMU_NO_CACHE, 0, 1);
-
-    /* Draw a nice pattern to the NULL space */
-    vr = NULL;
-
-/* Make sure the compiler doesn't complain about the bad thing 
-we are doing intentionally */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-null-dereference"
-
-    for(y = 0; y < 480; y++) {
-        for(x = 0; x < 640; x++) {
+    uint16_t *vr = (uint16_t *)(VIEW_ADDR + offset);
+    unsigned pitch = fb.stride_bytes / sizeof(*vr);
+    for(unsigned y = 0; y < fb.height; y++) {
+        for(unsigned x = 0; x < fb.width; x++) {
             uint8_t v = ((x * x + y * y) & 0xff);
 
             if(v >= 128)
                 v = 127 - (v - 128);
 
-            vr[y * 640 + x] = ((v >> 3) << 11)
+            vr[y * pitch + x] = ((v >> 3) << 11)
                               | ((v >> 2) << 5)
                               | ((v >> 3) << 0);
         }
     }
 
-/* Turn the warning back on */
-#pragma GCC diagnostic pop
-
-    /* Draw some text */
-    bfont_draw_str(vr + 20 * 640 + 20, 640, 0, "Press START!");
-
-    /* Wait for start */
-    while(!done) {
-        MAPLE_FOREACH_BEGIN(MAPLE_FUNC_CONTROLLER, cont_state_t, st)
-
-        if(st->buttons & CONT_START)
-            done = true;
-
-        MAPLE_FOREACH_END()
-    }
-
-    /* Destroy the context */
+    bfont_draw_str(vr + 20 * pitch + 20, pitch, 0, "Press START!");
+    printf("Mapped %zu framebuffer pages at %p\n", pages, (void *)vr);
+    mmu_use_table(NULL);
     mmu_context_destroy(cxt);
 
-    /* Shutdown MMU support */
-    mmu_shutdown();
-
-    return 0;
+    /* Scanout uses VRAM directly and can continue after unmapping. */
+    for(;;) {
+        cont_snapshot_t pad;
+        vid_waitvbl();
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(dev && cont_get_snapshot(dev, &pad) == 0 && (pad.state.buttons & CONT_START))
+            return 0;
+    }
 }
-
-

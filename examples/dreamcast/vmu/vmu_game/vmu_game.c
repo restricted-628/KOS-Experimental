@@ -49,7 +49,7 @@ static void new_vmu(void) {
 
 static int wait_start(void) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     for(;;) {
         new_vmu();
@@ -58,12 +58,10 @@ static int wait_start(void) {
 
         if(!cont) continue;
 
-        state = (cont_state_t *)maple_dev_status(cont);
-
-        if(!state)
+        if(cont_get_snapshot(cont, &pad) < 0)
             continue;
 
-        if(state->buttons & CONT_START)
+        if(pad.state.buttons & CONT_START)
             return 0;
     }
 }

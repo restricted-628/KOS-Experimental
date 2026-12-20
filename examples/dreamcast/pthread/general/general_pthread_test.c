@@ -24,6 +24,8 @@
 
 #include <dc/video.h>
 #include <dc/maple/controller.h>
+#include "../../common/quit.h"
+#include "../../common/heartbeat.h"
 
 /* Condvar/mutex used for timing below */
 pthread_mutex_t mut = PTHREAD_MUTEX_INITIALIZER;
@@ -125,10 +127,14 @@ int main(int argc, char **argv) {
     pthread_t cvt[10], filler;
     pthread_attr_t attr;
 
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_RESET_BUTTONS, example_quit) < 0)
+        return EXIT_FAILURE;
 
     /* Print a banner */
+    timer_event_t *heartbeat = heartbeat_start();
+    if(!heartbeat)
+        return EXIT_FAILURE;
+
     printf("KOS pthread test program:\n");
 
     /* In the foreground, draw a moire pattern on the screen */
@@ -226,5 +232,7 @@ int main(int argc, char **argv) {
 
     printf("Completed rwlock test...\n");
 
+    if(heartbeat_finish(heartbeat) < 0)
+        return EXIT_FAILURE;
     return 0;
 }

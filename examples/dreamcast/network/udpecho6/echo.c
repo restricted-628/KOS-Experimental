@@ -31,6 +31,7 @@
 #include <kos/thread.h>
 #include <kos/dbgio.h>
 #include <dc/maple/controller.h>
+#include "../../common/quit.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);
 
@@ -49,7 +50,8 @@ int main(int argc, char *argv[]) {
     socklen_t alen;
 
     /* Set a callback to exit when start is pressed */
-    cont_btn_callback(0, CONT_START, (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_START, example_quit) < 0)
+        return EXIT_FAILURE;
 
     dbgio_dev_select("fb");
 

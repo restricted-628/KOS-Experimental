@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <float.h>
+#include "../../../common/quit.h"
 
 #ifdef __SH4_SINGLE_ONLY__
 #   define SH4_FPU_CONFIG_NAME  "-m4-single-only"
@@ -110,7 +111,8 @@ int main(int argc, char **argv) {
     bool success = true;
 
     /* Exit parachute */
-    cont_btn_callback(0, CONT_START, (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_START, example_quit) < 0)
+        return EXIT_FAILURE;
 
     printf("Beginning the FPU exception test!\n");
     printf("\tFPU Config: %s\n", SH4_FPU_CONFIG_NAME);

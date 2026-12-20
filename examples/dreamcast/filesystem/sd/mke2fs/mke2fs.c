@@ -84,7 +84,7 @@ static inline int has_superblock(int group) {
 static void __attribute__((__noreturn__)) exit_with_error(const char *err) {
 #ifdef _arch_dreamcast
     maple_device_t *dev;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     printf("%s\n\nPress any button to exit.\n", err);
 
@@ -92,10 +92,8 @@ static void __attribute__((__noreturn__)) exit_with_error(const char *err) {
         dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
         if(dev) {
-            state = (cont_state_t *)maple_dev_status(dev);
-
-            if(state)   {
-                if(state->buttons)
+            if(cont_get_snapshot(dev, &pad) == 0)   {
+                if(pad.state.buttons)
                     exit(EXIT_FAILURE);
             }
         }

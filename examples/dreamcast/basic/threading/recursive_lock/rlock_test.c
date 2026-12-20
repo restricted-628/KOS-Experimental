@@ -20,6 +20,7 @@
 
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
+#include "../../../common/quit.h"
 
 #define UNUSED __attribute__((unused))
 
@@ -97,8 +98,8 @@ int main(int argc, char *argv[]) {
     kthread_t *t0, *t1, *t2;
 
     /* Exit if the user presses all buttons at once. */
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_RESET_BUTTONS, example_quit) < 0)
+        return EXIT_FAILURE;
 
     printf("KallistiOS Recursive Lock test program\n");
 

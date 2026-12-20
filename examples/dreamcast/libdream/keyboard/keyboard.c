@@ -20,7 +20,7 @@ typedef struct {
 */
 static void kb_test(cursor_t *cursor) {
     maple_device_t *cont, *kbd;
-    cont_state_t *state;
+    cont_snapshot_t pad;
     int k;
 
     printf("Now doing keyboard test\n");
@@ -29,10 +29,11 @@ static void kb_test(cursor_t *cursor) {
         /* Query for the first detected controller */
         if((cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER))) {
             /* Fetch controller button state structure. */
-            state = maple_dev_status(cont);
+            if(cont_get_snapshot(cont, &pad) < 0)
+                continue;
 
             /* Quit if start is pressed on the controller. */
-            if(state->start) {
+            if(pad.state.start) {
                 printf("Pressed start!\n");
                 return;
             }

@@ -13,22 +13,29 @@
 #include <kos/thread.h>
 
 int main(int argc, char **argv) {
-    int x, y, o;
+    vid_framebuffer_info_t fb;
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0 ||
+       vid_get_framebuffer_info(VID_FRAMEBUFFER_DRAW, &fb) < 0)
+        return 1;
+
+    uint16_t *pixels = fb.address;
+    unsigned pitch = fb.stride_bytes / sizeof(*pixels);
+    unsigned x, y, o;
 
     /* Draw a pattern on the screen. */
-    for(y = 0; y < 480; y++) {
-        for(x = 0; x < 640; x++) {
+    for(y = 0; y < fb.height; y++) {
+        for(x = 0; x < fb.width; x++) {
             int c = (x ^ y) & 255;
-            vram_s[y * 640 + x] = ((c >> 3) << 12)
+            pixels[y * pitch + x] = ((c >> 3) << 11)
                                   | ((c >> 2) << 5)
                                   | ((c >> 3) << 0);
         }
     }
 
-    o = 20 * 640 + 20;
+    o = 20 * pitch + 20;
 
     /* Write the requisite line. */
-    minifont_draw_str(vram_s + o, 640, "Hello, World!");
+    minifont_draw_str(pixels + o, pitch, "Hello, World!");
 
     /* Pause to see the results */
     thd_sleep(10 * 1000);

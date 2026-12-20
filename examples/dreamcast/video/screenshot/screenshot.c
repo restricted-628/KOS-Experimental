@@ -20,6 +20,7 @@
    directory on your computer.
 */
 
+#include <dc/sh4zam.h>
 #include <stdio.h>
 
 #include <dc/video.h>
@@ -37,31 +38,33 @@ static int counter = 0;
 
 int main(int argc, char **argv) {
     uint8_t r, g, b;
-    uint32_t t = 0;
+    uint16_t phase = 0;
+    uint32_t last_capture = 0;
     char filename[256];
 
-    /* Adjust frequency for faster or slower transitions */
-    float frequency = 0.01; 
     
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     /* Set the video mode */
-    vid_set_mode(DM_640x480, PM_RGB565);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0)
+        return 1;
 
     while(1) {
         if((cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER)) != NULL) {
-            state = (cont_state_t *)maple_dev_status(cont);
+            if(cont_get_snapshot(cont, &pad) < 0) {
+                vid_waitvbl();
+                continue;
+            }
 
-            if(state == NULL)
+            if(pad.state.buttons & CONT_START)
                 break;
 
-            if(state->buttons & CONT_START)
-                break;
-
-            if(state->buttons & CONT_A) {
+            if((pad.pressed & CONT_A) && pad.sequence != last_capture) {
+                last_capture = pad.sequence;
                 sprintf(filename, "/pc/screenshot%03d.ppm", counter);
-                vid_screen_shot(filename);
+                if(vid_screen_shot(filename) < 0)
+                    perror(filename);
                 counter = (counter + 1) % 1000;
             }
         }
@@ -69,13 +72,11 @@ int main(int argc, char **argv) {
         /* Wait for VBlank */
         vid_waitvbl();
         
-        /* Calculate next background color */
-        r = (uint8_t)((fsin(frequency * t + 0) * 127.5) + 127.5);
-        g = (uint8_t)((fsin(frequency * t + 2 * F_PI / 3) * 127.5) + 127.5);
-        b = (uint8_t)((fsin(frequency * t + 4 * F_PI / 3) * 127.5) + 127.5);
-
-        /* Increment t to change color in the next cycle */
-        t = (t + 1) % INT32_MAX;
+        /* Unsigned phase wraps after a turn. Offset each channel by 1/3. */
+        r = (uint8_t)(shz_sincosu16(phase).sin * 127.5f + 127.5f);
+        g = (uint8_t)(shz_sincosu16(phase + 21845u).sin * 127.5f + 127.5f);
+        b = (uint8_t)(shz_sincosu16(phase + 43690u).sin * 127.5f + 127.5f);
+        phase += 104;
 
         /* Draw Background */
         vid_clear(r, g, b);

@@ -27,10 +27,11 @@
    for an example. */
 static int pal_menu(void) {
     maple_device_t *cont1;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     /* Re-init to a 50Hz mode to display the menu. */
-    vid_set_mode(DM_640x480_PAL_IL, PM_RGB565);
+    if(vid_set_mode_checked(DM_640x480_PAL_IL, PM_RGB565) < 0)
+        return -1;
 
     /* Draw the "menu" on the screen. */
     bfont_draw_str(vram_s + 640 * 200 + 64, 640, 1, "Press A to run at 60Hz");
@@ -39,10 +40,10 @@ static int pal_menu(void) {
     /* Wait for the user to press either A or B to pick which mode to use.*/
     for(;;) {
         if((cont1 = maple_enum_type(0, MAPLE_FUNC_CONTROLLER))) {
-            if((state = (cont_state_t *)maple_dev_status(cont1))) {
-                if(state->buttons & CONT_A)
+            if(cont_get_snapshot(cont1, &pad) == 0) {
+                if(pad.state.buttons & CONT_A)
                     return USE_60HZ;
-                else if(state->buttons & CONT_B)
+                else if(pad.state.buttons & CONT_B)
                     return USE_50HZ;
             }
         }
@@ -54,12 +55,12 @@ static int pal_menu(void) {
 
 static void wait_for_start(void) {
     maple_device_t *cont1;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     for(;;) {
         if((cont1 = maple_enum_type(0, MAPLE_FUNC_CONTROLLER))) {
-            if((state = (cont_state_t *)maple_dev_status(cont1))) {
-                if(state->buttons & CONT_START)
+            if(cont_get_snapshot(cont1, &pad) == 0) {
+                if(pad.state.buttons & CONT_START)
                     return;
             }
         }
@@ -84,17 +85,18 @@ int main(int argc, char *argv[]) {
     if(region == FLASHROM_REGION_EUROPE && cable != CT_VGA) {
         mode = pal_menu();
 
-        if(mode == USE_60HZ)
-            vid_set_mode(DM_640x480_NTSC_IL, PM_RGB565);
-        else /* if(mode == USE_50HZ) */
-            vid_set_mode(DM_640x480_PAL_IL, PM_RGB565);
+        if(mode < 0)
+            return 1;
+        if(vid_set_mode_checked(mode == USE_60HZ ? DM_640x480_NTSC_IL :
+                                DM_640x480_PAL_IL, PM_RGB565) < 0)
+            return 1;
     }
 
     /* Draw a pattern on the screen, like the libdream/640x480 example. */
     for(y = 0; y < 480; y++) {
         for(x = 0; x < 640; x++) {
             c = (x ^ y) & 255;
-            vram_s[y * 640 + x] = ((c >> 3) << 12) | ((c >> 2) << 5) |
+            vram_s[y * 640 + x] = ((c >> 3) << 11) | ((c >> 2) << 5) |
                 ((c >> 3) << 0);
         }
     }

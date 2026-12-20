@@ -23,17 +23,16 @@
 
 static void draw_instructions(uint8_t volume);
 
-static cont_state_t *get_cont_state(void);
-static int button_pressed(uint32_t current_buttons, uint32_t changed_buttons, uint32_t button);
 
 int main(int argc, char **argv) {
     uint8_t volume = 128;
     int volume_changed = 1;
-    cont_state_t *cond;
 
-    vid_set_mode(DM_640x480, PM_RGB555);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB555) < 0)
+        return 1;
     // Initialize sound system
-    snd_init();
+    if(snd_init() < 0)
+        return 1;
 
     // Load wav files found in romdisk
     // Beep wav files found in the romdisk where provided by
@@ -43,53 +42,66 @@ int main(int argc, char **argv) {
     sfxhnd_t beep3 = snd_sfx_load("/rd/beep-3.wav");
     sfxhnd_t beep4 = snd_sfx_load("/rd/beep-4.wav");
 
-    uint32_t current_buttons = 0;
-    uint32_t changed_buttons = 0;
-    uint32_t previous_buttons = 0;
+    if(!beep1 || !beep2 || !beep3 || !beep4) {
+        perror("snd_sfx_load");
+        snd_sfx_unload_all();
+        snd_shutdown();
+        return 1;
+    }
 
+    uint32_t sequence = 0;
+    maple_device_t *last = NULL;
     for(;;) {
-        if(!(cond = get_cont_state()))
+        cont_snapshot_t pad;
+        vid_waitvbl();
+        maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(!device || cont_get_snapshot(device, &pad) < 0) {
+            last = NULL;
             continue;
-        current_buttons = cond->buttons;
-        changed_buttons = current_buttons ^ previous_buttons;
-        previous_buttons = current_buttons;
+        }
+
+        /* A sample can span several frames. Consume its edges only once. */
+        if(device == last && pad.sequence == sequence)
+            continue;
+        last = device;
+        sequence = pad.sequence;
 
         // Play sounds on different channels
-        if(button_pressed(current_buttons, changed_buttons, CONT_A)) {
+        if(pad.pressed & CONT_A) {
             snd_sfx_play(beep1, volume, CENTER);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_B)) {
+        if(pad.pressed & CONT_B) {
             snd_sfx_play(beep2, volume, RIGHT);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_X)) {
+        if(pad.pressed & CONT_X) {
             snd_sfx_play(beep3, volume, LEFT);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_Y)) {
+        if(pad.pressed & CONT_Y) {
             snd_sfx_play(beep4, volume, CENTER);
         }
 
         // Play sounds on same channel
-        if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_DOWN)) {
+        if(pad.pressed & CONT_DPAD_DOWN) {
             snd_sfx_play_chn(0, beep1, volume, CENTER);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_RIGHT)) {
+        if(pad.pressed & CONT_DPAD_RIGHT) {
             snd_sfx_play_chn(0, beep2, volume, RIGHT);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_LEFT)) {
+        if(pad.pressed & CONT_DPAD_LEFT) {
             snd_sfx_play_chn(0, beep3, volume, LEFT);
         }
-        if(button_pressed(current_buttons, changed_buttons, CONT_DPAD_UP)) {
+        if(pad.pressed & CONT_DPAD_UP) {
             snd_sfx_play_chn(0, beep4, volume, CENTER);
         }
 
         // Adjust Volume
-        if(cond->ltrig > 0) {
+        if(pad.state.ltrig > 0) {
             volume_changed = 1;
 
             if(volume < 255)
                 volume++;
         }
-        if(cond->rtrig > 0) {
+        if(pad.state.rtrig > 0) {
             volume_changed = 1;
 
             if(volume > 0)
@@ -97,7 +109,7 @@ int main(int argc, char **argv) {
         }
 
         // Exit Program
-        if(button_pressed(current_buttons, changed_buttons, CONT_START))
+        if(pad.pressed & CONT_START)
             break;
 
         if(volume_changed) {
@@ -139,26 +151,3 @@ static void draw_instructions(uint8_t volume) {
     y += 48;
     bfont_draw_str(vram_s + y*640+x, 640, color, "Press Start to exit program");
 }
-
-static cont_state_t *get_cont_state(void) {
-    maple_device_t *cont;
-    cont_state_t *state;
-
-    cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-    if(cont) {
-        state = (cont_state_t*)maple_dev_status(cont);
-        return state;
-    }
-
-    return NULL;
-}
-
-static int button_pressed(uint32_t current_buttons, uint32_t changed_buttons, uint32_t button) {
-    if(changed_buttons & button) {
-        if (current_buttons & button)
-            return 1;
-    }
-
-    return 0;
-}
-

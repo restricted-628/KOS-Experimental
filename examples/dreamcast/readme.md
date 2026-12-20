@@ -2,14 +2,37 @@
 
 Build the [eight starter examples](../../doc/manual/system.md#working-with-examples) with `gmake -C examples starter` from the SDK root. Start with [Hello](hello/) for console output or [First frame](basic/first-frame/) for graphics. See [first build](../../doc/manual/system.md#first-build) for toolchain setup.
 
-Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need external libraries or tools. **Package** marks separate image builders. Run `gmake -s -C examples list` for the automatic sets. Each link opens a source directory. Read its prerequisites before running, particularly if it writes storage or needs physical hardware. See the [manual](../../doc/README.md) for API contracts.
+The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples all` includes ports. **Ports** marks examples that need external libraries or tools. **Package** marks separate image builders. Run `gmake -s -C examples list` for the automatic sets. Each link opens a source directory. Read its prerequisites before running, particularly if it writes storage or needs physical hardware. See the [manual](../../doc/README.md) for API contracts.
 
-[Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Language runtimes](#language-runtimes)
+[Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Optional ports](#optional-ports)
+
+## Native showcase
+
+Build these comparisons with `gmake -C examples showcase`. Each program runs independently. Use `gmake -C examples flycast` for the PVR-only DMA and CPU-packed 4:2:2 alternatives. The [manual](../../doc/manual/system.md#measuring-the-showcase) explains the counters and the two YUV builds.
+
+| Start with | Compare |
+| --- | --- |
+| [PVRMark](pvr/pvrmark/) | Submit the same rings as triangles, [strips](pvr/pvrmark_strips/) and [direct store queue writes](pvr/pvrmark_strips_direct/). Compare vertex bytes, submission time and FPS. |
+| [Texture stride](pvr/strided_texture/) | Compare memory use with [compact VQ](pvr/vq_compact/) and watch [render-to-texture](pvr/texture_render/) separate screen frames from passes. |
+| [Framebuffer rotation](video/multibuffer/) | Inspect scanout slots. Follow [4:2:0](pvr/yuv_converter/YUV420/) and [4:2:2](pvr/yuv_converter/YUV422/) from planar files to a displayed texture. |
+| [DMA speed](basic/dma/speedtest/) | Compare memory paths. Check [disc routing](cdrom/backend-defaults/) separately before using a physical drive. |
+| [Thread timing](basic/threading/general/) | Watch timer overruns, then follow work through a [fiber mailbox](basic/threading/fiber-service-queue/). |
+| [Controller](maple/controller-snapshot/) | Inspect sample numbers and edges. Use START to leave the [stereo routing example](sound/stream_lr_test/). |
+
+### SDK examples by task
+
+| If you use | Start with these native examples |
+| --- | --- |
+| GLdc, KGL or third-party texture loaders | [Material gallery](pvr/material_gallery/), [Chunk with SH4DER](pvr/sh4der_chunk/), [texture surfaces](pvr/texture_surface/) and [modifier volumes](pvr/modifier_volume/) |
+| Parallax, raylib or Tsunami | [Scrolling harbor](pvr/parallax_showcase/), [sprite cells](pvr/sprite_cells/), [tilemaps](pvr/tilemap/) and [font rendering](video/bfont/) |
+| SDL audio or external media players | [ADX with fibers](sound/adx-fiber/), [stream service](sound/stream-service/), [layered music](sound/music-layers/) and [WAV playback](sound/sfxbuf/) |
+| Lua, MicroPython or mruby | [First frame in C](basic/first-frame/) and [C++ concurrency](cpp/concurrency/) show native application structure. The interpreters require ports. |
+| Optional utility libraries | [C++ clocks](cpp/chrono_probe/), [HTTP server](network/httpd/) and [VMU display](vmu/vmu_lcd/) demonstrate the corresponding SDK facilities. |
 
 ## Getting started
 
 - [hello](hello/) — Prints the startup mask and selected services
-- [2ndmix](2ndmix/) — The flagship KallistiOS demo. It is a remixed version of _Stars_, the first publicly available homebrew Dreamcast demo!
+- [2ndmix](2ndmix/) — Run the original remix of *Stars* with controller snapshots
 - [basic](basic/)
   - [animation-playback](basic/animation-playback/) — Demonstrates opt-in, caller-owned clip playback and object/camera/light binding
   - [asic-event-claim](basic/asic-event-claim/) — Claim an ASIC event with disc startup disabled
@@ -22,8 +45,8 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [collision](basic/collision/) — Demonstrates checked, allocation-free ray, triangle, sphere, capsule, segment, plane, AABB, and OBB geometry
   - [dma](basic/dma/)
     - [g2-state](basic/dma/g2-state/) — Trace a small G2 transfer using allocated sound RAM
-    - [speedtest](basic/dma/speedtest/) — Measure transfer throughput in MiB/s
-  - [exec](basic/exec/) — Load a second binary and transfer control to it
+    - [speedtest](basic/dma/speedtest/) — Measure five 1 MiB transfers per path with DMAC, store queues and PVR DMA. Use `speedtest-pvr.elf` in Flycast
+  - [exec](basic/exec/) — Measure a complete ROM disk read before transferring control to the companion binary
   - [expansion-probe](basic/expansion-probe/) — Identify the expansion device and report its capabilities
   - [first-frame](basic/first-frame/) — Draws a rotating wheel with SH4ZAM and libPVR, reads Maple input and waits for presentation
   - [fpu](basic/fpu/)
@@ -40,9 +63,9 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
     - [demand-disc](basic/mmu/demand-disc/) — Read a page from disc on its first fault
     - [itlb-reset](basic/mmu/itlb-reset/) — Verify instruction TLB reset across valid-entry combinations
     - [mapping-safety](basic/mmu/mapping-safety/) — Exercise checked page mapping and release
-    - [nullptr](basic/mmu/nullptr/) — Handle a deliberate bad pointer access
+    - [nullptr](basic/mmu/nullptr/) — **Deliberate fault** — Install a page handler under the startup MMU and trap an unmapped write
     - [oix-workspace](basic/mmu/oix-workspace/) — Test the cache workspace under address translation
-    - [pvrmap](basic/mmu/pvrmap/) — Map graphics memory for CPU drawing
+    - [pvrmap](basic/mmu/pvrmap/) — Map just the active framebuffer into P0, draw and retire the mapping before scanout ends
     - [resident-exec](basic/mmu/resident-exec/) **Package** — Load and replace executable pages from a disc image
     - [resident-fault](basic/mmu/resident-fault/) — Handle faults on a resident VM region
     - [resident-file](basic/mmu/resident-file/) — Populate resident pages from a file on disc
@@ -59,7 +82,7 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [stacktrace](basic/stacktrace/) — Capture a call stack
   - [threading](basic/threading/)
     - [atomics](basic/threading/atomics/) — Coordinate concurrent buffer updates with atomics
-    - [barrier](basic/threading/barrier/) — Compare thread progress before and after a barrier
+    - [barrier](basic/threading/barrier/) — Inspect barrier progress and shared timer overruns
     - [compiler_tls](basic/threading/compiler_tls/) — Check initialized and zero-filled thread-local storage
     - [fiber](basic/threading/fiber/) — Switch between cooperative fibers on caller-owned stacks
     - [fiber-context-probe](basic/threading/fiber-context-probe/) — Run separate fiber context diagnostics
@@ -71,13 +94,13 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
     - [fiber-sync](basic/threading/fiber-sync/) — Synchronize cooperative fibers with events and FIFO mutexes
     - [fiber-vblank](basic/threading/fiber-vblank/) — Check callback order and coalescing across vertical blanks
     - [fiber-vblank-service](basic/threading/fiber-vblank-service/) — Run the VBlank ordering probe through a service executor
-    - [general](basic/threading/general/) — Start threads and observe their progress
+    - [general](basic/threading/general/) — Watch a periodic timer during KOS thread creation, waits and joins
     - [lz4-block-service](basic/threading/lz4-block-service/) — Process LZ4 blocks through a fiber service
     - [once](basic/threading/once/) — Coordinate one-time initialization from several threads
     - [posix-clock](basic/threading/posix-clock/) — Check POSIX clocks without setting the RTC
     - [recursive_lock](basic/threading/recursive_lock/) — Acquire and release a recursive lock repeatedly
     - [reentrant_mutex](basic/threading/reentrant_mutex/) — Protect shared state with a reentrant mutex
-    - [rwsem](basic/threading/rwsem/) — Coordinate readers and writers with a semaphore
+    - [rwsem](basic/threading/rwsem/) — Compare reader and writer progress alongside periodic timer dispatch
     - [spinlock_test](basic/threading/spinlock_test/) — Test spinlock acquisition under contention
     - [timer-event](basic/threading/timer-event/) — Check shared scheduling of timer events
     - [tls](basic/threading/tls/) — Use thread-specific keys and destructors
@@ -90,12 +113,8 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [random](dev/random/) — Demonstrates generating random numbers using /dev/urandom
 - [cpp](cpp/)
   - [chrono_probe](cpp/chrono_probe/) — Checks C++ clock domains and sleep/yield against KOS, without external assets.
-  - [clock](cpp/clock/) **Ports** — Display a high-resolution clock
   - [concurrency](cpp/concurrency/) — Exercise standard C++ threading and synchronization
-  - [dcplib](cpp/dcplib/) **Ports** — Press A to cycle through PLIB fonts
   - [filesystem](cpp/filesystem/) — Check the C++ filesystem implementation
-  - [gltest](cpp/gltest/) **Ports** — Observe C++ object lifetimes in a GL demo
-  - [modplug_test](cpp/modplug_test/) **Ports** — Play tracker music with libmodplug
   - [out_of_memory](cpp/out_of_memory/) — Exercise C++ allocation failure handling
 - [objc](objc/)
   - [runtime](objc/runtime/) — Inspect Objective-C instance variables at runtime
@@ -103,13 +122,13 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [loadable-dependence](library/loadable-dependence/) — Provide symbols to the second module. Build through the parent library example
   - [loadable-dependent](library/loadable-dependent/) — Consume symbols from the first module. Build through the parent library example
 - [libdream](libdream/)
-  - [320x240](libdream/320x240/) — Draw into a 320 × 240 framebuffer
-  - [640x480](libdream/640x480/) — Draw into a 640 × 480 framebuffer
-  - [cdfs](libdream/cdfs/) — List a disc directory
+  - [320x240](libdream/320x240/) — Draw in a checked 320 × 240 mode using the reported row pitch
+  - [640x480](libdream/640x480/) — Fill a 640 × 480 framebuffer using its reported stride
+  - [cdfs](libdream/cdfs/) — Report the selected /cd backend, list the root and read README.TXT
   - [keyboard](libdream/keyboard/) — Read ordinary and special keys
   - [lcd](libdream/lcd/) — Send an image to a VMU display
-  - [mouse](libdream/mouse/) — Read mouse input
-  - [rgb888](libdream/rgb888/) — Draw directly in RGB888 mode
+  - [mouse](libdream/mouse/) — Apply each observed motion sample once and keep the glyph on screen
+  - [rgb888](libdream/rgb888/) — Write RGB888 pixels using the queried framebuffer layout
   - [spu](libdream/spu/) — Load a sound program and start the ARM
   - [ta](libdream/ta/) — Submit geometry to the tile accelerator
   - [vmu](libdream/vmu/) — Inspect VMU files and icon data
@@ -117,7 +136,7 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [gcov](profiling/gcov/) — Collect code coverage with gcov
   - [gprof](profiling/gprof/) — Collect a call profile with gprof
 - [pthread](pthread/)
-  - [general](pthread/general/) — Start and coordinate POSIX threads
+  - [general](pthread/general/) — Observe KOS timer dispatch while POSIX threads signal and join
 - [conio](conio/)
   - [adventure](conio/adventure/) — Play a text adventure and save progress to a file
   - [basic](conio/basic/) — Read a line of console input
@@ -156,7 +175,7 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [stream](cdrom/stream/) — Stream part of the final data track through direct staging
   - [stream-bios](cdrom/stream-bios/) — Select BIOS streaming explicitly and compare PIO with DMA
 - [filesystem](filesystem/)
-  - [browse](filesystem/browse/) — Navigate files and directories on a FAT volume
+  - [browse](filesystem/browse/) — Navigate a FAT volume using controller press events and sample numbers
   - [iso9660-async](filesystem/iso9660-async/) — Exercise asynchronous ISO9660 file operations
   - [pty](filesystem/pty/) — Read a pseudo-terminal in nonblocking mode
   - [sd](filesystem/sd/)
@@ -168,7 +187,6 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
 - [flashrom](flashrom/)
   - [read-only](flashrom/read-only/) — Read flash configuration and play history
 - [vmu](vmu/)
-  - [vmu_beep](vmu/vmu_beep/) **Ports** — Start and stop the VMU buzzer
   - [vmu_clock](vmu/vmu_clock/) — Validates civil-time rules and coherent synchronous and asynchronous clock reads
   - [vmu_game](vmu/vmu_game/) — **Writes VMU** — Install a game from the ROM disk
   - [vmu_lcd](vmu/vmu_lcd/) — Validates LCD descriptors, raw bitmap ordering, orientation, and asynchronous completion
@@ -198,18 +216,17 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
 ## Graphics and math
 
 - [video](video/)
-  - [bfont](video/bfont/) — Draw text with the built-in font
+  - [bfont](video/bfont/) — Render Latin-1, EUC and Shift-JIS strings using the reported draw pitch
   - [bfont-glyph-query](video/bfont-glyph-query/) — Check glyph queries against the Boot ROM
   - [framebuffer-query](video/framebuffer-query/) — Validates displayed, drawing, and indexed framebuffer surfaces
-  - [minifont](video/minifont/) — Render text with the small bitmap font
+  - [minifont](video/minifont/) — Draw the small bitmap font over a pitch-aware RGB565 pattern
   - [mode-policy](video/mode-policy/) — Resolves cable-aware 50/60 Hz video modes without installing them
-  - [multibuffer](video/multibuffer/) — Rotate between display buffers
+  - [multibuffer](video/multibuffer/) — Label each framebuffer with its offset and pitch, then cycle scanout without redrawing
   - [palmenu](video/palmenu/) — Offer a display mode choice on PAL consoles
   - [scanout-filter](video/scanout-filter/) — Validates physical scanout, display filters, and opt-in raster callbacks
-  - [screenshot](video/screenshot/) — **Writes host files** — Capture PPM frames through DC Tool
+  - [screenshot](video/screenshot/) — **Writes host files** — Press A to save one PPM of a SH4ZAM color cycle through DC Tool
 - [pvr](pvr/)
   - [background_plane](pvr/background_plane/) — Replaces the solid background with checked per-scene RGB triangle geometry and verifies its configuration lifetime
-  - [bumpmap](pvr/bumpmap/) **Ports** — Draw a bump-mapped surface
   - [cell_asset](pvr/cell_asset/) — Compiles a declarative cell manifest into PCA1, then materializes, animates, priority-sorts, and routes one resolved cell sprite across opaque, punch-through, and translucent lists
   - [cheap_shadow](pvr/cheap_shadow/) — Toggle cheap shadow rendering with A
   - [chunk_asset](pvr/chunk_asset/) — Generates a versioned Chunk model asset, cooperatively decodes LZ4 through an opt-in service, destroys that service, and renders through caller-owned deformation and residency
@@ -233,8 +250,6 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [material_recipes](pvr/material_recipes/) — Compiles ordered trilinear and bump headers, plus selectable lightmap/emissive layers, with optional numeric framebuffer and occlusion checks
   - [material_state](pvr/material_state/) — Exercises checked clamp, punch-through, palette, supersampling, and buffered-list controls
   - [modifier_volume](pvr/modifier_volume/) — Toggle modifier volume rendering with A
-  - [modifier_volume_tex](pvr/modifier_volume_tex/) **Ports** — Apply modifier volumes to textured polygons
-  - [modifier_volume_zclip](pvr/modifier_volume_zclip/) **Ports** — Clip modifier geometry in depth
   - [multipass](pvr/multipass/) — Registers three direct geometry passes under one bounded hardware scene
   - [multipass_apertures](pvr/multipass_apertures/) — Draw five apertures in one tile-major render
   - [multipass_depth](pvr/multipass_depth/) — Checks depth clear/preserve independently of retained color with direct, DMA and hybrid pixel tests
@@ -243,28 +258,27 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [palette](pvr/palette/)
     - [4bpp](pvr/palette/4bpp/) — Generate a radial gradient using a 4-bit palette
     - [8bpp](pvr/palette/8bpp/) — Generate a radial gradient using an 8-bit palette
-    - [wormhole](pvr/palette/wormhole/) — Animate a wormhole with a generated palette texture
+    - [wormhole](pvr/palette/wormhole/) — Build a palette warp using SH4ZAM radius and angle calculations
   - [parallax_showcase](pvr/parallax_showcase/) — Scroll layers of a harbor scene at different depths
   - [particles](pvr/particles/) — Simulates a caller-owned particle pool and emits hardware sprite cells plus colored polygon trails
   - [pipeline_status](pvr/pipeline_status/) — Checks coherent PVR state, persistent fault records, and bounded interrupt-context event handlers
-  - [plasma](pvr/plasma/) — Generate a plasma effect
+  - [plasma](pvr/plasma/) — Animate a plasma effect with SH4ZAM turn angles
   - [portal](pvr/portal/) — Composes a clipped second view with foreground occlusion, using separate disjoint-coverage and strict depth-clear routes
   - [proxy_shadow](pvr/proxy_shadow/) — Extrudes a closed directional shadow and compares the receiver mask through a near-plane crossing.
-  - [pvr_rtt_sized](pvr/pvr_rtt_sized/) **Ports** — Inspect stride and allocation size when rendering to a texture
-  - [pvrline](pvr/pvrline/) — Control line drawing with the directional pad
-  - [pvrmark](pvr/pvrmark/) — Measure frame rate as polygon count rises
-  - [pvrmark_strips](pvr/pvrmark_strips/) — Measure throughput with triangle strips
-  - [pvrmark_strips_direct](pvr/pvrmark_strips_direct/) — Benchmark direct submission of triangle strips
+  - [pvrline](pvr/pvrline/) — Scale line normals with SH4ZAM reciprocal square root
+  - [pvrmark](pvr/pvrmark/) — Submit independent triangles from a mesh generated with SH4ZAM
+  - [pvrmark_strips](pvr/pvrmark_strips/) — Send the same mesh as strips through a libPVR geometry sink
+  - [pvrmark_strips_direct](pvr/pvrmark_strips_direct/) — Write each strip vertex directly to a store queue
   - [rain_shelter](pvr/rain_shelter/) — Simulates wind-driven rain under a shelter and compares clear and fogged particle coverage.
   - [render_ticket](pvr/render_ticket/) — Tracks off-screen completion and displayed framebuffer completion with immutable render identities
   - [sh4der_chunk](pvr/sh4der_chunk/) — Apply caller-owned SH4DER effects to Chunk geometry
   - [sh4der_scene](pvr/sh4der_scene/) — Inspect scene effects and their state changes
   - [sh4der_world](pvr/sh4der_world/) — Render world effects with SH4DER and track DMA ownership
   - [sprite_cells](pvr/sprite_cells/) — Samples independent caller-owned cell streams, composes and priority-sorts their state, and emits compact textured PVR sprite packets through SH4ZAM-backed target paths
-  - [strided_texture](pvr/strided_texture/) — Sample a texture using an explicit 640-pixel stride
+  - [strided_texture](pvr/strided_texture/) — Compare the storage for a 640-pixel row with the padded 1024-pixel width
   - [techniques](pvr/techniques/) — Exercise secondary buffers and PVR techniques
   - [texture_compaction](pvr/texture_compaction/) — Compact managed textures without an asset disc
-  - [texture_render](pvr/texture_render/) — Measure the frame rate of a texture rendering pass
+  - [texture_render](pvr/texture_render/) — Press A for two passes or B for direct rendering. START reports screen frames and passes
   - [texture_reservation](pvr/texture_reservation/) — Packs multiple checked surfaces into one caller-owned contiguous VRAM reservation
   - [texture_residency](pvr/texture_residency/) — Cycles three textures through two pinned, generation-checked LRU slots using asynchronous DMA
   - [texture_surface](pvr/texture_surface/) — Validates caller-owned texture layouts, bounded uploads/readback, asynchronous DMA, render targets, and YUV conversion
@@ -273,46 +287,11 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [vq_palette](pvr/vq_palette/) — Uses a VQ codebook as an independent per-texture 16-bit palette for a byte-indexed image
   - [vq_shared](pvr/vq_shared/) — Share one 64-entry VQ codebook between two RGB565 textures
   - [yuv_converter](pvr/yuv_converter/)
-    - [YUV420](pvr/yuv_converter/YUV420/) — Feed planar YUV420 data to the converter
-    - [YUV422](pvr/yuv_converter/YUV422/) — Feed YUV422 data to the converter
+    - [YUV420](pvr/yuv_converter/YUV420/) — Pack planar 4:2:0 into macroblocks and wait for asynchronous conversion and display
+    - [YUV422](pvr/yuv_converter/YUV422/) — Upload 4:2:2 macroblocks on hardware or build the CPU path with `gmake flycast`
 - [sh4zam](sh4zam/)
   - [bruces_balls](sh4zam/bruces_balls/) — Track frame rate and triangle counts as the workload changes
   - [integration](sh4zam/integration/) — Verifies the bundled SH4ZAM 0.8 library, default link integration, alias-safe KOS math bridges, and bounded Chunk model emission
-- [gldc](gldc/)
-  - [2D_tex_quad](gldc/2D_tex_quad/) **Ports** — Load an image and draw a textured quad
-  - [basic](gldc/basic/)
-    - [gl](gldc/basic/gl/) **Ports** — Render a scene through GLdc
-    - [vq](gldc/basic/vq/) **Ports** — Load a VQ texture through GLdc
-  - [benchmarks](gldc/benchmarks/)
-    - [quadmark](gldc/benchmarks/quadmark/) **Ports** — Benchmark quads
-    - [trimark](gldc/benchmarks/trimark/) **Ports** — Benchmark independent triangles
-    - [tristripmark](gldc/benchmarks/tristripmark/) **Ports** — Benchmark triangle strips
-  - [nehe](gldc/nehe/)
-    - [nehe02](gldc/nehe/nehe02/) **Ports** — Draw a triangle and a quad
-    - [nehe05](gldc/nehe/nehe05/) **Ports** — Rotate colored geometry
-    - [nehe06](gldc/nehe/nehe06/) **Ports** — Rotate a textured object
-    - [nehe08](gldc/nehe/nehe08/) **Ports** — Combine blending with lighting
-    - [nehe09](gldc/nehe/nehe09/) **Ports** — Animate a field of stars
-    - [nehe16](gldc/nehe/nehe16/) **Ports** — Toggle PVR table fog with X and select the fog mode with Y
-    - [nehe26](gldc/nehe/nehe26/) **Ports** — View a loaded model as a point cloud
-- [parallax](parallax/)
-  - [bubbles](parallax/bubbles/) **Ports** — Press A to switch sphere types
-  - [delay_cube](parallax/delay_cube/) **Ports** — Measure the frame rate of the delayed cube effect
-  - [font](parallax/font/) **Ports** — Draw text using Parallax fonts
-  - [raster_melt](parallax/raster_melt/) **Ports** — Distort an image with a raster effect
-  - [rotocube](parallax/rotocube/) **Ports** — Animate a rotating cube
-  - [serpent_dma](parallax/serpent_dma/) **Ports** — Submit a segmented mesh with DMA
-  - [sinus](parallax/sinus/) **Ports** — Animate sine-wave bars
-- [png](png/) **Ports** — Demonstrates the use of PNG textures, gzip decompression, and drawing text
-- [raylib](raylib/)
-  - [raytris](raylib/raytris/) **Ports** — Play a block-stacking puzzle
-  - [texture2d](raylib/texture2d/) **Ports** — Load and draw a 2D texture
-- [sdl](sdl/)
-  - [sound](sdl/sound/) **Ports** — Check SDL audio playback
-- [tsunami](tsunami/)
-  - [banner](tsunami/banner/) **Ports** — Animate a banner
-  - [font](tsunami/font/) **Ports** — Draw text with Tsunami
-  - [genmenu](tsunami/genmenu/) **Ports** — Handle selection in a generated menu
 
 ## Audio
 
@@ -323,12 +302,6 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [channel-observation](sound/channel-observation/) — Read channel observations from compatible firmware
   - [channel-sync](sound/channel-sync/) — Starts AICA channels 31 and 32 together through checked envelope-aware configurations and one synchronized 64-channel key-on, then verifies coherent firmware snapshots
   - [dsp-control](sound/dsp-control/) — Validates checked DSP program geometry, coherent state, effect-return control, and bounded clearing without requiring authored effect content
-  - [ghettoplay-vorbis](sound/ghettoplay-vorbis/) **Ports** — Browse and play Vorbis files
-  - [hello-adx](sound/hello-adx/) **Ports** — Supply `romdisk/test.adx` and the legacy libADX port
-  - [hello-mp3](sound/hello-mp3/) **Ports** — Supply `romdisk/test.mp3` before building
-  - [hello-ogg](sound/hello-ogg/) **Ports** — Supply `romdisk/test.ogg` before building
-  - [hello-opus](sound/hello-opus/) **Ports** — Supply `romdisk/test.opus` before building
-  - [multi-stream](sound/multi-stream/) **Ports** — Mix simultaneous streams and adjust their levels
   - [music-layers](sound/music-layers/) — Play a resident MIDI fixture with four bank layers
   - [music-live](sound/music-live/) — Exercise live MIDI controls on experimental firmware
   - [port-completion](sound/port-completion/) — Observe completion of the current port playback
@@ -340,14 +313,14 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [retained-start-tl](sound/retained-start-tl/) — Check initial attenuation on retained voices
   - [sequence-live](sound/sequence-live/) — Control a resident sequence during playback
   - [sequence-resources](sound/sequence-resources/) — Publish sequence resources to the sound firmware
-  - [sfx](sound/sfx/) — Play sound effects
-  - [sfxbuf](sound/sfxbuf/) — Load complete WAV files into bounded buffers
+  - [sfx](sound/sfx/) — Trigger a sound effect once per button press
+  - [sfxbuf](sound/sfxbuf/) — Load WAV files into bounded buffers and use controller press events for playback
   - [spu-lifetime](sound/spu-lifetime/) — Check SPU DMA worker and callback lifetimes
   - [spu-transfer](sound/spu-transfer/) — Validates queued DMA and exact-byte PIO sound-RAM upload and readback requests
   - [stereo-sq](sound/stereo-sq/) — **Writes AICA RAM** — Test stereo PCM16 transfers to two scratch ranges
   - [stream-service](sound/stream-service/) — Runs checked stream polling on one optional thread with caller-owned stack storage and bounded ownership teardown
   - [stream-status](sound/stream-status/) — Exercises checked streaming, silence-padded short reads, live controls, progress, underrun accounting, and bounded teardown without external assets
-  - [stream_lr_test](sound/stream_lr_test/) — Check left and right channel routing
+  - [stream_lr_test](sound/stream_lr_test/) — Listen for a left-only 440 Hz tone and inspect the played-byte estimate and underruns
 
 ## Network
 
@@ -356,7 +329,6 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [dns-client](network/dns-client/) — Resolve a host name to IPv4
   - [httpd](network/httpd/) — Serve HTTP requests from the console
   - [isp-settings](network/isp-settings/) — Read saved network settings
-  - [lftpd](network/lftpd/) **Ports** — Run an FTP server using the lftpd port
   - [ntp](network/ntp/) — **Sets the clock** — Update the console RTC from an NTP reply
   - [ping](network/ping/) — Send IPv4 echo requests
   - [ping6](network/ping6/) — Acquire an IPv6 prefix and send echo requests
@@ -366,11 +338,67 @@ Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need 
   - [basic](modem/basic/) — Connect two modems and exchange data
   - [ppp](modem/ppp/) — Dial a PPP connection through the modem
 
-## Language runtimes
+## Optional ports
 
-- [lua](lua/)
-  - [basic](lua/basic/) **Ports** — Run a Lua script
+These examples teach specific external libraries, tools or formats. Their source paths are unchanged. Install the dependencies for the example you want and build its directory, or run `gmake -C examples ports` for the whole group. The SDK examples above cover related tasks without providing compatibility layers.
+
+### Graphics and UI
+
+- [gldc/2D_tex_quad](gldc/2D_tex_quad/) **Ports** — Load an image and draw a textured quad
+- [gldc/basic/gl](gldc/basic/gl/) **Ports** — Render a scene through GLdc
+- [gldc/basic/vq](gldc/basic/vq/) **Ports** — Load a VQ texture through GLdc
+- [gldc/benchmarks/quadmark](gldc/benchmarks/quadmark/) **Ports** — Benchmark quads
+- [gldc/benchmarks/trimark](gldc/benchmarks/trimark/) **Ports** — Benchmark independent triangles
+- [gldc/benchmarks/tristripmark](gldc/benchmarks/tristripmark/) **Ports** — Benchmark triangle strips
+- [gldc/nehe/nehe02](gldc/nehe/nehe02/) **Ports** — Draw a triangle and a quad
+- [gldc/nehe/nehe05](gldc/nehe/nehe05/) **Ports** — Rotate colored geometry
+- [gldc/nehe/nehe06](gldc/nehe/nehe06/) **Ports** — Rotate a textured object
+- [gldc/nehe/nehe08](gldc/nehe/nehe08/) **Ports** — Combine blending with lighting
+- [gldc/nehe/nehe09](gldc/nehe/nehe09/) **Ports** — Animate a field of stars
+- [gldc/nehe/nehe16](gldc/nehe/nehe16/) **Ports** — Toggle PVR table fog with X and select the fog mode with Y
+- [gldc/nehe/nehe26](gldc/nehe/nehe26/) **Ports** — View a loaded model as a point cloud
+- [parallax/bubbles](parallax/bubbles/) **Ports** — Press A to switch sphere types
+- [parallax/delay_cube](parallax/delay_cube/) **Ports** — Measure the frame rate of the delayed cube effect
+- [parallax/font](parallax/font/) **Ports** — Draw text using Parallax fonts
+- [parallax/raster_melt](parallax/raster_melt/) **Ports** — Distort an image with a raster effect
+- [parallax/rotocube](parallax/rotocube/) **Ports** — Animate a rotating cube
+- [parallax/serpent_dma](parallax/serpent_dma/) **Ports** — Submit a segmented mesh with DMA
+- [parallax/sinus](parallax/sinus/) **Ports** — Animate sine-wave bars
+- [png](png/) **Ports** — Demonstrates the use of PNG textures, gzip decompression, and drawing text
+- [pvr/bumpmap](pvr/bumpmap/) **Ports** — Draw a bump-mapped surface
+- [pvr/modifier_volume_tex](pvr/modifier_volume_tex/) **Ports** — Apply modifier volumes to textured polygons
+- [pvr/modifier_volume_zclip](pvr/modifier_volume_zclip/) **Ports** — Clip modifier geometry in depth
+- [pvr/pvr_rtt_sized](pvr/pvr_rtt_sized/) **Ports** — Inspect stride and allocation size when rendering to a texture
+- [raylib/raytris](raylib/raytris/) **Ports** — Play a block-stacking puzzle
+- [raylib/texture2d](raylib/texture2d/) **Ports** — Load and draw a 2D texture
+- [tsunami/banner](tsunami/banner/) **Ports** — Animate a banner
+- [tsunami/font](tsunami/font/) **Ports** — Draw text with Tsunami
+- [tsunami/genmenu](tsunami/genmenu/) **Ports** — Handle selection in a generated menu
+
+### Audio and media
+
+- [cpp/modplug_test](cpp/modplug_test/) **Ports** — Play tracker music with libmodplug
+- [sdl/sound](sdl/sound/) **Ports** — Check SDL audio playback
+- [sound/ghettoplay-vorbis](sound/ghettoplay-vorbis/) **Ports** — Browse and play Vorbis files
+- [sound/hello-adx](sound/hello-adx/) **Ports** — Supply `romdisk/test.adx` and the legacy libADX port
+- [sound/hello-mp3](sound/hello-mp3/) **Ports** — Supply `romdisk/test.mp3` before building
+- [sound/hello-ogg](sound/hello-ogg/) **Ports** — Supply `romdisk/test.ogg` before building
+- [sound/hello-opus](sound/hello-opus/) **Ports** — Supply `romdisk/test.opus` before building
+- [sound/multi-stream](sound/multi-stream/) **Ports** — Mix simultaneous streams and adjust their levels
+
+### Language runtimes
+
+The mruby examples need the host `mrbc` compiler on `PATH` and a matching Dreamcast port.
+
+- [lua/basic](lua/basic/) **Ports** — Run a Lua script
 - [micropython](micropython/) **Ports** — Demonstrates basic usage of the MicroPython kos-port
-- [mruby](mruby/) — (requires the host `mrbc` compiler on `PATH` and the matching Dreamcast mruby port)
-  - [dreampresent](mruby/dreampresent/) **Ports** — Present slides with mruby
-  - [mrbtris](mruby/mrbtris/) **Ports** — Run a block-stacking game written in Ruby
+- [mruby/dreampresent](mruby/dreampresent/) **Ports** — Present slides with mruby
+- [mruby/mrbtris](mruby/mrbtris/) **Ports** — Run a block-stacking game written in Ruby
+
+### C++, networking and accessories
+
+- [cpp/clock](cpp/clock/) **Ports** — Display a high-resolution clock
+- [cpp/dcplib](cpp/dcplib/) **Ports** — Press A to cycle through PLIB fonts
+- [cpp/gltest](cpp/gltest/) **Ports** — Observe C++ object lifetimes in a GL demo
+- [network/lftpd](network/lftpd/) **Ports** — Run an FTP server using the lftpd port
+- [vmu/vmu_beep](vmu/vmu_beep/) **Ports** — Start and stop the VMU buzzer

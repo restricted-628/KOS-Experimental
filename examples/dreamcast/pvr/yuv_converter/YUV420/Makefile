@@ -7,7 +7,9 @@ TARGET = yuv420.elf
 OBJS = yuv420.o romdisk.o
 KOS_ROMDISK_DIR = romdisk
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+yuv420.o: ../planar.h
 
 include $(KOS_BASE)/Makefile.rules
 

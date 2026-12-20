@@ -24,6 +24,7 @@
 
 #include <dc/wdt.h>
 #include <dc/maple/controller.h>
+#include "../../common/quit.h"
 
 /* Microsecond-based units */
 #define MSEC            1000
@@ -53,8 +54,8 @@ int main(int argc, char *argv[]) {
     bool success = true;
 
     /* Press all buttons simultaneously to exit early. */
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_RESET_BUTTONS, example_quit) < 0)
+        return EXIT_FAILURE;
 
     printf("\nEnabling WDT in watchdog mode!\n");
 

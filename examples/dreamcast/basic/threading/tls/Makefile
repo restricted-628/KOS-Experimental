@@ -7,7 +7,9 @@
 TARGET = tls_test.elf
 OBJS = tls_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+tls_test.o: ../../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

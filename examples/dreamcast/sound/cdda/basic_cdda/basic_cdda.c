@@ -20,7 +20,7 @@ correctly yet ^_^;
 
 int main(int argc, char **argv) {
     maple_device_t  *addr;
-    cont_state_t    *st;
+    cont_snapshot_t pad;
     int     i;
     int     done;
     int     lvol, rvol, lpan, rpan;
@@ -39,38 +39,39 @@ int main(int argc, char **argv) {
 
         while((addr = maple_enum_type(i++, MAPLE_FUNC_CONTROLLER))) {
             /* Check for input */
-            st = (cont_state_t *)maple_dev_status(addr);
+            if(cont_get_snapshot(addr, &pad) < 0)
+                continue;
 
             /* Exit */
-            if(st->buttons & CONT_START) {
+            if(pad.state.buttons & CONT_START) {
                 done = 1;
                 break;
             }
 
             /* Left channel */
-            if(st->buttons & CONT_DPAD_UP)
+            if(pad.state.buttons & CONT_DPAD_UP)
                 lvol++;
 
-            if(st->buttons & CONT_DPAD_DOWN)
+            if(pad.state.buttons & CONT_DPAD_DOWN)
                 lvol--;
 
-            if(st->buttons & CONT_DPAD_LEFT)
+            if(pad.state.buttons & CONT_DPAD_LEFT)
                 lpan--;
 
-            if(st->buttons & CONT_DPAD_RIGHT)
+            if(pad.state.buttons & CONT_DPAD_RIGHT)
                 lpan++;
 
             /* Right channel */
-            if(st->buttons & CONT_B)
+            if(pad.state.buttons & CONT_B)
                 rvol++;
 
-            if(st->buttons & CONT_A)
+            if(pad.state.buttons & CONT_A)
                 rvol--;
 
-            if(st->buttons & CONT_X)
+            if(pad.state.buttons & CONT_X)
                 rpan--;
 
-            if(st->buttons & CONT_Y)
+            if(pad.state.buttons & CONT_Y)
                 rpan++;
 
             /* Normalize */
@@ -107,5 +108,3 @@ int main(int argc, char **argv) {
 
     return 0;
 }
-
-

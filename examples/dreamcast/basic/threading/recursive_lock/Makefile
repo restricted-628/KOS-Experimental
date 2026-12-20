@@ -7,7 +7,9 @@
 TARGET = rlock_test.elf
 OBJS = rlock_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+rlock_test.o: ../../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

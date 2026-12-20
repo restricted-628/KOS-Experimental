@@ -9,7 +9,9 @@ TARGET = pvrmark.elf
 # List all of your C files here, but change the extension to ".o"
 OBJS = pvrmark.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+$(OBJS): ../pvrmark/benchmark.h
 
 include $(KOS_BASE)/Makefile.rules
 

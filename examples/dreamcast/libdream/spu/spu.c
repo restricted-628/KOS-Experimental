@@ -33,7 +33,7 @@ void copy_s3m(char *song, int len) {
 
 void wait_start(void) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     while(1) {
         cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
@@ -41,12 +41,10 @@ void wait_start(void) {
         if(!cont) continue;
 
         /* Check for start on the controller */
-        state = (cont_state_t *)maple_dev_status(cont);
-
-        if(!state)
+        if(cont_get_snapshot(cont, &pad) < 0)
             continue;
 
-        if(state->buttons & CONT_START) {
+        if(pad.state.buttons & CONT_START) {
             printf("Pressed start\n");
             return;
         }

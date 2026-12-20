@@ -13,7 +13,7 @@
    case, but it's nice and verbose. */
 int check_start(void) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
 
     cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
 
@@ -21,13 +21,11 @@ int check_start(void) {
         return 0;
 
     /* Check for start on the controller */
-    state = (cont_state_t *)maple_dev_status(cont);
-
-    if(!state) {
+    if(cont_get_snapshot(cont, &pad) < 0) {
         return 0;
     }
 
-    if(state->buttons & CONT_START) {
+    if(pad.state.buttons & CONT_START) {
         printf("Pressed start\n");
         return 1;
     }

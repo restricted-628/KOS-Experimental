@@ -7,7 +7,9 @@
 TARGET = basic.elf
 OBJS = basic.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+basic.o: ../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

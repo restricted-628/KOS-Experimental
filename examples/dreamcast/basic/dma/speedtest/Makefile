@@ -6,7 +6,13 @@
 TARGET = speedtest.elf
 OBJS = speedtest.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+.PHONY: flycast
+flycast: speedtest-pvr.elf
+
+speedtest-pvr.elf: speedtest.c
+	kos-cc -DPVR_ONLY=1 -o $@ $<
 
 include $(KOS_BASE)/Makefile.rules
 
@@ -14,7 +20,7 @@ clean: rm-elf
 	-rm -f $(OBJS)
 
 rm-elf:
-	-rm -f $(TARGET)
+	-rm -f $(TARGET) speedtest-pvr.elf
 
 run: $(TARGET)
 	$(KOS_LOADER) $(TARGET)

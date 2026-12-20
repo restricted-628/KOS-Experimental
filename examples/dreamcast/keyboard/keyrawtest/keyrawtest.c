@@ -35,7 +35,6 @@
 
 extern uint16_t *vram_s;
 
-static cont_state_t *first_kbd_state;
 static maple_device_t *first_kbd_dev = NULL;
 
 /* Track how many times we try to find a keyboard before just quitting. */
@@ -120,10 +119,11 @@ static void basic_typing(void)
         kbd_mods_t mods = { .raw = (raw >> 8) & 0xFF };
         kbd_leds_t leds = { .raw = (raw >> 16) & 0xFF };
 
-        kbd_state_t *kbd = maple_dev_status(first_kbd_dev);
-        if(!kbd) continue;
+        kbd_state_t kbd;
+        if(kbd_get_snapshot(first_kbd_dev, &kbd) < 0)
+            continue;
 
-        char ascii = kbd_key_to_ascii(key, kbd->region, mods, leds);
+        char ascii = kbd_key_to_ascii(key, kbd.region, mods, leds);
 
         printf("LEDs: caps=%d num=%d scroll=%d\n", leds.caps_lock, leds.num_lock, leds.scroll_lock);
 
@@ -196,8 +196,11 @@ int main(int argc, char **argv)
         /* Reset the timeout counter */
         no_kbd_loop = 0;
 
-        first_kbd_state = (cont_state_t *) maple_dev_status(first_kbd_dev);
-        if(first_kbd_state == NULL) assert_msg(0, "Invalid Keyboard state returned");
+        kbd_info_t info;
+        if(kbd_get_info(first_kbd_dev, &info) < 0) {
+            first_kbd_dev = NULL;
+            continue;
+        }
 
         if(test_phase == 0)
             basic_typing();

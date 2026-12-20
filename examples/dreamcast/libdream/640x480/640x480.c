@@ -1,8 +1,4 @@
-/* This sample program shows off 640x480, but it also shows off "quiet
-   initialization" which is where you tell KOS to shut up upon
-   startup. This can be useful if you don't want to do serial_disable
-   because you need the port, but you don't want garbage being printed
-   when it's successful either. */
+/* RGB565 rows are addressed using the configured draw buffer pitch. */
 
 #include <stdlib.h>
 #include <kos.h>
@@ -10,27 +6,35 @@
 int main(int argc, char **argv) {
     int x, y;
 
-    /* Press all buttons to exit */
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
-
     /* Bother us with output only if something died */
     dbglog_set_level(DBG_DEAD);
 
     /* Set the video mode */
-    vid_set_mode(DM_640x480, PM_RGB565);
+    vid_framebuffer_info_t fb;
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0 ||
+       vid_get_framebuffer_info(VID_FRAMEBUFFER_DRAW, &fb) < 0)
+        return 1;
+    uint16_t *pixels = fb.address;
+    size_t pitch = fb.stride_bytes / sizeof(*pixels);
+    printf("%ux%u, %lu bytes per row\n", fb.width, fb.height,
+           (unsigned long)fb.stride_bytes);
 
-    for(y = 0; y < 480; y++)
-        for(x = 0; x < 640; x++) {
+    for(y = 0; y < fb.height; y++)
+        for(x = 0; x < fb.width; x++) {
             int c = (x ^ y) & 255;
-            vram_s[y * 640 + x] = ((c >> 3) << 12)
+            pixels[y * pitch + x] = ((c >> 3) << 11)
                                   | ((c >> 2) << 5)
                                   | ((c >> 3) << 0);
         }
 
-    printf("\n\nPress all buttons simultaneously to exit.\n");
-    fflush(stdout);
-    while(1);
+    puts("Press START to exit.");
+    for(;;) {
+        cont_snapshot_t pad;
+        vid_waitvbl();
+        maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(dev && cont_get_snapshot(dev, &pad) == 0 && (pad.state.buttons & CONT_START))
+            break;
+    }
 
     return 0;
 }

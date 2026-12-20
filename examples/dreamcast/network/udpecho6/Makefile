@@ -12,7 +12,9 @@ OBJS = echo.o
 # Only build for pristine subarch (aka. "dreamcast")
 KOS_BUILD_SUBARCHS = pristine
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+echo.o: ../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

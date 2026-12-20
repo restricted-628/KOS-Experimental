@@ -7,7 +7,9 @@
 TARGET = general_threading_test.elf
 OBJS = general_threading_test.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+general_threading_test.o: ../../../common/quit.h ../../../common/heartbeat.h
 
 include $(KOS_BASE)/Makefile.rules
 

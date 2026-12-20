@@ -26,7 +26,9 @@ SETUP_CFLAGS = -DSETUP
 # Additional configuration
 HOST_CC = gcc
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
+
+adventure.o: ../../common/quit.h
 
 include $(KOS_BASE)/Makefile.rules
 

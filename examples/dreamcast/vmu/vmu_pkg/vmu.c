@@ -84,7 +84,7 @@ void new_vmu(void) {
 
 int wait_start(void) {
     maple_device_t *cont;
-    cont_state_t *state;
+    cont_snapshot_t pad;
     bool cont_warning_displayed = false;
 
     for(;;) {
@@ -100,16 +100,14 @@ int wait_start(void) {
             continue;
         }
 
-        state = (cont_state_t *)maple_dev_status(cont);
-
-        if(!state) {
+        if(cont_get_snapshot(cont, &pad) < 0) {
             thd_pass();
             continue;
         }
 
         new_vmu();
 
-        if(state->buttons & CONT_START)
+        if(pad.state.buttons & CONT_START)
             return 0;
 
         thd_pass();

@@ -24,29 +24,15 @@ mmupage_t * catchnull(mmucontext_t *unused, int vp) {
 }
 
 int main(int argc, char **argv) {
-    /* Initialize MMU support */
-    mmu_init();
+    /* INIT_DEFAULT already enabled translation. This example deliberately
+       triggers a fault and is expected to stop in the exception path. */
+    if(!mmu_enabled())
+        return 1;
+    mmu_mapfunc_t previous = mmu_map_set_callback(catchnull);
+    volatile uintptr_t address = 0;
+    *(volatile uint16_t *)address = 0;
 
-    /* Set our handler */
-    mmu_map_set_callback(catchnull);
-
-/* Make sure the compiler doesn't complain about the bad thing 
-we are doing intentionally */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-null-dereference"
-
-    /* Do something naughty; note that this will actually work
-       for both reads and writes in this case, but we can only
-       really effectively test one ;) */
-    *((uint16_t *)NULL) = 0;
-
-/* Turn the warning back on */
-#pragma GCC diagnostic pop
-
-    /* We shouldn't get here... */
-
-    /* Shutdown MMU support */
-    mmu_shutdown();
-
-    return 0;
+    /* Unexpectedly mapped. Restore the original handler before returning. */
+    mmu_map_set_callback(previous);
+    return 1;
 }

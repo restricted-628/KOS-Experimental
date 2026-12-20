@@ -10,6 +10,7 @@
  * OPAQUE and TRANSPARENT polygons.
  */
 
+#include <dc/sh4zam.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -58,7 +59,7 @@ int main(int argc, char **argv)
     int linecount = 1;
 
     maple_device_t *controller;
-    cont_state_t *cont;
+    cont_snapshot_t pad;
 
     printf("---KallistiOS PVR Line-drawing Example---\n");
     printf("Press DPAD UP to increase line count\n\t(up to a maximum of 1536"
@@ -71,7 +72,8 @@ int main(int argc, char **argv)
     srand(time(NULL));
 
     vid_set_enabled(0);
-    vid_set_mode(DM_640x480, PM_RGB565);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0)
+        return 1;
     pvr_init(&pvr_params);
     vid_set_enabled(1);
 
@@ -87,19 +89,18 @@ int main(int argc, char **argv)
 
     while (true) {
         controller = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
-        if (controller) {
-            cont = maple_dev_status(controller);
-            if (cont->buttons & CONT_DPAD_UP) {
+        if(controller && cont_get_snapshot(controller, &pad) == 0) {
+            if (pad.state.buttons & CONT_DPAD_UP) {
                 if (linecount < 1536) {
                     linecount += 1;
                 }
-            } else if (cont->buttons & CONT_DPAD_DOWN) {
+            } else if (pad.state.buttons & CONT_DPAD_DOWN) {
                 if (linecount > 1) {
                     linecount -= 1;
                 }
-            } else if (cont->buttons & CONT_A) {
+            } else if (pad.state.buttons & CONT_A) {
                 linecount = 1;
-            } else if (cont->buttons & CONT_START) {
+            } else if (pad.state.buttons & CONT_START) {
                 break;
             }
         }
@@ -224,13 +225,15 @@ void draw_pvr_line(vec3f_t *v1, vec3f_t *v2, float width, int color,
     float dy = ov2->y - ov1->y;
 
     /*
-     * use the fast reciprocal square root function provided by KOS
+     * use the fast reciprocal square root function provided by SH4ZAM
      * to get inverse of the magnitude of the normal
      * multiply by half of the line width
      * this scales the normal, making a quad with the requested line width
      */
-    float inverse_magnitude = frsqrt((dx*dx) + (dy*dy)) *
-        ((float)width*0.5f);
+    float len2 = dx * dx + dy * dy;
+    if(len2 == 0.0f)
+        return;
+    float inverse_magnitude = shz_inv_sqrtf(len2) * (width * 0.5f);
     float nx = -dy * inverse_magnitude;
     float ny = dx * inverse_magnitude;
 

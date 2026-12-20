@@ -16,24 +16,7 @@ struct square_fcoords {
     float v[4];
 };
 
-static bool done;
-
 static uint32_t fbuf_color = 0xffffffff;
-
-static void change_color(uint8_t unused, uint32_t btns) {
-    (void)unused;
-
-    if(btns & CONT_A)
-        fbuf_color = 0xfff8f8f8;
-    else
-        fbuf_color = 0xffffffff;
-}
-
-static void do_exit(uint8_t unused1, uint32_t unused2) {
-    (void)unused1;
-    (void)unused2;
-    done = 1;
-}
 
 alignas(4) static const uint16_t fake_tex_data[] = {
     /* Alternating 0x8000 / 0x0000 but pre-twiddled */
@@ -197,11 +180,13 @@ int main(int argc, char **argv) {
     bool hi_chip, xneg = false, yneg = false;
     pvr_ptr_t fake_tex, frontbuf;
 
-    vid_set_mode(DM_640x480, PM_RGB565);
+    if(vid_set_mode_checked(DM_640x480, PM_RGB565) < 0)
+        return 1;
 
     vid_set_dithering(false);
 
-    pvr_init_defaults();
+    if(pvr_init_defaults() < 0)
+        return 1;
 
     /* Set the stride length for strided textures. */
     pvr_txr_set_stride(640);
@@ -213,13 +198,28 @@ int main(int argc, char **argv) {
     pvr_set_vertical_scale(1.0f);
 
     fake_tex = pvr_mem_malloc(sizeof(fake_tex_data));
+    if(!fake_tex) {
+        pvr_shutdown();
+        return 1;
+    }
     pvr_txr_load(fake_tex_data, fake_tex, sizeof(fake_tex_data));
 
-    cont_btn_callback(0, CONT_A, change_color);
-    cont_btn_callback(0, CONT_B, change_color);
-    cont_btn_callback(0, CONT_START, do_exit);
-
-    while(!done) {
+    int result = 0;
+    for(;;) {
+        cont_snapshot_t pad;
+        maple_device_t *cont = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        if(cont && cont_get_snapshot(cont, &pad) == 0) {
+            if(pad.state.buttons & CONT_START)
+                break;
+            if(pad.pressed & CONT_A)
+                fbuf_color = 0xfff8f8f8;
+            else if(pad.pressed & CONT_B)
+                fbuf_color = 0xffffffff;
+        }
+        if(pvr_wait_ready() < 0) {
+            result = 1;
+            break;
+        }
         pvr_scene_begin();
 
         frontbuf = pvr_get_front_buffer();
@@ -302,7 +302,11 @@ int main(int argc, char **argv) {
             yneg = !yneg;
     }
 
-    pvr_mem_free(fake_tex);
-
-    return 0;
+    if(pvr_wait_render_done() == 0)
+        pvr_mem_free(fake_tex);
+    else
+        result = 1;
+    if(pvr_shutdown() < 0)
+        result = 1;
+    return result;
 }

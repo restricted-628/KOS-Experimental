@@ -28,7 +28,6 @@ Room has been explicitly left open for further tests. It might be useful to incl
 KOS_INIT_FLAGS(INIT_DEFAULT);
 extern uint16_t *vram_s;
 
-cont_state_t* first_kbd_state;
 maple_device_t* first_kbd_dev = NULL;
 
 /* Track how many times we try to find a keyboard before just quitting. */
@@ -75,8 +74,11 @@ int main(int argc, char **argv)
         /* Reset the timeout counter */
         no_kbd_loop = 0;
 
-        first_kbd_state = (cont_state_t *) maple_dev_status(first_kbd_dev);
-        if(first_kbd_state == NULL) assert_msg(0, "Invalid Keyboard state returned");
+        kbd_info_t info;
+        if(kbd_get_info(first_kbd_dev, &info) < 0) {
+            first_kbd_dev = NULL;
+            continue;
+        }
 
         if(test_phase == 0)
             basic_typing();

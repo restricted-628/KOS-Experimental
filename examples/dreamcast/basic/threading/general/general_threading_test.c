@@ -15,6 +15,8 @@
 
 #include <stdlib.h>
 #include <kos.h>
+#include "../../../common/quit.h"
+#include "../../../common/heartbeat.h"
 
 /* Semaphore used for timing below */
 semaphore_t sem;
@@ -112,11 +114,15 @@ int main(int argc, char **argv) {
     int x, y, i;
     kthread_t * t0, * t1, * t2, *t3[10];
 
-    cont_btn_callback(0, CONT_START | CONT_A | CONT_B | CONT_X | CONT_Y,
-                      (cont_btn_callback_t)exit);
+    if(cont_btn_callback(0, CONT_RESET_BUTTONS, example_quit) < 0)
+        return EXIT_FAILURE;
 
     /* Print a banner */
-    printf("KOS 2.0.x thread program:\n");
+    timer_event_t *heartbeat = heartbeat_start();
+    if(!heartbeat)
+        return EXIT_FAILURE;
+
+    printf("KOS Experimental thread program:\n");
 
     /* Create a semaphore for timing purposes */
     sem_init(&sem, 1);
@@ -207,5 +213,7 @@ int main(int argc, char **argv) {
     /* Shut it all down */
     printf("Done.\n");
 
+    if(heartbeat_finish(heartbeat) < 0)
+        return EXIT_FAILURE;
     return 0;
 }

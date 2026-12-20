@@ -10,7 +10,7 @@ KOS_ROMDISK_DIR = romdisk
 SUBTARGET = romdisk/sub.bin
 SUBOBJS = sub.o
 
-all: rm-elf $(TARGET)
+all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 
