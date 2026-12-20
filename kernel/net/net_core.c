@@ -46,6 +46,7 @@ struct netif_list net_if_list = LIST_HEAD_INITIALIZER(0);
 
 /* Are we already initialized? */
 static int net_initted = 0;
+static bool loop_only;
 static bool net_closing;
 static bool net_quiesced;
 static bool net_shutdown_busy;
@@ -60,6 +61,44 @@ bool net_shutdown_admission_closed(void) {
 netif_t *net_default_dev = NULL;
 
 workqueue_t *net_wq;
+
+static size_t pending_bytes;
+
+struct net_pending *net_pending_copy(const void *hdr, size_t len,
+                                     const uint8_t *data, int size) {
+    if(size < 0 || size > UINT16_MAX || (!data && size))
+        return NULL;
+
+    struct net_pending *p;
+    size_t charge = sizeof(*p) + len + size;
+    {
+        irq_disable_scoped();
+        if(pending_bytes + charge > 128 * 1024)
+            return NULL;
+        pending_bytes += charge;
+    }
+    p = malloc(charge);
+    if(!p) {
+        irq_disable_scoped();
+        pending_bytes -= charge;
+        return NULL;
+    }
+    p->size = len + size;
+    memcpy(p->packet, hdr, len);
+    if(size)
+        memcpy(p->packet + len, data, size);
+    return p;
+}
+
+void net_pending_free(struct net_pending *p) {
+    if(!p)
+        return;
+    {
+        irq_disable_scoped();
+        pending_bytes -= sizeof(*p) + p->size;
+    }
+    free(p);
+}
 
 /**************************************************************************/
 /* Driver list management
@@ -175,7 +214,7 @@ int net_dev_init(void) {
 }
 
 /* Init */
-int net_init(uint32_t ip) {
+static int net_start(uint32_t ip, bool local) {
     int rv = 0;
 
     irq_mask_t sr = irq_disable();
@@ -186,13 +225,17 @@ int net_init(uint32_t ip) {
     }
     if(net_initted) {
         irq_restore(sr);
+        if(local != loop_only) {
+            errno = EBUSY;
+            return -1;
+        }
         return 0;
     }
     net_shutdown_busy = true;
     irq_restore(sr);
 
     /* Detect and potentially initialize devices. Retain partial driver state. */
-    if(net_dev_init() < 0)
+    if(!local && net_dev_init() < 0)
         goto fail;
 
     net_wq = workqueue_create();
@@ -212,7 +255,8 @@ int net_init(uint32_t ip) {
     net_multicast_init();
 
     /* Initialize IPv6 support */
-    net_ipv6_init();
+    if(!local)
+        net_ipv6_init();
 
     /* Initialize the sockets-like interface */
     fs_socket_init();
@@ -222,9 +266,10 @@ int net_init(uint32_t ip) {
     net_tcp_init();
 
     /* Initialize the DHCP system */
-    net_dhcp_init();
+    if(!local)
+        net_dhcp_init();
 
-    if(net_default_dev) {
+    if(!local && net_default_dev) {
         /* Did we get a requested IP address? this normally happens over dcload-ip. */
         if(ip) {
             rv = net_dhcp_request(ip);
@@ -244,12 +289,21 @@ int net_init(uint32_t ip) {
             rv = net_dhcp_request(0);
     }
 
+    loop_only = local;
     net_initted = 1;
     net_shutdown_busy = false;
     return rv;
 fail:
     net_shutdown_busy = false;
     return -1;
+}
+
+int net_init(uint32_t ip) {
+    return net_start(ip, false);
+}
+
+int net_init_loopback(void) {
+    return net_start(0, true);
 }
 
 /* Quiescence is retryable and retains protocol consumers and hardware. */
@@ -295,6 +349,8 @@ int net_quiesce_checked(void) {
                 goto refuse;
             }
         }
+        if(net_wq)
+            net_loop_shutdown();
         net_quiesced = true;
     }
     net_shutdown_busy = false;
@@ -335,7 +391,8 @@ int net_shutdown_checked(void) {
     }
 
     /* Shut down DHCP */
-    net_dhcp_shutdown();
+    if(!loop_only)
+        net_dhcp_shutdown();
 
     /* Shut down the UDP/TCP systems */
     net_tcp_shutdown();
@@ -345,7 +402,8 @@ int net_shutdown_checked(void) {
     fs_socket_shutdown();
 
     /* Shut down IPv6 support */
-    net_ipv6_shutdown();
+    if(!loop_only)
+        net_ipv6_shutdown();
 
     /* Shut down multicast support */
     net_multicast_shutdown();

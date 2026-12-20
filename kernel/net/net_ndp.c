@@ -14,6 +14,7 @@
 #include <kos/net.h>
 #include <kos/timer.h>
 
+#include "net_core.h"
 #include "net_ipv6.h"
 #include "net_icmp6.h"
 
@@ -30,9 +31,7 @@ typedef struct ndp_entry {
     uint64_t                last_reachable;
     int                     state;
     uint8_t                 mac[6];
-    ipv6_hdr_t              *pkt;
-    uint8_t                 *data;
-    int                     data_size;
+    struct net_pending *pending;
 } ndp_entry_t;
 
 LIST_HEAD(ndp_list, ndp_entry);
@@ -62,10 +61,7 @@ void net_ndp_gc(void) {
                  i->last_reachable + 2000 < now)) {
             LIST_REMOVE(i, entry);
 
-            if(i->pkt) {
-                free(i->pkt);
-                free(i->data);
-            }
+            net_pending_free(i->pending);
 
             free(i);
         }
@@ -99,15 +95,14 @@ int net_ndp_insert(netif_t *net, const uint8_t mac[6], const struct in6_addr *ip
             memcpy(i->mac, mac, 6);
             i->last_reachable = now;
 
-            /* Send our queued packet, if we have one */
-            if(i->pkt) {
-                net_ipv6_send_packet(net, i->pkt, i->data, i->data_size);
-                free(i->pkt);
-                free(i->data);
-
-                i->pkt = NULL;
-                i->data = NULL;
-                i->data_size = 0;
+            /* Detach before calling back into address resolution. */
+            struct net_pending *p = i->pending;
+            i->pending = NULL;
+            if(p) {
+                ipv6_hdr_t *hdr = (ipv6_hdr_t *)p->packet;
+                net_ipv6_send_packet(net, hdr, p->packet + sizeof(*hdr),
+                                     p->size - sizeof(*hdr));
+                net_pending_free(p);
             }
 
             return 0;
@@ -183,7 +178,7 @@ int net_ndp_lookup(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
 
     /* Its not there, add an incomplete entry and solicit the info */
     if(!(i = (ndp_entry_t *)malloc(sizeof(ndp_entry_t)))) {
-        return -1;
+        return -3;
     }
 
     memset(i, 0, sizeof(ndp_entry_t));
@@ -191,22 +186,11 @@ int net_ndp_lookup(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
     i->last_reachable = now;
     i->state = NDP_STATE_INCOMPLETE;
 
-    /* Copy our packet if we have one to copy. */
-    if(pkt && data && data_size) {
-        i->data = (uint8_t *)malloc(data_size);
-
-        if(i->data) {
-            i->pkt = (ipv6_hdr_t *)malloc(sizeof(ipv6_hdr_t));
-
-            if(!i->pkt) {
-                free(i->data);
-                i->data = NULL;
-            }
-            else {
-                memcpy(i->pkt, pkt, sizeof(ipv6_hdr_t));
-                memcpy(i->data, data, data_size);
-                i->data_size = data_size;
-            }
+    if(pkt) {
+        i->pending = net_pending_copy(pkt, sizeof(*pkt), data, data_size);
+        if(!i->pending) {
+            free(i);
+            return -3;
         }
     }
 
@@ -231,10 +215,7 @@ void net_ndp_shutdown(void) {
     while(i) {
         tmp = LIST_NEXT(i, entry);
 
-        if(i->pkt) {
-            free(i->pkt);
-            free(i->data);
-        }
+        net_pending_free(i->pending);
 
         free(i);
         i = tmp;

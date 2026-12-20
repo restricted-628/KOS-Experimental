@@ -7,6 +7,8 @@
 
 #include <poll.h>
 #include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <sys/queue.h>
 
 #include <kos/fs.h>
@@ -17,6 +19,7 @@
 struct poll_int {
     LIST_ENTRY(poll_int) entry;
     struct pollfd *fds;
+    uintptr_t *keys;
     nfds_t nfds;
     int nmatched;
     condvar_t cv;
@@ -26,7 +29,9 @@ LIST_HEAD(polllist, poll_int) poll_list;
 
 static mutex_t mutex = MUTEX_INITIALIZER;
 
-void __poll_event_trigger(int fd, short event) {
+/* dup() aliases share a socket. An event may arrive in IRQ context, so
+   compare the saved identities without looking up or following handles. */
+void __poll_socket_event(uintptr_t key, short event) {
     struct poll_int *i;
     nfds_t j;
     int gotone = 0;
@@ -39,11 +44,12 @@ void __poll_event_trigger(int fd, short event) {
     /* Look through the list of poll fds for any that match */
     LIST_FOREACH(i, &poll_list, entry) {
         for(j = 0; j < i->nfds; ++j) {
-            if(i->fds[j].fd == fd) {
+            if(i->keys[j] == key) {
                 mask = i->fds[j].events | POLLERR | POLLHUP | POLLNVAL;
                 if(event & mask) {
+                    if(!i->fds[j].revents)
+                        ++i->nmatched;
                     i->fds[j].revents |= event & mask;
-                    ++i->nmatched;
                     gotone = 1;
                 }
             }
@@ -60,7 +66,8 @@ void __poll_event_trigger(int fd, short event) {
 }
 
 int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
-    struct poll_int p = { { 0 }, fds, nfds, 0, COND_INITIALIZER };
+    uintptr_t local[8];
+    struct poll_int p = { .fds = fds, .nfds = nfds, .cv = COND_INITIALIZER };
     int tmp;
     nfds_t i;
     vfs_handler_t *hndl;
@@ -69,10 +76,20 @@ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
     if(mutex_lock_irqsafe(&mutex))
         return -1;
 
+    if(timeout) {
+        p.keys = nfds <= 8 ? local : calloc(nfds, sizeof(*p.keys));
+        if(!p.keys) {
+            mutex_unlock(&mutex);
+            return -1;
+        }
+    }
+
     /* Check if any of the fds already match */
     for(i = 0; i < nfds; ++i) {
         hndl = fs_get_handler(fds[i].fd);
         hnd = fs_get_handle(fds[i].fd);
+        if(p.keys)
+            p.keys[i] = (uintptr_t)hnd;
         fds[i].revents = 0;
 
         /* If we didn't get one of these, then assume its a bad fd. */
@@ -100,16 +117,16 @@ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
     /* If the user specified a 0 timeout, or we've already matched something,
        bail out now. */
     if(p.nmatched || !timeout) {
-        mutex_unlock(&mutex);
-        return p.nmatched;
+        tmp = p.nmatched;
+        goto done;
     }
 
     /* We can't actually wait while we're in an interrupt, so if we got this far
        it is an error. */
     if(irq_inside_int()) {
-        mutex_unlock(&mutex);
         errno = EPERM;
-        return -1;
+        tmp = -1;
+        goto done;
     }
 
     /* Map to the value used by cond_wait_timed() */
@@ -132,6 +149,9 @@ out:
     /* Remove this instance from the list */
     LIST_REMOVE(&p, entry);
 
+done:
     mutex_unlock(&mutex);
+    if(p.keys && p.keys != local)
+        free(p.keys);
     return tmp;
 }

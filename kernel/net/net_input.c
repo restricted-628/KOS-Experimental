@@ -18,6 +18,8 @@
 */
 
 static int net_default_input(netif_t *nif, const uint8_t *data, int len) {
+    if(len < (int)sizeof(eth_hdr_t))
+        return -1;
     uint16_t proto = (uint16_t)((data[12] << 8) | (data[13]));
 
     /* If this is bound for a multicast address, make sure we actually care

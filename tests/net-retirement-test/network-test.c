@@ -10,6 +10,8 @@ static bool dev_init_fails, queue_create_fails;
 static unsigned initializers;
 static workqueue_t queue,*net_wq;
 static int net_initted;
+static bool loop_only;
+static void net_loop_shutdown(void) { CHECK(!queue.thread); }
 static bool net_closing,net_quiesced,net_shutdown_busy;
 static bool self_input,join_fails,stop_fails,release_fails,final_held;
 static unsigned stopped,killed,destroyed,consumers,default_cleared,released;
@@ -76,5 +78,8 @@ int main(void) {
     queue_create_fails=false;CHECK(net_init(0)==0&&net_initted&&initializers==9);
     CHECK(net_init(0)==0&&initializers==9);CHECK(net_quiesce_checked()==0);
     CHECK(net_init(0)<0&&errno==EBUSY&&net_closing&&initializers==9);
+    reset();net_initted=0;net_wq=NULL;dev_init_fails=true;initializers=0;
+    CHECK(net_init_loopback()==0&&loop_only&&initializers==7);
+    CHECK(net_init(0)<0&&errno==EBUSY);
     puts("network: refusal, join proof, self/context rejection and retry passed");
 }

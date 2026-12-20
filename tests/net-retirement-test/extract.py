@@ -10,7 +10,7 @@ units = {
         'bba_shutdown_context_check', 'bba_if_start', 'bba_if_stop',
         'bba_shutdown_preflight', 'bba_if_init', 'bba_if_shutdown', 'bba_tx', 'bba_if_rx_poll', 'bba_init', 'bba_shutdown']),
     'network': ('kernel/net/net_core.c', ['net_shutdown_admission_closed',
-        'net_init', 'net_quiesce_checked', 'net_shutdown_checked', 'net_shutdown']),
+        'net_start', 'net_init', 'net_init_loopback', 'net_quiesce_checked', 'net_shutdown_checked', 'net_shutdown']),
     'platform': ('kernel/arch/dreamcast/kernel/init.c', [
         'arch_net_shutdown_can_wait', 'arch_shutdown_wait', 'arch_net_shutdown_wait',
         'arch_wave_shutdown_wait', 'arch_shutdown_require_main_thread',

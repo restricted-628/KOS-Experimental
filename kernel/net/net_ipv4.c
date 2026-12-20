@@ -23,37 +23,11 @@
 #include <kos/fs_socket.h>
 #include <kos/timer.h>
 
+#include "net_core.h"
 #include "net_ipv4.h"
 #include "net_icmp.h"
 
 static net_ipv4_stats_t ipv4_stats = { 0 };
-
-/* Perform an IP-style checksum on a block of data */
-uint16_t __pure net_ipv4_checksum(const uint8_t *data, size_t bytes, uint16_t sum) {
-    typedef uint16_t __attribute__((may_alias)) alias_u16_t;
-    uint32_t acc_sum = sum;
-
-    /* Make sure we don't do any unaligned memory accesses */
-    if((uintptr_t)data & 1) {
-        acc_sum += *data;
-        bytes--;
-        data++;
-    }
-
-    /* Compute checksum two bytes at a time */
-    for(; bytes > 1; bytes -= 2, data += 2)
-        acc_sum += *(const alias_u16_t *)data;
-
-    /* Handle the last byte, if we have an odd byte count */
-    if(bytes)
-        acc_sum += *data;
-
-    /* Take care of any carry bits */
-    while(acc_sum >> 16)
-        acc_sum = (acc_sum >> 16) + (acc_sum & 0xFFFF);
-
-    return (uint16_t)~acc_sum;
-}
 
 /* Determine if a given IP is in the current network */
 static int __pure is_in_network(const uint8_t src[4], const uint8_t dest[4],
@@ -83,7 +57,12 @@ static int __pure is_broadcast(const uint8_t dest[4], const uint8_t bc[4]) {
 /* Send a packet on the specified network adapter */
 int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
                          size_t size) {
-    alignas(32) uint8_t pkt[size + sizeof(ip_hdr_t) + sizeof(eth_hdr_t)];
+    if((ntohl(hdr->dest) >> 24) == 127) {
+        int rv = net_loop_send(hdr, (hdr->version_ihl & 15) * 4, data, size);
+        if(!rv)
+            ++ipv4_stats.pkt_sent;
+        return rv;
+    }
     uint8_t dest_ip[4];
     uint8_t dest_mac[6];
     eth_hdr_t *ehdr;
@@ -98,39 +77,21 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         }
     }
 
+    if(net == &net_loop_if) {
+        errno = ENETUNREACH;
+        return -1;
+    }
     net_ipv4_parse_address(ntohl(hdr->dest), dest_ip);
 
-    /* Is this a loopback address (127/8)? */
-    if(dest_ip[0] == 0x7F) {
-        /* Put the IP header / data into our packet */
-        memcpy(pkt, hdr, 4 * (hdr->version_ihl & 0x0f));
-        memcpy(pkt + 4 * (hdr->version_ihl & 0x0f), data, size);
-
-        ++ipv4_stats.pkt_sent;
-
-        /* Send it "away" */
-        net_ipv4_input(NULL, pkt, 4 * (hdr->version_ihl & 0x0f) + size, NULL);
-
-        return 0;
-    }
-    else if(net->flags & NETIF_NOETH) {
-        /* Put the IP header / data into our packet */
-        memcpy(pkt, hdr, 4 * (hdr->version_ihl & 0x0f));
-        memcpy(pkt + 4 * (hdr->version_ihl & 0x0f), data, size);
-
-        ++ipv4_stats.pkt_sent;
-
-        /* Send it away */
-        return net->if_tx(net, pkt, 4 * (hdr->version_ihl & 0x0f) + size,
-                          NETIF_BLOCK);
-    }
+    bool eth = !(net->flags & NETIF_NOETH);
+    size_t ihl = (hdr->version_ihl & 15) * 4;
 
     /* Are we sending a broadcast packet? */
-    if(hdr->dest == 0xFFFFFFFF || is_broadcast(dest_ip, net->broadcast)) {
+    if(eth && (hdr->dest == 0xFFFFFFFF || is_broadcast(dest_ip, net->broadcast))) {
         /* Set the destination to the datalink layer broadcast address. */
         memset(dest_mac, 0xFF, 6);
     }
-    else {
+    else if(eth) {
         /* Is it in our network? */
         if(!is_in_network(net->ip_addr, dest_ip, net->netmask)) {
             memcpy(dest_ip, net->gateway, 4);
@@ -141,8 +102,8 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
            that it can decide what to do. */
         err = net_arp_lookup(net, dest_ip, dest_mac, hdr, data, size);
 
-        if(err == -1) {
-            errno = ENETUNREACH;
+        if(err < 0 && err != -2) {
+            errno = err == -3 ? ENOBUFS : ENETUNREACH;
             ++ipv4_stats.pkt_send_failed;
             return -1;
         }
@@ -153,30 +114,49 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         }
     }
 
-    /* Fill in the ethernet header */
-    ehdr = (eth_hdr_t *)pkt;
-    memcpy(ehdr->dest, dest_mac, 6);
-    memcpy(ehdr->src, net->mac_addr, 6);
-    ehdr->type[0] = 0x08;
-    ehdr->type[1] = 0x00;
+    /* Resolve before splitting so ARP can queue the whole datagram. */
+    if(net->mtu <= (int)ihl || size > UINT16_MAX - ihl) {
+        errno = EMSGSIZE;
+        return -1;
+    }
+    if(size + ihl > (size_t)net->mtu)
+        return net_ipv4_frag_send(net, hdr, data, size);
 
-    /* Put the IP header / data into our ethernet packet */
-    memcpy(pkt + sizeof(eth_hdr_t), hdr, 4 * (hdr->version_ihl & 0x0f));
-    memcpy(pkt + sizeof(eth_hdr_t) + 4 * (hdr->version_ihl & 0x0f), data,
-           size);
-
+    size_t link = eth ? sizeof(eth_hdr_t) : 0;
+    alignas(32) uint8_t pkt[link + ihl + size];
+    if(eth) {
+        ehdr = (eth_hdr_t *)pkt;
+        memcpy(ehdr->dest, dest_mac, 6);
+        memcpy(ehdr->src, net->mac_addr, 6);
+        ehdr->type[0] = 0x08;
+        ehdr->type[1] = 0x00;
+    }
+    memcpy(pkt + link, hdr, ihl);
+    if(size)
+        memcpy(pkt + link + ihl, data, size);
+    if(net->if_tx(net, pkt, sizeof(pkt), NETIF_BLOCK) < 0) {
+        ++ipv4_stats.pkt_send_failed;
+        errno = ENETDOWN;
+        return -1;
+    }
     ++ipv4_stats.pkt_sent;
-
-    /* Send it away */
-    net->if_tx(net, pkt, sizeof(ip_hdr_t) + size + sizeof(eth_hdr_t),
-               NETIF_BLOCK);
-
     return 0;
 }
 
 int net_ipv4_send(netif_t *net, const uint8_t *data, size_t size, int id, int ttl,
                   int tos, int proto, uint32_t src, uint32_t dst) {
     ip_hdr_t hdr;
+
+    if(size > UINT16_MAX - sizeof(hdr)) {
+        errno = EMSGSIZE;
+        return -1;
+    }
+    if((ntohl(dst) >> 24) == 127)
+        net = &net_loop_if;
+    else if(net == &net_loop_if || (!net && !net_default_dev)) {
+        errno = ENETDOWN;
+        return -1;
+    }
 
     /* If the ID is -1, generate a random ID value that can be used in case the
        packet gets fragmented. */
@@ -198,7 +178,7 @@ int net_ipv4_send(netif_t *net, const uint8_t *data, size_t size, int id, int tt
 
     hdr.checksum = net_ipv4_checksum((uint8_t *)&hdr, sizeof(ip_hdr_t), 0);
 
-    return net_ipv4_frag_send(net, &hdr, data, size);
+    return net_ipv4_send_packet(net, &hdr, data, size);
 }
 
 int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
@@ -210,6 +190,8 @@ int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
     uint8_t dest_mac[6];
     int err;
 
+    if((ntohl(dst) >> 24) == 127)
+        net = &net_loop_if;
     if(!net) {
         net = net_default_dev;
 
@@ -248,7 +230,7 @@ int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
        needs to go through the copy-based path */
     if((net->flags & NETIF_NOETH) || dest_ip[0] == 0x7F ||
        (size + sizeof(ip_hdr_t)) > (size_t)net->mtu)
-        return net_ipv4_frag_send(net, hdr, data, size);
+        return net_ipv4_send_packet(net, hdr, data, size);
 
     /* Are we sending a broadcast packet? */
     if(dst == 0xFFFFFFFF || is_broadcast(dest_ip, net->broadcast)) {
@@ -264,8 +246,8 @@ int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
            that it can decide what to do. */
         err = net_arp_lookup(net, dest_ip, dest_mac, hdr, data, size);
 
-        if(err == -1) {
-            errno = ENETUNREACH;
+        if(err < 0 && err != -2) {
+            errno = err == -3 ? ENOBUFS : ENETUNREACH;
             ++ipv4_stats.pkt_send_failed;
             return -1;
         }
@@ -282,10 +264,12 @@ int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
     ehdr->type[0] = 0x08;
     ehdr->type[1] = 0x00;
 
+    if(net->if_tx(net, frame, NET_IPV4_FRAME_HDR_SIZE + size, NETIF_BLOCK) < 0) {
+        ++ipv4_stats.pkt_send_failed;
+        errno = ENETDOWN;
+        return -1;
+    }
     ++ipv4_stats.pkt_sent;
-
-    /* Send it away */
-    net->if_tx(net, frame, NET_IPV4_FRAME_HDR_SIZE + size, NETIF_BLOCK);
 
     return 0;
 }
@@ -306,7 +290,8 @@ int net_ipv4_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
     ip = (const ip_hdr_t *)pkt;
     hdrlen = (ip->version_ihl & 0x0F) << 2;
 
-    if(pktsize < hdrlen) {
+    if((ip->version_ihl >> 4) != 4 || hdrlen < sizeof(*ip) ||
+       ntohs(ip->length) < hdrlen || ntohs(ip->length) > pktsize) {
         /* The packet is smaller than the listed header length, bail */
         ++ipv4_stats.pkt_recv_bad_size;
         return -1;

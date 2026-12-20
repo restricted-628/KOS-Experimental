@@ -10,11 +10,14 @@
 #include <string.h>
 #include <netinet/in.h>
 #include <kos/net.h>
+#include <kos/irq.h>
+#include <arpa/inet.h>
 #include <kos/fs_socket.h>
 #include <errno.h>
 
 #include "net_ipv6.h"
 #include "net_icmp6.h"
+#include "net_core.h"
 #include "net_ipv4.h"
 
 #if __GNUC__ >= 9
@@ -64,10 +67,15 @@ static int __pure is_in_network(netif_t *net, const struct in6_addr *ip) {
 /* Send a packet on the specified network adapter */
 int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
                          size_t data_size) {
-    alignas(32) uint8_t pkt[data_size + sizeof(ipv6_hdr_t) + sizeof(eth_hdr_t)];
+    struct in6_addr dst = hdr->dst_addr;
+    if(IN6_IS_ADDR_LOOPBACK(&dst)) {
+        int rv = net_loop_send(hdr, sizeof(*hdr), data, data_size);
+        if(!rv)
+            ++ipv6_stats.pkt_sent;
+        return rv;
+    }
     uint8_t dst_mac[6];
     int err;
-    struct in6_addr dst = hdr->dst_addr;
     eth_hdr_t *ehdr;
 
     if(!net) {
@@ -79,68 +87,89 @@ int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
         }
     }
 
-    /* Are we sending a packet to loopback? */
-    if(IN6_IS_ADDR_LOOPBACK(&hdr->dst_addr)) {
-        memcpy(pkt, hdr, sizeof(ipv6_hdr_t));
-        memcpy(pkt + sizeof(ipv6_hdr_t), data, data_size);
-
-        ++ipv6_stats.pkt_sent;
-
-        /* Send the packet "away" */
-        net_ipv6_input(NULL, pkt, sizeof(ipv6_hdr_t) + data_size, NULL);
-        return 0;
+    if(net == &net_loop_if) {
+        errno = ENETUNREACH;
+        return -1;
     }
-    else if(net->flags & NETIF_NOETH) {
-        memcpy(pkt, hdr, sizeof(ipv6_hdr_t));
-        memcpy(pkt + sizeof(ipv6_hdr_t), data, data_size);
-
-        ++ipv6_stats.pkt_sent;
-
-        /* Send the packet away */
-        return net->if_tx(net, pkt, sizeof(ipv6_hdr_t) + data_size,
-                          NETIF_BLOCK);
-    }
-    else if(IN6_IS_ADDR_MULTICAST(&hdr->dst_addr)) {
+    unsigned mtu = net->mtu > 0 ? (unsigned)net->mtu : 1500;
+    if(net->mtu6 && net->mtu6 < mtu)
+        mtu = net->mtu6;
+    bool eth = !(net->flags & NETIF_NOETH);
+    if(eth && IN6_IS_ADDR_MULTICAST(&dst)) {
         dst_mac[0] = dst_mac[1] = 0x33;
         dst_mac[2] = hdr->dst_addr.__s6_addr.__s6_addr8[12];
         dst_mac[3] = hdr->dst_addr.__s6_addr.__s6_addr8[13];
         dst_mac[4] = hdr->dst_addr.__s6_addr.__s6_addr8[14];
         dst_mac[5] = hdr->dst_addr.__s6_addr.__s6_addr8[15];
     }
-    else {
+    else if(eth) {
         if(!is_in_network(net, &dst)) {
             dst = net->ip6_gateway;
         }
 
         err = net_ndp_lookup(net, &dst, dst_mac, hdr, data, data_size);
 
-        if(err == -1) {
-            errno = ENETUNREACH;
+        if(err < 0 && err != -2) {
+            errno = err == -3 ? ENOBUFS : ENETUNREACH;
             ++ipv6_stats.pkt_send_failed;
-            return err;
+            return -1;
         }
         else if(err == -2) {
             return 0;
         }
     }
 
-    /* Fill in the ethernet header */
-    ehdr = (eth_hdr_t *)pkt;
-    memcpy(ehdr->dest, dst_mac, 6);
-    memcpy(ehdr->src, net->mac_addr, 6);
-    ehdr->type[0] = 0x86;
-    ehdr->type[1] = 0xDD;
-
-    /* Put the IP header / data into our ethernet packet */
-    memcpy(pkt + sizeof(eth_hdr_t), hdr, sizeof(ipv6_hdr_t));
-    memcpy(pkt + sizeof(eth_hdr_t) + sizeof(ipv6_hdr_t), data, data_size);
-
-    ++ipv6_stats.pkt_sent;
-
-    /* Send it away */
-    net->if_tx(net, pkt, sizeof(ipv6_hdr_t) + data_size + sizeof(eth_hdr_t),
-               NETIF_BLOCK);
-
+    /* Resolve the next hop once, before fragmenting. NDP can retain one
+       complete pending packet per neighbor. */
+    if(data_size > UINT16_MAX || mtu < sizeof(*hdr) + sizeof(ipv6_frag_hdr_t) + 8) {
+        ++ipv6_stats.pkt_send_failed;
+        errno = EMSGSIZE;
+        return -1;
+    }
+    size_t link = eth ? sizeof(eth_hdr_t) : 0;
+    size_t capacity = mtu - sizeof(*hdr);
+    bool split = data_size > capacity;
+    size_t chunk = split ? (capacity - sizeof(ipv6_frag_hdr_t)) & ~(size_t)7 : data_size;
+    alignas(32) uint8_t pkt[link + (split ? mtu : sizeof(*hdr) + data_size)];
+    if(eth) {
+        ehdr = (eth_hdr_t *)pkt;
+        memcpy(ehdr->dest, dst_mac, 6);
+        memcpy(ehdr->src, net->mac_addr, 6);
+        ehdr->type[0] = 0x86;
+        ehdr->type[1] = 0xDD;
+    }
+    memcpy(pkt + link, hdr, sizeof(*hdr));
+    ipv6_hdr_t *ip = (ipv6_hdr_t *)(pkt + link);
+    ipv6_frag_hdr_t *frag = (ipv6_frag_hdr_t *)(pkt + link + sizeof(*ip));
+    if(split) {
+        static uint32_t ident;
+        irq_disable_scoped();
+        ip->next_header = IPV6_HDR_EXT_FRAGMENT;
+        frag->protocol = hdr->next_header;
+        frag->reserved = 0;
+        frag->id = htonl(++ident);
+    }
+    size_t offset = 0;
+    do {
+        size_t length = data_size - offset;
+        size_t head = link + sizeof(*ip);
+        if(length > chunk)
+            length = chunk;
+        if(split) {
+            frag->offset = htons(offset | (offset + length < data_size));
+            ip->length = htons(sizeof(*frag) + length);
+            head += sizeof(*frag);
+        }
+        if(length)
+            memcpy(pkt + head, data + offset, length);
+        if(net->if_tx(net, pkt, head + length, NETIF_BLOCK) < 0) {
+            ++ipv6_stats.pkt_send_failed;
+            errno = ENETDOWN;
+            return -1;
+        }
+        ++ipv6_stats.pkt_sent;
+        offset += length;
+    } while(offset < data_size);
     return 0;
 }
 
@@ -148,6 +177,17 @@ int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
                   int hop_limit, int tos, int proto, const struct in6_addr *src,
                   const struct in6_addr *dst) {
     ipv6_hdr_t hdr;
+
+    if(data_size > UINT16_MAX) {
+        errno = EMSGSIZE;
+        return -1;
+    }
+    if(net_loop_destination(dst))
+        net = &net_loop_if;
+    else if(net == &net_loop_if) {
+        errno = ENETUNREACH;
+        return -1;
+    }
 
     if(!net) {
         net = net_default_dev;
@@ -184,13 +224,12 @@ int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
     hdr.version_lclass = 0x60 | ((tos >> 4) & 0x0F);  /* version 6 + TC high nibble */
     hdr.hclass_lflow = (tos & 0x0F) << 4;  /* TC low nibble (flow label = 0) */
     hdr.lclass = 0;
-    hdr.length = ntohs(data_size);
+    hdr.length = htons(data_size);
     hdr.next_header = proto;
     hdr.hop_limit = hop_limit;
     hdr.src_addr = *src;
     hdr.dst_addr = *dst;
 
-    /* XXXX: Handle fragmentation... */
     return net_ipv6_send_packet(net, &hdr, data, data_size);
 }
 
@@ -198,7 +237,6 @@ int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
                    const eth_hdr_t *eth) {
     ipv6_hdr_t *ip;
     uint8_t next_hdr;
-    //int pos;
     size_t len;
     int rv;
 
@@ -211,7 +249,7 @@ int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
     ip = (ipv6_hdr_t *)pkt;
     len = ntohs(ip->length);
 
-    if(pktsize < len + sizeof(ipv6_hdr_t)) {
+    if((ip->version_lclass >> 4) != 6 || pktsize < len + sizeof(ipv6_hdr_t)) {
         /* The packet is of size less than the payload length + the size of a
            minimal IPv6 header; it must be bad, drop it */
         ++ipv6_stats.pkt_recv_bad_size;
@@ -219,14 +257,15 @@ int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
     }
 
     /* Parse the header to find the payload */
-    //pos = sizeof(ipv6_hdr_t); // Currently unused, but will be needed later.
     next_hdr = ip->next_header;
 
     if(eth)
         net_ndp_insert(src, eth->src, &ip->src_addr, 1);
 
-    /* XXXX: Parse options and deal with fragmentation */
     switch(next_hdr) {
+        case IPV6_HDR_EXT_FRAGMENT:
+            return net_ipv6_reassemble(src, ip, pkt + sizeof(*ip), len);
+
         case IPV6_HDR_ICMP:
             return net_icmp6_input(src, ip, pkt + sizeof(ipv6_hdr_t), len);
 

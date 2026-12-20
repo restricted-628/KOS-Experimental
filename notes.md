@@ -223,6 +223,12 @@ Tunnels/IPsec, firewall/NAT, SCTP and DCCP are deferred, not promised or forbidd
 Do not treat the present pool/mbuf work as a complete linked protocol stack.
 Socket design still requires evidence-led reconciliation, not an ABI cast.
 
+**Host networking, 2026-12-20.** Adapt selected NetBSD 11 packet and TCP
+algorithms to KOS sockets, contiguous buffers and the network worker. Keep
+adapter-free startup opt-in. Track poll readiness by the shared socket so
+descriptor reuse does not redirect events. See the [network manual](doc/manual/network.md)
+for queue limits. The D11 hardware and loader holds remain in effect.
+
 ## D11 — Research before networking changes
 
 **Current hold:** Complete the bounded driver-focused reconciliation before

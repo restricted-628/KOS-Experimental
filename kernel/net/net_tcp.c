@@ -27,6 +27,7 @@
 #include <kos/dbglog.h>
 
 #include "net_core.h"
+#include "net_tcp_flow.h"
 #include "net_ipv4.h"
 #include "net_ipv6.h"
 
@@ -151,6 +152,7 @@ struct tcp_sock {
     uint32_t intflags;
     int domain;
     file_t sock;
+    uintptr_t poll_key;
     int state;
     mutex_t mutex;
     short poll_pending; /* Accumulated POLL* events while mutex is held */
@@ -183,6 +185,7 @@ struct tcp_sock {
             uint32_t sndbuf_acked;
             uint32_t sndbuf_tail;
             uint64_t timer;
+            struct tcp_flow flow;
             condvar_t send_cv;
             condvar_t recv_cv;
             struct tcp_ooo_seg ooo[TCP_OOO_MAX];
@@ -295,6 +298,7 @@ static int net_tcp_socket(net_socket_t *hnd, int domain, int type, int proto) {
 
     sock->domain = domain;
     sock->sock = hnd->fd;
+    sock->poll_key = (uintptr_t)hnd;
     sock->hop_limit = TCP_DEFAULT_HOPS;
     sock->rcvbuf_sz = TCP_DEFAULT_WINDOW;
     sock->sndbuf_sz = TCP_DEFAULT_WINDOW;
@@ -487,6 +491,7 @@ ret_no_remove:
         sock->intflags |= TCP_IFLAG_QUEUEDCLOSE;
 
     sock->sock = FILEHND_INVALID;
+    sock->poll_key = 0;
 
     /* Don't free anything here, it will be dealt with later on in the
        workqueue job. */
@@ -634,6 +639,7 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
     /* Fill in the important parts */
     sock2->domain = sock->domain;
     sock2->sock = newhnd->fd;
+    sock2->poll_key = (uintptr_t)newhnd;
     sock2->state = TCP_STATE_SYN_RECEIVED;
     sock2->local_addr = lsock.local_addr;
     sock2->remote_addr = lsock.remote_addr;
@@ -740,6 +746,7 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
     sock2->data.snd.wnd = lsock.wnd;
     sock2->data.snd.wl1 = sock2->data.snd.iss;
     sock2->data.snd.mss = lsock.mss;
+    flow_init(&sock2->data.flow, lsock.mss);
     sock2->data.rcv.nxt = lsock.isn + 1;
     sock2->data.rcv.irs = lsock.isn;
 
@@ -925,11 +932,6 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
         return -1;
     }
 
-    if(!net_default_dev) {
-        errno = ENETDOWN;
-        return -1;
-    }
-
     switch(addr->sa_family) {
         case AF_INET:
 
@@ -967,6 +969,13 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
         default:
             errno = EAFNOSUPPORT;
             return -1;
+    }
+
+    netif_t *route = net_loop_destination(&realaddr6.sin6_addr) ?
+                     &net_loop_if : net_default_dev;
+    if(!route) {
+        errno = ENETDOWN;
+        return -1;
     }
 
     if(!(sock = net_tcp_write_lock_and_get_sock(hnd, &tcp_sem)))
@@ -1040,10 +1049,25 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
         next_ephemeral = port + 1;
         if(next_ephemeral > 65000) next_ephemeral = 1024;
 
-        if(addr->sa_family == AF_INET) {
+    }
+
+    if(IN6_IS_ADDR_UNSPECIFIED(&sock->local_addr.sin6_addr)) {
+        if(IN6_IS_ADDR_V4MAPPED(&realaddr6.sin6_addr)) {
             sock->local_addr.sin6_addr.__s6_addr.__s6_addr16[5] = 0xFFFF;
             sock->local_addr.sin6_addr.__s6_addr.__s6_addr32[3] =
-                htonl(net_ipv4_address(net_default_dev->ip_addr));
+                htonl(net_ipv4_address(route->ip_addr));
+        }
+        else if(route == &net_loop_if)
+            sock->local_addr.sin6_addr = in6addr_loopback;
+        else if(IN6_IS_ADDR_LINKLOCAL(&realaddr6.sin6_addr))
+            sock->local_addr.sin6_addr = route->ip6_lladdr;
+        else if(route->ip6_addr_count)
+            sock->local_addr.sin6_addr = route->ip6_addrs[0];
+        else {
+            mutex_unlock(&sock->mutex);
+            rwsem_write_unlock(&tcp_sem);
+            errno = EADDRNOTAVAIL;
+            return -1;
         }
     }
 
@@ -1087,11 +1111,12 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
 
     sock->data.rcv.wnd = sock->rcvbuf_sz;
     sock->data.rcvbuf_head = sock->data.rcvbuf_tail = 0;
-    sock->data.net = net_default_dev;
+    sock->data.net = route;
     sock->data.snd.iss = timer_us_gettime64() >> 2;
     sock->data.snd.una = sock->data.snd.iss;
     sock->data.snd.nxt = sock->data.snd.iss + 1;
     sock->state = TCP_STATE_SYN_SENT;
+    sock->data.timer = timer_ms_gettime64();
 
     /* Send a <SYN> packet */
     if(tcp_send_syn(sock, 0) == -1) {
@@ -2153,6 +2178,17 @@ static void tcp_bpkt_rst(netif_t *net, const struct in6_addr *src,
                   dst, src);
 }
 
+static unsigned tcp_max_segment(netif_t *net, const struct in6_addr *peer) {
+    bool v4 = IN6_IS_ADDR_V4MAPPED(peer);
+    unsigned mtu = net && net->mtu > 0 ? (unsigned)net->mtu : 1500;
+    if(!v4 && net && net->mtu6 && net->mtu6 < mtu)
+        mtu = net->mtu6;
+    unsigned headers = (v4 ? sizeof(ip_hdr_t) : sizeof(ipv6_hdr_t)) + sizeof(tcp_hdr_t);
+    if(mtu <= headers)
+        return 1;
+    return mtu - headers < TCP_DEFAULT_MSS ? mtu - headers : TCP_DEFAULT_MSS;
+}
+
 static int tcp_send_syn(struct tcp_sock *sock, int ack) {
     uint8_t rawpkt[sizeof(tcp_hdr_t) + 4];
     tcp_hdr_t *hdr = (tcp_hdr_t *)rawpkt;
@@ -2178,8 +2214,9 @@ static int tcp_send_syn(struct tcp_sock *sock, int ack) {
     /* Fill in our SYN options. The only one we worry about right now is MSS. */
     hdr->options[0] = TCP_OPT_MSS;
     hdr->options[1] = 4;
-    hdr->options[2] = (TCP_DEFAULT_MSS >> 8) & 0xFF;
-    hdr->options[3] = TCP_DEFAULT_MSS & 0xFF;
+    unsigned mss = tcp_max_segment(sock->data.net, &sock->remote_addr.sin6_addr);
+    hdr->options[2] = mss >> 8;
+    hdr->options[3] = mss & 0xFF;
 
     /* Calculate the real checksum */
     cs = net_ipv6_checksum_pseudo(&sock->local_addr.sin6_addr,
@@ -2265,6 +2302,10 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
     int v4;
     uint32_t v4src = 0, v4dst = 0;
 
+    struct tcp_flow *flow = &sock->data.flow;
+    uint32_t flight = sock->data.snd.nxt - sock->data.snd.una;
+    if(wnd > flow->window)
+        wnd = flow->window;
     if(!resend) {
         seq = sock->data.snd.nxt;
         unacked = sock->data.snd.nxt - sock->data.snd.una;
@@ -2277,8 +2318,19 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
         head = sock->data.sndbuf_acked;
     }
 
-    if(!wnd)
-        wnd = 1;
+    /* Retransmit only the oldest segment. Never rewind the high-water
+       sequence or send-buffer head across later outstanding data. */
+    if(resend && flight) {
+        if(wnd > flight)
+            wnd = flight;
+        if(wnd > sock->data.snd.mss)
+            wnd = sock->data.snd.mss;
+    }
+    if(!wnd) {
+        if(flight && !resend)
+            return;
+        wnd = 1; /* zero-window probe */
+    }
 
     /* Use the zero-extra-copy IPv4 path when both ends are V4-mapped. */
     v4 = IN6_IS_ADDR_V4MAPPED(&sock->local_addr.sin6_addr) &&
@@ -2346,9 +2398,18 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
                           &sock->remote_addr.sin6_addr);
     }
 
-    sock->data.timer = timer_ms_gettime64();
-    sock->data.sndbuf_head = head;
-    sock->data.snd.nxt = seq;
+    uint64_t now = timer_ms_gettime64();
+    if(!flight || resend)
+        sock->data.timer = now;
+    if(!resend && !flow->sampling && !flight && unacked) {
+        flow->sampling = true;
+        flow->sample_time = now;
+        flow->sample_end = seq;
+    }
+    if(!resend || unacked > flight) {
+        sock->data.sndbuf_head = head;
+        sock->data.snd.nxt = seq;
+    }
 }
 
 #define ADDR_EQUAL(a1, a2) \
@@ -2400,8 +2461,6 @@ static struct tcp_sock *find_sock(const struct in6_addr *src,
 
     return NULL;
 }
-
-extern void __poll_event_trigger(int fd, short event);
 
 /* This function is basically a direct implementation of the first two and a
    half steps of the SEGMENT ARRIVES event processing defined in RFC 793 on
@@ -2456,8 +2515,9 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
     }
 
     /* Silently cap the MSS... */
-    if(mss > 1460)
-        mss = 1460;
+    unsigned limit = tcp_max_segment(src, srca);
+    if(!mss || mss > limit)
+        mss = limit;
 
     /* If the SYN bit is set, we should check the security/compartment. We just
        silently ignore them for now. We also ignore the precedence... Thus, the
@@ -2578,7 +2638,9 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
             }
         }
 
-        s->data.snd.mss = mss > 1460 ? 1460 : mss;
+        int limit = tcp_max_segment(src, srca);
+        s->data.snd.mss = !mss || mss > limit ? limit : mss;
+        flow_init(&s->data.flow, s->data.snd.mss);
         s->data.snd.wnd = htons(tcp->wnd);
 
         if(gotack) {
@@ -2805,8 +2867,15 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
 
     /* Check the ack number for validity */
     if(SEQ_LT(s->data.snd.una, ack) && SEQ_LE(ack, s->data.snd.nxt)) {
-        s->data.sndbuf_acked += (int32_t)(ack - s->data.snd.una - acksyn);
-        s->data.sndbuf_cur_sz -= (int32_t)(ack - s->data.snd.una - acksyn);
+        uint32_t bytes = ack - s->data.snd.una - acksyn;
+        if(bytes > s->data.sndbuf_cur_sz)
+            bytes = s->data.sndbuf_cur_sz; /* FIN consumes sequence space only. */
+        if(bytes) {
+            s->data.timer = timer_ms_gettime64();
+            flow_ack(&s->data.flow, s->data.snd.mss, bytes, ack, s->data.timer);
+        }
+        s->data.sndbuf_acked += bytes;
+        s->data.sndbuf_cur_sz -= bytes;
         s->data.snd.una = ack;
         s->poll_pending |= (POLLWRNORM | POLLWRBAND);
         cond_signal(&s->data.send_cv);
@@ -2835,6 +2904,25 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
            and return */
         tcp_send_ack(s);
         return 0;
+    }
+
+    else if((s->state == TCP_STATE_ESTABLISHED || s->state == TCP_STATE_CLOSE_WAIT)
+            && ack == s->data.snd.una && !sz && !(flags & TCP_FLAG_FIN)) {
+        uint32_t flight = s->data.snd.nxt - ack;
+        struct tcp_flow *flow = &s->data.flow;
+        if(ntohs(tcp->wnd) != s->data.snd.wnd) {
+            if(SEQ_GE(seq, s->data.snd.wl1)) {
+                s->data.snd.wnd = ntohs(tcp->wnd);
+                s->data.snd.wl1 = seq;
+                s->data.snd.wl2 = ack;
+                if(s->data.snd.wnd > flight && s->data.sndbuf_cur_sz > flight)
+                    tcp_send_data(s, 0);
+            }
+        }
+        else if(flight && ++flow->duplicates == 3) {
+            flow_loss(flow, s->data.snd.mss, flight, false);
+            tcp_send_data(s, 1);
+        }
     }
 
     /* We need to do a bit more processing in certain states... */
@@ -3018,7 +3106,7 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
     int rv = -1;
     uint16_t c;
     short poll_ev = 0;
-    file_t poll_fd = FILEHND_INVALID;
+    uintptr_t key = 0;
 
     switch(domain) {
         case AF_INET:
@@ -3105,7 +3193,7 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
         }
 
         poll_ev = s->poll_pending;
-        poll_fd = s->sock;
+        key = s->poll_key;
         s->poll_pending = 0;
 
         mutex_unlock(&s->mutex);
@@ -3116,8 +3204,8 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
     /* Fire poll wakeups after releasing both locks: poll() takes tcp_sem
        while holding its own mutex. The socket may be gone by now, so only
        the copied values are used. */
-    if(poll_ev)
-        __poll_event_trigger(poll_fd, poll_ev);
+    if(poll_ev && key)
+        __poll_socket_event(key, poll_ev);
 
     /* If we get in here, something went wrong... Send a RST. */
     if(rv && !(flags & TCP_FLAG_RST)) {
@@ -3186,7 +3274,9 @@ static void net_tcp_job(workqueue_t *wq, workqueue_job_t *job) {
                 }
 
                 if(i->data.sndbuf_cur_sz &&
-                        i->data.timer + TCP_DEFAULT_RTTO <= timer) {
+                        i->data.timer + i->data.flow.timeout <= timer) {
+                    flow_loss(&i->data.flow, i->data.snd.mss,
+                              i->data.snd.nxt - i->data.snd.una, true);
                     tcp_send_data(i, 1);
                 }
                 else if(!i->data.sndbuf_cur_sz &&

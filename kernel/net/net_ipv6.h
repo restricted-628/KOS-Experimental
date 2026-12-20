@@ -35,6 +35,14 @@ typedef struct ipv6_pseudo_hdr_s {
 #define IPV6_HDR_NONE               59
 #define IPV6_HDR_EXT_DESTINATION    60
 
+typedef struct {
+    uint8_t protocol, reserved;
+    uint16_t offset;
+    uint32_t id;
+} __packed ipv6_frag_hdr_t;
+
+int net_ipv6_reassemble(netif_t *net, const ipv6_hdr_t *ip,
+                        const uint8_t *data, size_t size);
 int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
                          size_t data_size);
 int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,

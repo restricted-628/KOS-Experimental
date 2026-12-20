@@ -17,6 +17,7 @@
 #include <kos/thread.h>
 #include <kos/timer.h>
 
+#include "net_core.h"
 #include "net_ipv4.h"
 
 /*
@@ -54,14 +55,7 @@ typedef struct netarp {
     /* Cache entry time; if zero, this entry won't expire */
     uint64_t            timestamp;
 
-    /* Optional packet to send when the entry is filled in */
-    ip_hdr_t            *pkt;
-
-    /* Additional data for that packet, if any */
-    uint8_t             *data;
-
-    /* Size of the additional data for the packet */
-    int                 data_size;
+    struct net_pending *pending;
 } netarp_t;
 
 /* Define the list type */
@@ -90,10 +84,7 @@ static int net_arp_gc(netif_t *nif) {
             if(now >= (a1->timestamp + 120 * 1000)) {
                 LIST_REMOVE(a1, ac_list);
 
-                if(a1->pkt) {
-                    free(a1->pkt);
-                    free(a1->data);
-                }
+                net_pending_free(a1->pending);
 
                 free(a1);
                 a1 = a2;
@@ -126,15 +117,14 @@ int net_arp_insert(netif_t *nif, const uint8_t mac[6], const uint8_t ip[4],
             memcpy(cur->mac, mac, 6);
             cur->timestamp = timestamp;
 
-            /* Send our queued packet, if we have one */
-            if(cur->pkt) {
-                net_ipv4_send_packet(nif, cur->pkt, cur->data, cur->data_size);
-                free(cur->pkt);
-                free(cur->data);
-
-                cur->pkt = NULL;
-                cur->data = NULL;
-                cur->data_size = 0;
+            /* Detach before calling back into address resolution. */
+            struct net_pending *p = cur->pending;
+            cur->pending = NULL;
+            if(p) {
+                ip_hdr_t *hdr = (ip_hdr_t *)p->packet;
+                net_ipv4_send_packet(nif, hdr, p->packet + sizeof(*hdr),
+                                     p->size - sizeof(*hdr));
+                net_pending_free(p);
             }
 
             return 0;
@@ -150,9 +140,7 @@ int net_arp_insert(netif_t *nif, const uint8_t mac[6], const uint8_t ip[4],
     memcpy(cur->mac, mac, 6);
     memcpy(cur->ip, ip, 4);
     cur->timestamp = timestamp;
-    cur->pkt = NULL;
-    cur->data = NULL;
-    cur->data_size = 0;
+    cur->pending = NULL;
     LIST_INSERT_HEAD(&net_arp_cache, cur, ac_list);
 
     /* Garbage collect expired entries */
@@ -200,22 +188,11 @@ int net_arp_lookup(netif_t *nif, const uint8_t ip_in[4], uint8_t mac_out[6],
     memcpy(cur->ip, ip_in, 4);
     cur->timestamp = timer_ms_gettime64();
 
-    /* Copy our packet if we have one to copy. */
-    if(pkt && data && data_size) {
-        cur->data = (uint8_t *)malloc(data_size);
-
-        if(cur->data) {
-            cur->pkt = (ip_hdr_t *)malloc(sizeof(ip_hdr_t));
-
-            if(!cur->pkt) {
-                free(cur->data);
-                cur->data = NULL;
-            }
-            else {
-                memcpy(cur->pkt, pkt, sizeof(ip_hdr_t));
-                memcpy(cur->data, data, data_size);
-                cur->data_size = data_size;
-            }
+    if(pkt) {
+        cur->pending = net_pending_copy(pkt, sizeof(*pkt), data, data_size);
+        if(!cur->pending) {
+            free(cur);
+            return -3;
         }
     }
 
@@ -381,10 +358,7 @@ void net_arp_shutdown(void) {
     while(a1 != NULL) {
         a2 = LIST_NEXT(a1, ac_list);
 
-        if(a1->pkt) {
-            free(a1->pkt);
-            free(a1->data);
-        }
+        net_pending_free(a1->pending);
 
         free(a1);
         a1 = a2;

@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Dual-stack host networking
+
+- Add IPv4 and IPv6 loopback to normal networking and allow local sockets
+  without an adapter through `net_init_loopback()`.
+- Bound UDP and UDP-Lite receive queues, pending neighbor packets and IP
+  reassembly. Support IPv6 fragmentation directly after the base header.
+- Adapt the NetBSD SH checksum for SH-4, add TCP congestion control and
+  adaptive retransmission, and wake pollers across duplicated sockets.
+
 ## 2026-12-20 — SH4ZAM overlapping moves
 
 - Update SH4ZAM from `cd3a6f2d` to `1365c49d` for optimized SH-4

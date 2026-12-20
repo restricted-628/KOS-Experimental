@@ -13,7 +13,9 @@ KOS netif/driver lifecycle, BBA first, optional future adapters and the bounded 
 - `kernel/arch/dreamcast/hardware/network/w5500_adapter.c`
 - `kernel/arch/dreamcast/hardware/modem`
 - `addons/libppp`
-- The NetBSD library and pool probe are absent from integrated master.
+- `kernel/net/net_loop.c`, `net_udp.c`, `net_tcp_flow.h`, `net_ipv4_frag.c` and `NETBSD-LICENSES`
+- `kernel/libc/koslib/poll.c` for socket readiness across descriptor aliases
+- [Startup and memory budgets](../manual/network.md)
 
 Relevant existing documentation (dated claims must be rechecked):
 
@@ -35,6 +37,14 @@ Relevant existing documentation (dated claims must be rechecked):
 - Flash settings
 
 ## Validation entry points
+
+After building the assigned checkout, compile the local SH-4 socket probe from its root.
+
+```sh
+kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/target.c -o /tmp/net-host.elf
+```
+
+Run the ELF and check for `PASS host stack`. It needs no adapter and exercises checksums, UDP, UDP-Lite, poll, descriptor reuse, shutdown and TCP over both families.
 
 Host test directories with inspected Makefile targets:
 

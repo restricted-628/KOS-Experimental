@@ -982,6 +982,16 @@ int net_unreg_device(netif_t *device);
 */
 int net_init(uint32_t ip);
 
+/** \brief Start local IPv4 and IPv6 sockets without device detection or DHCP.
+    \ingroup networking_drivers
+
+    Use instead of net_init() when testing without a network adapter. The
+    normal stack also supports loopback. Switching modes requires a fresh
+    network lifetime. Close descriptors before checked network shutdown.
+    \return 0 on success, -1 on failure with errno set.
+*/
+int net_init_loopback(void);
+
 /** \brief   Shutdown network support.
     \ingroup networking_drivers
 */

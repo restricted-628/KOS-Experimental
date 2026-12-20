@@ -7,7 +7,6 @@
 
 #include <string.h>
 #include <stdlib.h>
-#include <string.h>
 #include <errno.h>
 #include <arpa/inet.h>
 
@@ -17,22 +16,27 @@
 
 #include "net_core.h"
 #include "net_ipv4.h"
+#include "net_ipv6.h"
 
-#define MAX(a, b) a > b ? a : b;
+/* NetBSD 11 ip_reass.c admission and completion rules adapted for
+   contiguous KOS packets. See NETBSD-LICENSES. */
+enum { FRAG_LIMIT = 8, FRAG_BYTES = 128 * 1024, MAX_HEADER = 60 };
+static size_t reserved;
+static unsigned active;
 
 #define IP_FRAG_POLL_PERIOD_MS 2000
 
 struct ip_frag {
     TAILQ_ENTRY(ip_frag) listhnd;
 
-    uint32_t src;
-    uint32_t dst;
-    uint16_t ident;
+    struct in6_addr src, dst;
+    uint32_t ident;
     uint8_t proto;
-
-    ip_hdr_t hdr;
+    bool v6;
+    netif_t *iface;
+    unsigned header_len;
     uint8_t *data;
-    uint8_t bitfield[8192];
+    uint8_t bitfield[1024]; /* one bit per eight payload bytes */
     int cur_length;
     int total_length;
     uint64_t death_time;
@@ -43,6 +47,14 @@ TAILQ_HEAD(ip_frag_list, ip_frag);
 static struct ip_frag_list frags;
 static mutex_t frag_mutex = MUTEX_INITIALIZER;
 static int initted = 0;
+
+static void frag_remove(struct ip_frag *f) {
+    TAILQ_REMOVE(&frags, f, listhnd);
+    reserved -= f->cur_length;
+    --active;
+    free(f->data);
+    free(f);
+}
 
 /* IP fragment "thread" -- this thread is set up to delete fragments for which
    the "death_time" has passed. This is run approximately once every two
@@ -60,11 +72,8 @@ static void net_ipv4_frag_job(workqueue_t *wq, workqueue_job_t *job) {
     while(f) {
         n = TAILQ_NEXT(f, listhnd);
 
-        if(f->death_time < now) {
-            TAILQ_REMOVE(&frags, f, listhnd);
-            free(f->data);
-            free(f);
-        }
+        if(f->death_time <= now)
+            frag_remove(f);
 
         f = n;
     }
@@ -73,123 +82,87 @@ static void net_ipv4_frag_job(workqueue_t *wq, workqueue_job_t *job) {
     workqueue_enqueue(wq, job);
 }
 
-/* Set the bits in the bitfield for the given set of fragment blocks. */
-static inline void set_bits(uint8_t *bitfield, int start, int end) {
-    /* Use a slightly more efficient method when dealing with an end that is not
-       in the same byte as the start. */
-    if((end >> 3) > (start >> 3)) {
-        int bits = start & 0x07;
+/* The caller holds frag_mutex. A completed packet is detached before
+   dispatch. Do not hold a reassembly lock across a protocol callback. */
+static int frag_import(netif_t *src, const void *hdr, unsigned ihl, const uint8_t *data,
+                       size_t size, unsigned start, bool more, struct ip_frag *frag) {
+    int first = start >> 3;
+    int end = start + size;
+    int blocks = (end + 7) / 8;
 
-        /* Finish off anything in the start byte... */
-        while(bits && bits < 8) {
-            bitfield[start >> 3] |= (1 << bits);
-            ++bits;
-        }
-
-        /* ...and the start of the end byte. */
-        bits = end & 0x07;
-        bitfield[end >> 3] |= (1 << bits) - 1;
-
-        /* Now, fill anything in in the middle. */
-        bits = (end >> 3) - ((start + 1) >> 3);
-        memset(bitfield + ((start + 1) >> 3), 0xFF, bits);
-    }
-    /* Fall back to brute-forcing it for when the two are in the same byte. */
-    else {
-        --end;
-
-        while(end >= start) {
-            bitfield[end >> 3] |= (1 << (end & 0x07));
-            --end;
-        }
-    }
-}
-
-/* Check if all bits in the bitfield that should be set are set. */
-static inline int __pure all_bits_set(const uint8_t *bitfield, int end) {
-    int i;
-
-    /* Make sure each of the beginning bytes are fully set. */
-    for(i = 0; i < (end >> 3); ++i) {
-        if(bitfield[i] != 0xFF) {
+    if((frag->total_length && end > frag->total_length) ||
+       (!more && end < frag->cur_length))
+        goto discard;
+    int present = 0;
+    for(int i = first; i < blocks; ++i)
+        present += (frag->bitfield[i / 8] >> (i % 8)) & 1;
+    if(present) {
+        /* A duplicate must be fully covered before comparing stored bytes. */
+        if(!frag->v6 && present == blocks - first && end <= frag->cur_length &&
+           !memcmp(frag->data + MAX_HEADER + start, data, size)) {
+            mutex_unlock(&frag_mutex);
             return 0;
         }
+        goto discard;
     }
-
-    /* Check the last byte to make sure it has the right number of bits set. */
-    if(bitfield[(end >> 3)] != ((1 << (end & 0x07)) - 1)) {
-        return 0;
-    }
-
-    return 1;
-}
-
-/* Import the data for a fragment, potentially passing it onward in processing,
-   if the whole datagram has arrived. */
-static int frag_import(netif_t *src, const ip_hdr_t *hdr, const uint8_t *data,
-                       size_t size, uint16_t flags, struct ip_frag *frag) {
-    void *tmp;
-    int fo = flags & 0x1FFF;
-    int tl = ntohs(hdr->length);
-    int start = (fo << 3);
-    int ihl = (hdr->version_ihl & 0x0F) << 2;
-    int end = start + tl - ihl;
-    int rv = 0;
-    uint64_t now = timer_ms_gettime64();
-
-    (void)size;
-
-    /* Reallocate space for the data buffer, if needed. */
     if(end > frag->cur_length) {
-        tmp = realloc(frag->data, end);
-
-        if(!tmp) {
-            errno = ENOMEM;
-            rv = -1;
-            goto out;
-        }
-
-        frag->data = tmp;
+        size_t extra = end - frag->cur_length;
+        if(reserved + extra > FRAG_BYTES)
+            goto discard;
+        uint8_t *buf = realloc(frag->data, MAX_HEADER + end);
+        if(!buf)
+            goto discard;
+        frag->data = buf;
+        reserved += extra;
+        frag->cur_length = end;
     }
-
-    memcpy(frag->data + start, data, end - start);
-    set_bits(frag->bitfield, fo, fo + (((tl - ihl) + 7) >> 3));
-
-    /* If the MF flag is not set, set the data length. */
-    if(!(flags & 0x2000)) {
+    if(!start) {
+        frag->header_len = ihl;
+        memcpy(frag->data + MAX_HEADER - ihl, hdr, ihl);
+    }
+    memcpy(frag->data + MAX_HEADER + start, data, size);
+    for(int i = first; i < blocks; ++i)
+        frag->bitfield[i / 8] |= 1u << (i % 8);
+    if(!more)
         frag->total_length = end;
+    if(frag->total_length && frag->header_len) {
+        if(!frag->v6 && frag->total_length + frag->header_len > UINT16_MAX)
+            goto discard;
+        for(int i = 0; i < (frag->total_length + 7) / 8; ++i)
+            if(!(frag->bitfield[i / 8] & (1u << (i % 8))))
+                goto incomplete;
+
+        uint8_t *packet = frag->data;
+        uint8_t *frame = packet + MAX_HEADER - frag->header_len;
+        bool v6 = frag->v6;
+        size_t length = frag->total_length + frag->header_len;
+        if(v6) {
+            ipv6_hdr_t *ip = (ipv6_hdr_t *)frame;
+            ip->length = htons(frag->total_length);
+            ip->next_header = frag->proto;
+        }
+        else {
+            ip_hdr_t *ip = (ip_hdr_t *)frame;
+            ip->length = htons(length);
+            ip->flags_frag_offs = 0;
+            ip->checksum = 0;
+            ip->checksum = net_ipv4_checksum(frame, frag->header_len, 0);
+        }
+        frag->data = NULL;
+        frag_remove(frag);
+        mutex_unlock(&frag_mutex);
+        int rv = v6 ? net_ipv6_input(src, frame, length, NULL) :
+                      net_ipv4_input_proto(src, (ip_hdr_t *)frame, packet + MAX_HEADER);
+        free(packet);
+        return rv;
     }
-
-    /* If the fragment offset is zero, store the header. */
-    if(!fo) {
-        frag->hdr = *hdr;
-    }
-
-    /* If the total length is not zero, and all the bits in the bitfield are
-       set, we continue on. */
-    if(frag->total_length &&
-            all_bits_set(frag->bitfield, frag->total_length >> 3)) {
-        /* Set the right length. Don't worry about updating the checksum, since
-           net_ipv4_input_proto doesn't check it anyway. */
-        frag->hdr.length = htons(frag->total_length +
-                                 ((frag->hdr.version_ihl & 0x0F) << 2));
-
-        rv = net_ipv4_input_proto(src, &frag->hdr, frag->data);
-
-        /* Remove the fragment from our buffer. */
-        TAILQ_REMOVE(&frags, frag, listhnd);
-        free(frag->data);
-        free(frag);
-
-        goto out;
-    }
-
-    /* Update the timer. */
-    frag->death_time = MAX(frag->death_time, (now + hdr->ttl * 1000));
-
-out:
+incomplete:
     mutex_unlock(&frag_mutex);
-    return rv;
+    return 0;
+discard:
+    frag_remove(frag);
+    mutex_unlock(&frag_mutex);
+    return -1;
 }
 
 /* IPv4 fragmentation procedure. This is basically a direct implementation of
@@ -197,99 +170,109 @@ out:
 int net_ipv4_frag_send(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
                        size_t size) {
     int ihl = (hdr->version_ihl & 0x0f) << 2;
-    int total = size + ihl;
-    uint16_t flags = ntohs(hdr->flags_frag_offs);
-    ip_hdr_t newhdr;
-    int nfb, ds;
-
-    if(net == NULL)
+    if(!net)
         net = net_default_dev;
-
-    /* If the packet doesn't need to be fragmented, send it away as is. */
-    if(total <= net->mtu) {
-        return net_ipv4_send_packet(net, hdr, data, size);
+    if(!net || net->mtu <= ihl) {
+        errno = ENETDOWN;
+        return -1;
     }
-    /* If it needs to be fragmented and the DF flag is set, return error. */
-    else if(flags & 0x4000) {
+    size_t mtu = net->mtu - ihl;
+    if(size <= mtu)
+        return net_ipv4_send_packet(net, hdr, data, size);
+    if(ihl != sizeof(*hdr) || mtu < 8 || (ntohs(hdr->flags_frag_offs) & 0x4000)) {
         errno = EMSGSIZE;
         return -1;
     }
 
-    /* Copy over the old header, and set up things for fragment processing. */
-    memcpy(&newhdr, hdr, ihl);
-    nfb = ((net->mtu - ihl) >> 3);
-    ds = nfb << 3;
-    newhdr.flags_frag_offs = htons(flags | 0x2000);
-    newhdr.length = htons(ihl + ds);
-
-    /* Recompute the checksum. */
-    newhdr.checksum = 0;
-    newhdr.checksum = net_ipv4_checksum((uint8_t *)&newhdr, sizeof(ip_hdr_t), 0);
-
-    if(net_ipv4_send_packet(net, &newhdr, data, ds)) {
-        return -1;
+    /* Transmit whole 8-byte blocks except at the tail, with constant stack
+       usage even on small-MTU links. */
+    ip_hdr_t piece = *hdr;
+    size_t offset = 0;
+    while(offset < size) {
+        size_t count = size - offset;
+        if(count > mtu)
+            count = mtu & ~(size_t)7;
+        piece.flags_frag_offs = htons((offset >> 3) | (offset + count < size ? 0x2000 : 0));
+        piece.length = htons(ihl + count);
+        piece.checksum = 0;
+        piece.checksum = net_ipv4_checksum((uint8_t *)&piece, ihl, 0);
+        if(net_ipv4_send_packet(net, &piece, data + offset, count) < 0)
+            return -1;
+        offset += count;
     }
-
-    /* We don't deal with options right now, so dealing with the rest of the
-       fragments is pretty easy. Fix the header, and recursively call this
-       function to finish things off. */
-    hdr->length = htons(ihl + size - ds);
-    hdr->flags_frag_offs = htons((flags & 0xE000) | ((flags & 0x1FFF) + nfb));
-    hdr->checksum = 0;
-    hdr->checksum = net_ipv4_checksum((uint8_t *)hdr, sizeof(ip_hdr_t), 0);
-
-    return net_ipv4_frag_send(net, hdr, data + ds, size - ds);
+    return 0;
 }
 
-/* IPv4 fragment reassembly procedure. This (along with the frag_import function
-   above are basically a direct implementation of the example IP reassembly
-   routine on pages 27-29 of RFC 791. */
-int net_ipv4_reassemble(netif_t *src, const ip_hdr_t *hdr, const uint8_t *data,
-                        size_t size) {
-    uint16_t flags = ntohs(hdr->flags_frag_offs);
+static int reassemble(netif_t *net, bool v6, const void *ip, unsigned ihl,
+                      const uint8_t *data, size_t size, unsigned start, bool more,
+                      uint32_t id, uint8_t proto, const struct in6_addr *src,
+                      const struct in6_addr *dst) {
     struct ip_frag *f;
-
-    /* If the fragment offset is zero and the MF flag is 0, this is the whole
-       packet. Treat it as such. */
-    if(!(flags & 0x2000) && (flags & 0x1FFF) == 0) {
-        return net_ipv4_input_proto(src, hdr, data);
-    }
-
-    /* This is usually called inside an interrupt, so try to safely lock the
-       mutex, and bail if we can't. */
+    if(!size || (more && (size & 7)) ||
+       start + size > UINT16_MAX - (v6 ? 0 : sizeof(ip_hdr_t)))
+        return -1;
     if(mutex_lock_irqsafe(&frag_mutex))
         return -1;
-
-    /* Find the packet if we already have this one in our data buffer. */
+    /* An IPv6 atomic fragment must not join a pending datagram with
+       the same identification. */
+    bool atomic = v6 && !start && !more;
     TAILQ_FOREACH(f, &frags, listhnd) {
-        if(f->src == hdr->src && f->dst == hdr->dest &&
-           f->ident == hdr->packet_id && f->proto == hdr->protocol) {
-            /* We've got it, import the data (this function handles unlocking
-               the mutex when its done). */
-            return frag_import(src, hdr, data, size, flags, f);
+        if(atomic)
+            break;
+        if(f->iface == net && f->v6 == v6 && f->ident == id &&
+           (v6 || f->proto == proto) && !memcmp(src, &f->src, sizeof(*src)) &&
+           !memcmp(dst, &f->dst, sizeof(*dst))) {
+            if(f->proto != proto) {
+                frag_remove(f);
+                mutex_unlock(&frag_mutex);
+                return -1;
+            }
+            return frag_import(net, ip, ihl, data, size, start, more, f);
         }
     }
-
-    /* We don't have a fragment with that identifier, so make one. */
-    f = (struct ip_frag *)malloc(sizeof(struct ip_frag));
-
+    f = active < FRAG_LIMIT ? calloc(1, sizeof(*f)) : NULL;
     if(!f) {
-        errno = ENOMEM;
+        mutex_unlock(&frag_mutex);
+        errno = ENOBUFS;
         return -1;
     }
-
-    f->src = hdr->src;
-    f->dst = hdr->dest;
-    f->ident = hdr->packet_id;
-    f->proto = hdr->protocol;
-    f->data = NULL;
-    f->cur_length = 0;
-    f->total_length = 0;
-    memset(f->bitfield, 0, sizeof(f->bitfield));
-
+    ++active;
+    f->iface = net;
+    f->v6 = v6;
+    f->death_time = timer_ms_gettime64() + (v6 ? 60000 : 30000);
+    f->src = *src;
+    f->dst = *dst;
+    f->ident = id;
+    f->proto = proto;
     TAILQ_INSERT_TAIL(&frags, f, listhnd);
+    return frag_import(net, ip, ihl, data, size, start, more, f);
+}
 
-    return frag_import(src, hdr, data, size, flags, f);
+int net_ipv4_reassemble(netif_t *net, const ip_hdr_t *ip, const uint8_t *data,
+                        size_t size) {
+    uint16_t flags = ntohs(ip->flags_frag_offs);
+    if(!(flags & 0x3fff))
+        return net_ipv4_input_proto(net, ip, data);
+    struct in6_addr src = IN6ADDR_ANY_INIT, dst = IN6ADDR_ANY_INIT;
+    src.__s6_addr.__s6_addr32[3] = ip->src;
+    dst.__s6_addr.__s6_addr32[3] = ip->dest;
+    return reassemble(net, false, ip, (ip->version_ihl & 15) * 4, data, size,
+                      (flags & 0x1fff) * 8, flags & 0x2000, ip->packet_id,
+                      ip->protocol, &src, &dst);
+}
+
+int net_ipv6_reassemble(netif_t *net, const ipv6_hdr_t *ip,
+                        const uint8_t *data, size_t size) {
+    if(size < sizeof(ipv6_frag_hdr_t))
+        return -1;
+    const ipv6_frag_hdr_t *part = (const ipv6_frag_hdr_t *)data;
+    if(part->protocol == IPV6_HDR_EXT_FRAGMENT)
+        return -1;
+    uint16_t flags = ntohs(part->offset);
+    struct in6_addr src = ip->src_addr, dst = ip->dst_addr;
+    return reassemble(net, true, ip, sizeof(*ip), data + sizeof(*part),
+                      size - sizeof(*part), flags & 0xfff8, flags & 1,
+                      part->id, part->protocol, &src, &dst);
 }
 
 static workqueue_job_t net_ipv4_frag_wq_job = {
@@ -317,8 +300,7 @@ void net_ipv4_frag_shutdown(void) {
 
         while(c) {
             n = TAILQ_NEXT(c, listhnd);
-            free(c->data);
-            free(c->bitfield);
+            frag_remove(c);
             c = n;
         }
     }
