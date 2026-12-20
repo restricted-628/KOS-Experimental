@@ -372,7 +372,112 @@ static void legacy_direct_color_corpus(void) {
     }
 }
 
+static void separate_alpha(void) {
+    uint8_t bgr[8*26], alpha[8*9], rgba[8*8*4];
+    for (unsigned y=0; y<8; ++y)
+        for (unsigned x=0; x<8; ++x) {
+            unsigned i = 8*y+x, j = 26*y+3*x;
+            bgr[j]   = rgba[4*i+2] = (uint8_t)(i*23);
+            bgr[j+1] = rgba[4*i+1] = (uint8_t)(i*11);
+            bgr[j+2] = rgba[4*i]   = (uint8_t)(i*43);
+            alpha[9*y+x] = (uint8_t)(i*17);
+            rgba[4*i+3] = 255-alpha[9*y+x];
+        }
+    vq_image_t split = {.width=8,.height=8,.rgba=bgr,.stride=26,.bytes=sizeof(bgr)-2,
+        .alpha=alpha,.alpha_stride=9,.alpha_bytes=sizeof(alpha)-1};
+    vq_image_t packed = {.width=8,.height=8,.rgba=rgba,.bytes=sizeof(rgba)};
+    vq_encode_options_t o;
+    vq_encode_options_init(&o);
+    o.format = VQ_ARGB4444;
+    for (int mode=0; mode<3; ++mode) {
+        vq_texture_t a = {0}, b = {0};
+        o.entries = mode ? 8 : 0;
+        o.legacy_training = mode == 2;
+        o.input = VQ_BGR8;
+        o.invert_alpha = true;
+        assert(!vq_encode_texture(&split, 1, &o, &a));
+        o.input = VQ_RGBA8;
+        o.invert_alpha = false;
+        assert(!vq_encode_texture(&packed, 1, &o, &b));
+        assert(a.bytes == b.bytes && !memcmp(a.data, b.data, a.bytes));
+        vq_texture_free(&a);
+        vq_texture_free(&b);
+    }
+    vq_texture_t out = {.width=99};
+    o.legacy_training = false;
+    o.input = VQ_BGR8;
+    --split.alpha_bytes;
+    assert(vq_encode_texture(&split, 1, &o, &out) == -EINVAL);
+    assert(vq_encode_runtime(&split, 1, &o, &out) == -EINVAL);
+    ++split.alpha_bytes;
+    split.alpha_stride = SIZE_MAX;
+    assert(vq_encode_texture(&split, 1, &o, &out) == -EINVAL);
+    split.alpha_stride = 9;
+    o.groups = VQ_GROUP_MIXED;
+    split.groups = alpha;
+    split.group_bytes = sizeof(alpha);
+    assert(vq_encode_texture(&split, 1, &o, &out) == -EINVAL);
+    assert(out.width == 99);
+}
+
+static void iterative_fit(void) {
+    uint8_t pixels[32*32*4];
+    for (unsigned i=0; i<sizeof(pixels); ++i)
+        pixels[i] = (uint8_t)(i*73 + (i*i/101));
+    vq_image_t img = {.width=32,.height=32,.rgba=pixels,.bytes=sizeof(pixels)};
+    vq_training_t train;
+    vq_training_init(&train);
+    vq_encode_options_t o;
+    vq_encode_options_init(&o);
+    o.training = &train;
+    o.entries = 8;
+    o.format = VQ_RGB565;
+    o.compact = o.measure_rms = true;
+    vq_texture_t a = {0}, b = {0};
+    train.iterations = 1;
+    assert(!vq_encode_texture(&img, 1, &o, &a));
+    assert(a.fit.iterations == 1);
+    assert(fabs(a.rms-a.fit.weighted_rms) < .001);
+    train.iterations = 12;
+    train.convergence_percent = 0;
+    assert(!vq_encode_texture(&img, 1, &o, &b));
+    assert(b.fit.iterations > 1 && b.fit.iterations <= 12);
+    assert(b.rms < a.rms);
+    vq_texture_free(&b);
+    train.convergence_percent = 100;
+    assert(!vq_encode_texture(&img, 1, &o, &b));
+    assert(b.fit.iterations == 1 && !memcmp(a.data, b.data, a.bytes));
+    vq_texture_free(&b);
+    for (unsigned mode=0; mode<3; ++mode) {
+        vq_training_init(&train);
+        train.iterations = 1;
+        if (mode == 0) train.space = VQ_SPACE_YIQ;
+        if (mode == 1) train.color_weights[1] = 3;
+        if (mode == 2) train.frequency_weights[1] = 3;
+        assert(!vq_encode_texture(&img, 1, &o, &b));
+        assert(memcmp(a.data, b.data, a.bytes));
+        vq_texture_free(&b);
+    }
+    vq_texture_free(&a);
+    for (unsigned bad=0; bad<6; ++bad) {
+        vq_training_init(&train);
+        if (bad == 0) train.iterations = 0;
+        if (bad == 1) train.iterations = 257;
+        if (bad == 2) train.color_weights[0] = NAN;
+        if (bad == 3) train.frequency_weights[2] = 0;
+        if (bad == 4) train.convergence_percent = -1;
+        if (bad == 5) train.space = (vq_space_t)2;
+        assert(vq_encode_texture(&img, 1, &o, &a) == -EINVAL && !a.data);
+        assert(vq_encode_runtime(&img, 1, &o, &a) == -EINVAL && !a.data);
+    }
+    vq_training_init(&train);
+    o.legacy_training = true;
+    assert(vq_encode_texture(&img, 1, &o, &a) == -EINVAL);
+}
+
 int main(void) {
+    separate_alpha();
+    iterative_fit();
     supplied_mips();
     mip_filters();
     grouped_yuv();

@@ -275,7 +275,16 @@ address itself.
 
 `pvr_txr_surface_get_vq_index_base()` reports the required index bias. Content
 tools should add this value to every local codebook index and write only the
-selected high-entry range. Runtime VQ encoding remains outside the kernel.
+selected high-entry range.
+
+For generated textures, the optional [libVQ Dreamcast encoder](../../addons/libvq/README.md#dreamcast-encoder)
+returns the book and indices in main RAM. Pass `texture.codebook_bytes / 8`
+as the entry count to `pvr_txr_surface_alloc_vq()`. A padded book always
+uses 256 physical entries even if the encoder trained fewer. Upload
+`texture.data` for `texture.bytes` using `pvr_txr_surface_upload()` and
+`PVR_TXR_TRANSFER_CPU`. Once the synchronous upload returns, release the
+main RAM payload with `vq_texture_free()`. Retain the surface through the
+last draw.
 
 The stored representation is contiguous, so ordinary surface uploads and
 readback work unchanged. A complete DMA upload additionally requires the

@@ -60,6 +60,8 @@ typedef struct PvrTexEncoder {
 	bool legacy_vector_quantization;
 	bool legacy_training;
 	vq_legacy_stats_t legacy_stats;
+	const vq_training_t *training;
+	vq_fit_stats_t fit;
 	vq_metric_t metric;
 	const uint8_t *group_texels;
 	bool group_mixed;
@@ -206,6 +208,7 @@ static inline bool pteIsPalettized(const PvrTexEncoder *pte) {
 
 void pteInit(PvrTexEncoder *pte);
 void pteFree(PvrTexEncoder *pte);
+void pteLoadAlpha(PvrTexEncoder *pte, const char **files, unsigned count, bool invert);
 void pteLoadFromFiles(PvrTexEncoder *pte, const char **fnames, unsigned filecnt);
 int pteEncodeTexture(PvrTexEncoder *pte);
 int pteMeasureVqRms(PvrTexEncoder *pte, double *rms);

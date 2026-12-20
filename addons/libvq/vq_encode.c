@@ -1,4 +1,4 @@
-#include "vq_encode.h"
+#include "vq_internal.h"
 #include "pvr_texture_encoder.h"
 #include "mycommon.h"
 
@@ -13,17 +13,6 @@ static const ptPixelFormat formats[] = {
     PT_ARGB1555, PT_RGB565, PT_ARGB4444, PT_YUV, PT_NORMAL, PT_PALETTE_4B,
     PT_PALETTE_8B, PTE_BUMP, PTE_AUTO, PTE_AUTO_YUV
 };
-
-static bool valid_rows(const void *pixels, size_t bytes, size_t *stride,
-                       unsigned width, unsigned height, size_t channels) {
-    if (!pixels || !width || width > 1024 || !height || height > 1024)
-        return false;
-    size_t row = width * channels;
-    if (!*stride)
-        *stride = row;
-    return *stride >= row && bytes >= row &&
-        (height == 1 || *stride <= (bytes - row) / (height - 1));
-}
 
 static uint8_t mip_group(const uint8_t v[4], bool mixed) {
     unsigned best = v[0], max = 0;
@@ -86,20 +75,6 @@ static uint8_t *pack_groups(const vq_image_t *images, size_t levels,
     return packed;
 }
 
-void vq_encode_options_init(vq_encode_options_t *options) {
-    if (options)
-        *options = (vq_encode_options_t){.format = VQ_AUTO,
-            .rgb_gamma = 1, .alpha_gamma = 1, .mip_shift = true};
-}
-
-void vq_texture_free(vq_texture_t *texture) {
-    if (texture) {
-        free(texture->data);
-        free(texture->palette_rgba);
-        *texture = (vq_texture_t){0};
-    }
-}
-
 int vq_encode_texture(const vq_image_t *images, size_t levels,
                       const vq_encode_options_t *o, vq_texture_t *output) {
     static const stbir_edge edges[] = {0, STBIR_EDGE_CLAMP,
@@ -150,20 +125,16 @@ int vq_encode_texture(const vq_image_t *images, size_t levels,
          o->alternate_trainer))
         return -EINVAL;
 
-    bool has_alpha = (unsigned)o->input < VQ_RGB8;
-    bool swap_rb = o->input == VQ_BGRA8 || o->input == VQ_BGR8;
-    unsigned components = has_alpha ? 4 : 3;
-    if (o->invert_alpha && !has_alpha)
-        return -EINVAL;
+    const bool separate = images[0].alpha != NULL;
+    bool has_alpha = separate || (unsigned)o->input < VQ_RGB8;
     if ((o->metric || o->measure_rms) && !o->entries)
         return -EINVAL;
 
-    size_t stride[PVR_MAX_MIPMAPS], group_stride[PVR_MAX_MIPMAPS];
+    vq_view_t view[PVR_MAX_MIPMAPS];
+    size_t group_stride[PVR_MAX_MIPMAPS];
     for (size_t i = 0; i < levels; ++i) {
-        stride[i] = images[i].stride;
         group_stride[i] = images[i].group_stride;
-        if (!valid_rows(images[i].rgba, images[i].bytes, &stride[i],
-                        images[i].width, images[i].height, components) ||
+        if (!vq_view_init(&view[i], &images[i], o, separate) ||
             (o->mips == VQ_MIP_SUPPLIED &&
              (images[i].width != (w >> i) || images[i].height != (h >> i))))
             return -EINVAL;
@@ -192,6 +163,7 @@ int vq_encode_texture(const vq_image_t *images, size_t levels,
     e.locality_order = o->locality_order;
     e.legacy_vector_quantization = o->legacy_vector_quantization;
     e.legacy_training = o->legacy_training;
+    e.training = o->training;
     e.metric = o->metric;
     e.perfect_mips = o->perfect_mips;
     e.high_weight_mips = o->high_weight_mips;
@@ -221,19 +193,12 @@ int vq_encode_texture(const vq_image_t *images, size_t levels,
         if (!dst->pixels)
             goto done;
         for (unsigned y = 0; y < img->height; ++y) {
-            const uint8_t *in = img->rgba + y * stride[i];
-            pxlABGR8888 *out = dst->pixels + y * img->width;
-            if (o->input == VQ_RGBA8 && !o->invert_alpha && !o->groups) {
-                memcpy(out, in, row);
-                continue;
-            }
-            for (unsigned x = 0; x < img->width; ++x, in += components) {
-                unsigned a = has_alpha && !o->groups ? in[3] : 255u;
-                if (o->invert_alpha && !o->groups)
-                    a = 255u - a;
-                out[x] = (pxlABGR8888){.r = in[swap_rb ? 2 : 0],
-                    .g = in[1], .b = in[swap_rb ? 0 : 2], .a = a};
-            }
+            uint8_t *out = (uint8_t *)(dst->pixels + y * img->width);
+            if (o->input == VQ_RGBA8 && !o->invert_alpha && !o->groups)
+                memcpy(out, img->rgba + y * view[i].stride, row);
+            else
+                for (unsigned x = 0; x < img->width; ++x)
+                    vq_read_pixel(&view[i], x, y, out + 4*x);
         }
     }
     if (o->palette_rgba) {
@@ -271,7 +236,7 @@ int vq_encode_texture(const vq_image_t *images, size_t levels,
         .index_base = e.pvr_idx_offset, .format = (vq_format_t)e.hw_pixel_format,
         .rms = rms,
         .legacy_used_entries = e.legacy_stats.used_entries,
-        .legacy_fit_rms = e.legacy_stats.fit_rms,
+        .legacy_fit_rms = e.legacy_stats.fit_rms, .fit = e.fit,
         .strided = o->strided, .palette_rgba = (uint8_t *)e.palette, .palette_entries = e.palette_size};
     e.palette = NULL;
     memcpy(output->group_counts, e.group_counts, sizeof(e.group_counts));

@@ -7,7 +7,7 @@
 #include "mycommon.h"
 
 void pteLoadFromFiles(PvrTexEncoder *pte, const char **fnames, unsigned filecnt) {
-	assert(filecnt < PVR_MAX_MIPMAPS);
+	assert(filecnt <= PVR_MAX_MIPMAPS);
 
 	unsigned maxw = 0, maxh = 0;
 
@@ -91,6 +91,30 @@ not_tex:
 	pte->src_img_cnt = filecnt;
 	pte->w = maxw;
 	pte->h = maxh;
+}
+
+void pteLoadAlpha(PvrTexEncoder *pte, const char **files, unsigned count, bool invert) {
+	ErrorExitOn(count && count != pte->src_img_cnt,
+		"Supply one --alpha-plane per source level\n");
+	for (unsigned i = 0; i < pte->src_img_cnt; ++i) {
+		pteImage *img = &pte->src_imgs[i];
+		uint8_t *plane = NULL;
+		if (count) {
+			int w, h, channels;
+			plane = stbi_load(files[i], &w, &h, &channels, 1);
+			ErrorExitOn(!plane || (unsigned)w != img->w || (unsigned)h != img->h,
+				"Missing or mismatched alpha plane: %s\n", files[i]);
+			img->channels = 4;
+		} else {
+			ErrorExitOn(img->channels != 2 && img->channels != 4,
+				"--invert-alpha needs a supplied alpha channel\n");
+		}
+		for (size_t j = 0; j < pteImgPixelCnt(img); ++j) {
+			unsigned a = plane ? plane[j] : img->pixels[j].a;
+			img->pixels[j].a = invert ? 255-a : a;
+		}
+		stbi_image_free(plane);
+	}
 }
 
 void pteGeneratePreviews(PvrTexEncoder *pte) {

@@ -1,4 +1,4 @@
-/* KallistiOS: host Dreamcast texture encoder. */
+/* KallistiOS: host and optional SH-4 texture encoders. */
 #ifndef KOS_LIBVQ_ENCODE_H
 #define KOS_LIBVQ_ENCODE_H
 
@@ -37,7 +37,29 @@ typedef struct {
     unsigned width, height;
     const uint8_t *groups; /* Optional one-byte group label per texel. */
     size_t group_bytes, group_stride;
+    /* Optional A8 plane for RGB8/BGR8. Provide one per input level. */
+    const uint8_t *alpha;
+    size_t alpha_bytes, alpha_stride;
 } vq_image_t;
+
+typedef enum { VQ_SPACE_RGB, VQ_SPACE_YIQ } vq_space_t;
+
+/* Independent iterative trainer for RGB565, ARGB1555 and ARGB4444.
+ * Initialize with vq_training_init before overriding individual controls. */
+typedef struct {
+    unsigned iterations;            /* Maximum updates, 1..256. */
+    float convergence_percent;      /* Relative RMS improvement, 0 disables. */
+    vq_space_t space;
+    float color_weights[3];         /* RGB or YIQ gains. Alpha gain is one. */
+    float frequency_weights[4];     /* DC, horizontal, vertical, diagonal. */
+} vq_training_t;
+
+typedef struct {
+    unsigned iterations, used_entries;
+    float weighted_rms;             /* Fitting objective, distinct from RGB RMS. */
+} vq_fit_stats_t;
+
+void vq_training_init(vq_training_t *training);
 
 typedef struct {
     vq_format_t format;
@@ -58,6 +80,7 @@ typedef struct {
     float dither, rgb_gamma, alpha_gamma;
     const uint8_t *palette_rgba; /* Optional supplied global palette. */
     unsigned palette_entries;   /* Or limit generated palette; zero selects format limit. */
+    const vq_training_t *training; /* Non-NULL selects iterative fitting. */
 } vq_encode_options_t;
 
 typedef struct {
@@ -72,6 +95,7 @@ typedef struct {
     unsigned legacy_used_entries; /* Valid for legacy_training. */
     double legacy_fit_rms; /* Assignment error before final representative update. */
     uint16_t group_counts[256];
+    vq_fit_stats_t fit;
 } vq_texture_t;
 
 void vq_encode_options_init(vq_encode_options_t *options);
@@ -80,6 +104,15 @@ void vq_encode_options_init(vq_encode_options_t *options);
  * or negative errno. Output is unchanged on failure. Pass a new output
  * or one cleared by vq_texture_free; inputs remain caller-owned. */
 int vq_encode_texture(const vq_image_t *images, size_t levels,
+                      const vq_encode_options_t *options, vq_texture_t *output);
+
+/* Optional CPU encoder, also available in the standalone Dreamcast archive.
+ * Pass a fixed RGB565/ARGB1555/ARGB4444 format and 1..256 entries. Supports
+ * full/compact books, no mips, VQ_MIP_LEGACY or VQ_MIP_SUPPLIED, separate
+ * alpha, inversion, RMS and iterative training (defaults if training is NULL).
+ * Other preprocessing and trainer options must retain their defaults.
+ * The result owns main RAM only. Free with vq_texture_free after use. */
+int vq_encode_runtime(const vq_image_t *images, size_t levels,
                       const vq_encode_options_t *options, vq_texture_t *output);
 
 /* Legacy standalone .VQF container, not a VRAM payload. Size query needs no

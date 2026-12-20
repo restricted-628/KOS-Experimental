@@ -16,6 +16,7 @@
 #include "tddither.h"
 #include "vq.h"
 #include "vq_metric.h"
+#include "vq_internal.h"
 #include "mip_filter.h"
 
 /* File input, previews, and process-level diagnostics are CLI concerns. */
@@ -583,6 +584,17 @@ static int pteCompress(PvrTexEncoder *pte) {
 	assert(pte->mip_cnt <= PVR_MAX_MIPMAPS);
 	assert(pte->codebook_size > 0);
 	assert(pte->pvr_tex32 != NULL);
+	if (pte->training) {
+		unsigned n = CalcTextureSize(pte->w, pte->h, PT_RGB565, pteHasMips(pte), 1, 0);
+		SMART_ALLOC(&pte->pvr_codebook, PVR_CODEBOOK_SIZE_BYTES);
+		SMART_ALLOC(&pte->pvr_tex, n);
+		if (!pte->pvr_codebook || !pte->pvr_tex)
+			return -ENOMEM;
+		return vq_fit_blocks((const uint8_t *)pte->pvr_tex32, n,
+			(vq_format_t)pte->pixel_format, pte->training, pte->codebook_size,
+			pte->pvr_idx_offset, (uint8_t *)pte->pvr_codebook + 8*pte->pvr_idx_offset,
+			pte->pvr_tex, &pte->fit, NULL, pteHasMips(pte));
+	}
 	if (pte->legacy_training)
 		return pteCompressLegacy(pte);
 	if (pte->group_texels)
@@ -1224,6 +1236,12 @@ int pteEncodeTexture(PvrTexEncoder *pte) {
 	if (pte->legacy_vector_quantization && (!pteIsCompressed(pte) ||
 	    (unsigned)pte->pixel_format > PT_ARGB4444 || pte->group_texels ||
 	    pte->perfect_mips || pte->rgb_gamma != 1 || pte->alpha_gamma != 1))
+		return -EINVAL;
+	if (pte->training && (!pteIsCompressed(pte) || pte->stride ||
+		(unsigned)pte->pixel_format > PT_ARGB4444 || pte->group_texels ||
+		pte->legacy_training || pte->legacy_vector_quantization || pte->metric ||
+		pte->alternate_trainer || pte->perfect_mips || pte->high_weight_mips ||
+		pte->rgb_gamma != 1 || pte->alpha_gamma != 1))
 		return -EINVAL;
 	if (pte->legacy_training && (!pteIsCompressed(pte) || pte->stride ||
 	    (unsigned)pte->pixel_format > PT_YUV || pte->alternate_trainer ||

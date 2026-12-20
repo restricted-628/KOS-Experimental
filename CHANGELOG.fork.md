@@ -8,6 +8,17 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — libVQ texture encoding
+
+- Add optional RGB and YIQ fitting with adjustable color and frequency
+  weights, iteration limits and relative convergence to libVQ and both
+  pvrtex tools. Existing encodes retain their default trainers.
+- Accept separate alpha planes for source images and supplied mip levels.
+  Rebuild callers with the updated `vq_encode.h` and zero-initialize images.
+- Add an optional [Dreamcast encoder](addons/libvq/README.md#dreamcast-encoder)
+  for generated RGB565, ARGB1555 and ARGB4444 textures. It returns a
+  main RAM payload for upload through the existing PVR surface API.
+
 ## 2026-12-20 — libSND playback, recording and spatial DSP
 
 - Mix layered effects and music, dispatch cue markers, schedule MIDI data

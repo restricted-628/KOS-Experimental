@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <assert.h>
 #include <errno.h>
+#include <stdlib.h>
+#include <math.h>
 #include <string.h>
 #include <ctype.h>
 #include <stdarg.h>
@@ -244,6 +246,18 @@ done:
 	return rc;
 }
 
+static void vq_values(const char *input, float *values, unsigned count) {
+	for (unsigned i = 0; i < count; ++i) {
+		char *end;
+		errno = 0;
+		values[i] = strtof(input, &end);
+		ErrorExitOn(errno || end == input || !isfinite(values[i]) ||
+			*end != (i+1 == count ? '\0' : ','), "Invalid VQ training value\n");
+		if (*end)
+			input = end+1;
+	}
+}
+
 int main(int argc, char **argv) {
 	program_name = (char*)basename(argv[0]);
 
@@ -295,6 +309,13 @@ int main(int argc, char **argv) {
 		{"vq-rms", 5, OPTPARSE_NONE},
 		{"vq-vector-rounding", 6, OPTPARSE_NONE},
 		{"vq-legacy-train", 7, OPTPARSE_NONE},
+		{"vq-space", 8, OPTPARSE_REQUIRED},
+		{"vq-color-weights", 9, OPTPARSE_REQUIRED},
+		{"vq-band-weights", 10, OPTPARSE_REQUIRED},
+		{"vq-iterations", 11, OPTPARSE_REQUIRED},
+		{"vq-convergence", 12, OPTPARSE_REQUIRED},
+		{"alpha-plane", 13, OPTPARSE_REQUIRED},
+		{"invert-alpha", 14, OPTPARSE_NONE},
 		{0}
 	};
 
@@ -304,7 +325,11 @@ int main(int argc, char **argv) {
 	const char *outname = "";
 	const char *prevname = "";
 	const char *palfile = NULL;
-	bool show_vq_rms = false;
+	bool show_vq_rms = false, invert_alpha = false;
+	const char *alpha_files[MAX_FNAMES];
+	unsigned alpha_count = 0;
+	vq_training_t training;
+	vq_training_init(&training);
 
 	//Parse command line parameters
 	struct optparse options;
@@ -312,6 +337,39 @@ int main(int argc, char **argv) {
 	optparse_init(&options, argv);
 	while ((option = optparse_long(&options, longopts, NULL)) != -1) {
 		switch(option) {
+		case 8:
+		case 9:
+		case 10:
+		case 11:
+		case 12:
+			pte.training = &training;
+			pte.alternate_trainer = false;
+			if (option == 8) {
+				if (!strcmp(options.optarg, "yiq"))
+					training.space = VQ_SPACE_YIQ;
+				else if (!strcmp(options.optarg, "rgb"))
+					training.space = VQ_SPACE_RGB;
+				else
+					ErrorExit("Expected rgb or yiq for --vq-space\n");
+			} else if (option == 9)
+				vq_values(options.optarg, training.color_weights, 3);
+			else if (option == 10)
+				vq_values(options.optarg, training.frequency_weights, 4);
+			else if (option == 11) {
+				char *end;
+				unsigned long n = strtoul(options.optarg, &end, 10);
+				ErrorExitOn(*end || !n || n > 256, "Expected 1..256 iterations\n");
+				training.iterations = (unsigned)n;
+			} else
+				vq_values(options.optarg, &training.convergence_percent, 1);
+			break;
+		case 13:
+			ErrorExitOn(alpha_count == MAX_FNAMES, "Too many alpha planes\n");
+			alpha_files[alpha_count++] = options.optarg;
+			break;
+		case 14:
+			invert_alpha = true;
+			break;
 		case 7:
 			pte.legacy_training = true;
 			pte.alternate_trainer = false;
@@ -505,6 +563,8 @@ int main(int argc, char **argv) {
 
 	pteLog(LOG_PROGRESS, "Reading input...\n");
 	pteLoadFromFiles(&pte, fnames, fname_cnt);
+	if (alpha_count || invert_alpha)
+		pteLoadAlpha(&pte, alpha_files, alpha_count, invert_alpha);
 
 	//Check and fix up image size
 	ErrorExitOn(pteSetSize(&pte), "Invalid texture dimensions: %ux%u\n", pte.w, pte.h);
@@ -610,6 +670,9 @@ int main(int argc, char **argv) {
 		int rc = pteMeasureVqRms(&pte, &rms);
 		ErrorExitOn(rc, "Could not measure VQ RMS: %s\n", strerror(-rc));
 		pteLog(LOG_COMPLETION, "VQ RMS: %.6f\n", rms);
+		if (pte.training)
+			pteLog(LOG_COMPLETION, "Weighted RMS: %.6f, updates: %u, entries used: %u\n",
+				pte.fit.weighted_rms, pte.fit.iterations, pte.fit.used_entries);
 		if (pte.legacy_training)
 			pteLog(LOG_COMPLETION, "Legacy fit RMS: %.6f\n",
 				pte.legacy_stats.fit_rms);

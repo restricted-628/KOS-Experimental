@@ -209,6 +209,16 @@ Command Line Options:
 --vq-vector-rounding
 	Uses legacy vector-local rounding for RGB565, ARGB1555 or ARGB4444 VQ representatives. This preserves color averages across each 2x2 vector; it does not select a different clustering algorithm or guarantee the same file as a historical encoder.
 
+--alpha-plane [image]
+	Replace alpha using a matching grayscale image. For supplied mips repeat in input order, one image per level. --invert-alpha reverses supplied or embedded alpha.
+
+--vq-space [rgb|yiq]
+--vq-color-weights [a,b,c]
+--vq-band-weights [dc,horizontal,vertical,diagonal]
+--vq-iterations [count]
+--vq-convergence [percent]
+	Any of these selects iterative fitting for RGB565, ARGB1555 or ARGB4444 VQ. Defaults are RGB, unit gains, 5 updates and 0.1 percent minimum relative improvement in weighted RMS. Gains range from 0.0001 to 1024. Use 1 to 256 updates and 0 to 100 percent. Zero disables the tolerance. --vq-rms also reports fitting statistics. Use default gamma and metric with no legacy training, vector rounding or mip priorities.
+
 --vq-legacy-train
 	Uses an experimental covariance-split trainer for direct-color and YUV422 VQ. Smaller mip levels are weighted in partitioning. Dither strengths 0, 0.5 and 1 select final block error diffusion. Select --mipmap=legacy for matching mip preprocessing. Default training is unchanged.
 
