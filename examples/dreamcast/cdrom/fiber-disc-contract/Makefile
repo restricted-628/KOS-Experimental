@@ -4,7 +4,7 @@ OBJS = fiber-disc-contract.o stream-contract.o
 all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 $(TARGET): $(OBJS)
-	kos-cc -o $@ $(OBJS) -lfiber_disc \
+	kos-cc -o $@ $(OBJS) \
 	    -Wl,--wrap=gdrom_direct_read_sectors_dma_async \
 	    -Wl,--wrap=gdrom_direct_read_sectors_dma_gaps_async \
 	    -Wl,--wrap=gdrom_direct_stream_begin \

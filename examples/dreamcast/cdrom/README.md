@@ -11,7 +11,7 @@ For an inventory of DMA destinations and other transfer engines, see
 - `backend-defaults` checks direct defaults and explicit BIOS selection without
   reading a disc; its staged-session dispatch endpoints are link-time spies.
 - `fiber-read` demonstrates direct DMA with application-owned fibers and the
-  optional `libfiber_disc` adapter, without a service executor. The separate
+  optional `<kos/fiber_disc.h>` adapter, without a service executor. The separate
   `fiber-disc-contract` probe tests lifetimes with a simulated transport.
 - `fiber-vram` reads a generated RGB565 texture directly into owned VRAM with
   the same adapter, verifies data/guards, renders, then fences before freeing.

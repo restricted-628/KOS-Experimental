@@ -2,14 +2,14 @@
 
 This example reads a prepared 128 x 128 linear RGB565 texture (32 KiB, sixteen
 cooked sectors) straight from the optical drive into allocated texture RAM.
-It uses `libfiber_disc` with two application-owned fibers, not a service
+It uses `<kos/fiber_disc.h>` with two application-owned fibers, not a service
 executor. A sibling keeps doing bounded work while the loader is parked.
 The existing disc worker executes the I/O; no new thread or payload staging
 buffer is allocated by the example.
 
 ## Build and media
 
-Build/install `addons/libfiber_disc`, then run `make` here in your normal KOS
+Run `make` here in your configured Dreamcast KOS
 environment. The host C compiler (`HOST_CC`, default `cc`) builds a small
 generator that creates `texture.bin`. Put this file at the root of your test
 ISO as `/texture.bin`, alongside the executable packaged with your usual

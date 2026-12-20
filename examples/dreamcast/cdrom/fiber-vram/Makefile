@@ -13,8 +13,7 @@ make-texture.exe: make-texture.c texture-pattern.h
 	$(HOST_CC) -std=c17 -O2 -Wall -Wextra -Werror -o $@ make-texture.c
 $(ASSET): make-texture.exe
 	./make-texture.exe $@
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a \
-           $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libfiber_disc.a
-	kos-cc -o $@ $(OBJS) -lfiber_disc
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+	kos-cc -o $@ $(OBJS)
 clean:
 	-rm -f $(TARGET) $(OBJS) $(ASSET) make-texture.exe

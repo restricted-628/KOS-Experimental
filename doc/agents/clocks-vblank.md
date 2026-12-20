@@ -13,7 +13,7 @@ RTC/calendar conversion, POSIX clocks, TMU channels, VBlank callback ordering an
 - `kernel/libc/posix/clock_gettime.c`
 - `kernel/libc/posix/settimeofday.c`
 - `kernel/arch/dreamcast/hardware/vblank.c`
-- `addons/libfiber_vblank`
+- `kernel/arch/dreamcast/hardware/fiber_vblank.c`
 
 Relevant existing documentation (dated claims must be rechecked):
 

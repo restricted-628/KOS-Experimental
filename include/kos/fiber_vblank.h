@@ -4,7 +4,7 @@
 /** \file kos/fiber_vblank.h
     \brief Bounded, ordered VBlank work on a caller-scheduled child fiber.
 
-    Optional adapter, link with -lfiber_vblank. Works with either mutually
+    Included in the kernel. Works with either mutually
     exclusive fiber provider. It contains no math backend or context-switch
     code, creates no thread/fiber, and does not depend on the Service Executor.
 

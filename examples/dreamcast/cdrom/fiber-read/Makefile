@@ -4,6 +4,6 @@ OBJS = fiber-read.o
 all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 $(TARGET): $(OBJS)
-	kos-cc -o $@ $(OBJS) -lfiber_disc
+	kos-cc -o $@ $(OBJS)
 clean:
 	-rm -f $(TARGET) $(OBJS)

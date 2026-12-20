@@ -100,7 +100,7 @@ Implementation anchor: commit `10b70ede9` (inspect current descendants).
 **Accepted:** Application fibers may cooperatively await direct I/O. Networking
 and direct-disc completion must not depend on the Fiber Service Executor.
 Fibers run within carrier threads; do not assume independent TLS/errno, automatic
-fiber-safe blocking socket calls, or isolation. Anchor: `addons/libfiber_disc`.
+fiber-safe blocking socket calls, or isolation. See `include/kos/fiber_disc.h`.
 
 ## D07 — SH4ZAM graphics policy
 

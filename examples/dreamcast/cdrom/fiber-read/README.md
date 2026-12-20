@@ -1,8 +1,8 @@
 # Direct DMA with application-owned fibers
 
 Requires a bootable data disc with at least eight readable cooked sectors at
-the last data track's start. Build `addons/libfiber_disc` first, then this
-example. It links `-lfiber_disc`; it does not start the Fiber Service Executor.
+the last data track's start. Build against the Dreamcast kernel. This
+example uses application fibers without starting the Service Executor.
 
 The loader child submits a direct DMA read and parks cooperatively. A sibling
 keeps doing bounded work and yielding to the main fiber. The main fiber pumps

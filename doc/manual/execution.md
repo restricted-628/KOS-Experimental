@@ -14,7 +14,7 @@ Choose the unit of execution by asking what must keep running when an operation 
 
 ## A carrier that must stay responsive
 
-Attach the thread with `fiber_attach()`. Create fibers with `fiber_create()`, retain their stacks, then use `fiber_switch()` to transfer control. A blocking thread wait stalls every fiber on that carrier. Use [fiber synchronization](../../include/kos/fiber_sync.h) for cooperative waits or the [disc adapter](../../addons/libfiber_disc/README.md) for an application-owned fiber. Do not destroy a running fiber or release a suspended stack that can still resume.
+Attach the thread with `fiber_attach()`. Create fibers with `fiber_create()`, retain their stacks, then use `fiber_switch()` to transfer control. A blocking thread wait stalls every fiber on that carrier. Use [fiber synchronization](../../include/kos/fiber_sync.h) for cooperative waits or the [disc adapter](disc.md#fiber-integration) for an application-owned fiber. Do not destroy a running fiber or release a suspended stack that can still resume.
 
 For a service, create the executor, add the service, configure its mailbox and start the executor. The mailbox copies a message. A pointer inside that message still points to the producer's storage. Arrange an acknowledgement before recycling that storage.
 
@@ -93,8 +93,9 @@ backpressure when it is full.
 
 ## Deferred VBlank callbacks
 
-The native VBlank API remains an IRQ dispatcher. `libfiber_vblank` is an optional
-adapter, not a kernel worker. It runs ordered callbacks on one caller-scheduled
+The native VBlank API remains an IRQ dispatcher. The kernel adapter in
+[`<kos/fiber_vblank.h>`](../../include/kos/fiber_vblank.h) needs no extra link flag.
+It runs ordered callbacks on one caller-scheduled
 child fiber, using either the core fiber runtime or the mutually exclusive
 SH4ZAM runtime. No math wrappers or extra FPU saves are added by the adapter.
 Choose `KFIBER_ATTACH_MATH_CONTEXT` on the runtime/executor if callbacks retain

@@ -15,7 +15,7 @@ G1 arbitration, direct/BIOS routing, range/request/stream lifetimes, CDDA and IS
 - `kernel/arch/dreamcast/hardware/cdrom_range.c`
 - `kernel/arch/dreamcast/fs/fs_iso9660.c`
 - `kernel/arch/dreamcast/include/dc/gdrom_direct.h`
-- `addons/libfiber_disc/fiber_disc.c`
+- `kernel/arch/dreamcast/hardware/fiber_disc.c`
 
 Relevant existing documentation (dated claims must be rechecked):
 

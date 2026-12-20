@@ -9,7 +9,7 @@
 __BEGIN_DECLS
 
 /** Optional application-fiber adapter for direct GD-DMA reads.
- * Link -lfiber_disc. Uses public fiber/event and disc-request APIs only.
+ * Included in the Dreamcast kernel. Uses public fiber/event and disc-request APIs only.
  * It creates no thread and does not use the Fiber Service Executor.
  *
  * All calls belong to the creating thread and attached fiber runtime. The

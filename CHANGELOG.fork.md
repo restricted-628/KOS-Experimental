@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Kernel fiber adapters
+
+- Link deferred VBlank and Dreamcast direct-disc fiber operations from the
+  kernel. Keep `<kos/fiber_vblank.h>` and `<kos/fiber_disc.h>`. Remove
+  `-lfiber_vblank` and `-lfiber_disc` from application link commands.
+- Both adapters still work without starting a Service Executor. The disc
+  adapter remains excluded from Naomi builds.
+
 ## 2026-12-20 — libVQ texture encoding
 
 - Add optional RGB and YIQ fitting with adjustable color and frequency

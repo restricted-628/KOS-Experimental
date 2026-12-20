@@ -615,13 +615,18 @@ disc-to-VRAM does not decompress, convert, or twiddle a texture automatically.
 
 ### Fiber integration
 
-[`libfiber_disc`](../../addons/libfiber_disc/README.md) is an optional client
-adapter; the disc worker executes the I/O without a Service Executor dependency.
+Include [`<kos/fiber_disc.h>`](../../include/kos/fiber_disc.h) on Dreamcast.
+The adapter links from the kernel without an extra library. The disc worker
+executes the I/O independently of the Service Executor. Attach the owner
+thread and reserve one slot per live handle, including completed handles.
+A stream with a transfer needs at least two slots. Use one waiter per handle.
 `fiber_disc_read_dma` wraps ordinary RAM/VRAM reads, and
 `fiber_disc_read_dma_gaps` targets a caller-owned lease. The owner main fiber
 calls `fiber_disc_pump` and dispatches ready children with `fiber_switch`;
 `fiber_disc_await` parks only the calling child. The pump wakes it after the
 underlying request and callback have retired and request destruction succeeds.
+When no child is ready the owner can use `fiber_disc_idle` to sleep briefly.
+The pump retries retirement while a completion callback is still returning.
 Inspect the copied terminal status before consuming data, then destroy the
 read handle. Shutdown requests cancellation; continue pumping and dispatching
 until retirement before destroying handles or the adapter.

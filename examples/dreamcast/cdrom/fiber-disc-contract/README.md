@@ -1,7 +1,7 @@
 # No-media fiber/disc adapter regression
 
 Uses production fibers, cooperative events, the request queue, callback worker,
-and `libfiber_disc`. A link-time spy replaces only direct DMA submission with
+and `<kos/fiber_disc.h>`. A link-time spy replaces only direct DMA submission with
 a custom request executor: no drive command or physical DMA is issued. The
 same suite runs through RAM and GAPS submission. GAPS uses a synthetic lease
 token and nonzero offset to check argument forwarding, not physical pinning.

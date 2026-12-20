@@ -10,7 +10,7 @@ OBJS = hardware.o
 # BIOS services
 ifneq ($(KOS_SUBARCH), naomi)
 	OBJS += biosfont.o cdrom.o cdrom_request.o cdrom_range.o expansion.o \
-		g1_bus.o gaps.o gdrom_spi.o gdrom_direct.o flashrom.o flashrom_layout.o
+		g1_bus.o gaps.o gdrom_spi.o gdrom_direct.o fiber_disc.o flashrom.o flashrom_layout.o
 endif
 
 # System Calls
@@ -26,7 +26,7 @@ OBJS += spu.o spu_request.o
 OBJS += asic.o g2bus.o
 
 # Video-related
-OBJS += video.o vblank.o elan.o
+OBJS += video.o vblank.o fiber_vblank.o elan.o
 
 # CPU-related
 OBJS += sq.o sq_fast_cpy.o scif.o scif_config.o sci.o ubc.o dmac.o wdt.o

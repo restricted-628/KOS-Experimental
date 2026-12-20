@@ -12,7 +12,7 @@ An interrupt handler runs in the interrupted program's context. Capture the smal
 | Exclusive periodic hardware timer | [TMU](../../kernel/arch/dreamcast/include/arch/timer.h) | [TMU1](../../examples/dreamcast/basic/threading/tmu1-channel) |
 | Ordered updates at vertical blank | [VBlank](../../kernel/arch/dreamcast/include/dc/vblank.h) | [Priority and removal](../../examples/dreamcast/basic/threading/vblank-priority) |
 | Exclusive device interrupt | [ASIC](../../kernel/arch/dreamcast/include/dc/asic.h) | [Claim and release](../../examples/dreamcast/basic/asic-event-claim) |
-| Frame work that can block | [Deferred VBlank adapter](../../addons/libfiber_vblank/README.md) | [Service delivery](../../examples/dreamcast/basic/threading/fiber-vblank-service) |
+| Frame work that can block | [Deferred VBlank adapter](execution.md#deferred-vblank-callbacks) | [Service delivery](../../examples/dreamcast/basic/threading/fiber-vblank-service) |
 
 Install the consumer before enabling the producer. During teardown prevent further submissions, disarm the source and account for any callback already running or queued. Removing an interrupt handler cannot retract work it posted to a service. Keep callback data alive until that consumer has drained.
 

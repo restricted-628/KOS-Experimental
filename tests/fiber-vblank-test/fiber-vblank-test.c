@@ -41,7 +41,7 @@ void test_free(void *ptr) {
    of synthetic IRQs. No alternate implementation of dispatch is tested. */
 #define calloc test_calloc
 #define free test_free
-#include "../../addons/libfiber_vblank/fiber_vblank.c"
+#include "../../kernel/arch/dreamcast/hardware/fiber_vblank.c"
 #undef calloc
 #undef free
 
