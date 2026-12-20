@@ -8,6 +8,12 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — SH4ZAM memory routines
+
+- Update SH4ZAM from `d4b53189` to `cd3a6f2d` for C and C++ memory fills,
+  optional smaller call sites and addressable copy and fill functions.
+  The SDK retains the upstream defaults and the existing libc entry points.
+
 ## 2026-12-20 — KallistiOS through `f93b5899`
 
 - Merge the upstream VBlank removal fix while retaining the fork's integer

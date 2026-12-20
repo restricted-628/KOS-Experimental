@@ -9,11 +9,16 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`d4b531899a69e0c43ff42e242d4dcd5735c795b8`, from
+`cd3a6f2d1e89b16fe5e7469b982fb01f20caefd6`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
 of a moving branch.
+
+The update from `d4b53189` adds `shz_memset` in C and `shz::memset` in C++.
+For smaller call sites, define `SHZ_MEMSET_SMALL=1` before including SH4ZAM
+headers. The default favors inlining. Link the matching archive for large
+fills. Use `(shz_memset)` or `(shz_memcpy)` to take a function address.
 
 The update from `039c904d` adds XMTRX quaternion products and revises
 rotation extraction and memory copies. The archive needs both the C and

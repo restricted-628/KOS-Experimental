@@ -242,6 +242,24 @@ static bool verify_release_memory(void) {
             }
         }
     }
+
+    /* Cover every destination alignment across a cache line, including
+       both sides of the 192-byte runtime threshold. Keep guards at both ends. */
+    for(size_t dst = 1; dst <= 32; ++dst) {
+        for(size_t bytes = 0; bytes <= 193; ++bytes) {
+            memset(destination, 0xa5, sizeof(destination));
+            if(shz_memset(destination + dst, 0x163, bytes) != destination + dst)
+                return false;
+            for(size_t i = 0; i < sizeof(destination); ++i) {
+                uint8_t expected = i >= dst && i < dst + bytes ? 0x63 : 0xa5;
+                if(destination[i] != expected) {
+                    printf("SH4ZAM byte fill mismatch: dst=%u bytes=%u at=%u\n",
+                           (unsigned)dst, (unsigned)bytes, (unsigned)i);
+                    return false;
+                }
+            }
+        }
+    }
     return verify_fill();
 }
 
