@@ -54,6 +54,26 @@ typedef enum kfiber_state {
     KFIBER_STATE_WAITING  = 4  /**< \brief Parked on cooperative state. */
 } kfiber_state_t;
 
+/** \brief A copied fiber observation. Stack size is capacity, not usage. */
+typedef struct kfiber_info {
+    kfiber_state_t state;
+    size_t stack_size;
+} kfiber_info_t;
+
+/** \brief Read a page of a thread's cooperative contexts without taking ownership.
+
+    Index zero is the attached main fiber. Children follow in creation order.
+    Indices can change between calls. State describes the cooperative context,
+    independently of carrier scheduling and service mailbox readiness.
+    The caller supplies writable storage for capacity entries. Use small pages
+    from thread context. No pointers to foreign fibers or stacks are returned.
+
+    \return Number copied, zero for an unattached thread or an empty page, or
+            -1 with ESRCH for a vanished thread, EINVAL for invalid storage or
+            capacity, or EPERM in interrupt context.
+*/
+int fiber_snapshot(int tid, size_t first, kfiber_info_t *rows, size_t capacity);
+
 /** \brief Optional execution-context state preserved by a fiber runtime. */
 typedef enum kfiber_attach_flags {
     /** Preserve only the normal C call-boundary continuation. */

@@ -26,7 +26,7 @@ struct fiber_service {
     pthread_cond_t cond;
     fiber_service_entry_t entry;
     void *data;
-    bool stop,pending,finished;
+    bool stop,pending,finished,started;
 };
 struct fiber_service_executor {struct fiber_service *service;pthread_t thread;bool started;};
 static int error(void) {errno=EIO;return -1;}
@@ -57,7 +57,11 @@ static void *run(void *arg) {
 }
 int fiber_service_executor_start(fiber_service_executor_t *e,const void *attr) {
     (void)attr;if(mock_failure==MOCK_EXEC_START)return error();
+    e->service->started=true;
     assert(!pthread_create(&e->thread,NULL,run,e->service));e->started=true;return 0;
+}
+fiber_service_state_t fiber_service_get_state(const fiber_service_t *s) {
+    return s->started ? FIBER_SERVICE_WAITING : FIBER_SERVICE_CREATED;
 }
 int fiber_service_wake(fiber_service_t *s) {
     pthread_mutex_lock(&s->lock);

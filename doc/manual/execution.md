@@ -16,7 +16,11 @@ Choose the unit of execution by asking what must keep running when an operation 
 
 Attach the thread with `fiber_attach()`. Create fibers with `fiber_create()`, retain their stacks, then use `fiber_switch()` to transfer control. A blocking thread wait stalls every fiber on that carrier. Use [fiber synchronization](../../include/kos/fiber_sync.h) for cooperative waits or the [disc adapter](disc.md#fiber-integration) for an application-owned fiber. Do not destroy a running fiber or release a suspended stack that can still resume.
 
-For a service, create the executor, add the service, configure its mailbox and start the executor. The mailbox copies a message. A pointer inside that message still points to the producer's storage. Arrange an acknowledgement before recycling that storage.
+A game may run one Service Executor. Create it, add every service, configure their mailboxes and then start it. Another executor can be prepared ahead of time. Starting it returns `EBUSY` until the first carrier has been joined. If destruction fails, retain the executor and its stacks for retry.
+
+Use `fiber_snapshot()` for ordinary threads and `fiber_service_snapshot()` for the executor. The kernel marks the carrier with `THD_SERVICE_EXECUTOR`. Thread names do not determine the role. Each call copies one page. Entries can change between calls.
+
+The mailbox copies a message. A pointer inside that message still points to the producer's storage. Arrange an acknowledgement before recycling that storage.
 
 | `fiber_service_post()` outcome | Action |
 | --- | --- |

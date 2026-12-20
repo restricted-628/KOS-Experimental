@@ -129,6 +129,7 @@ LIST_HEAD(ktlist, kthread);
 #define THD_DETACHED    0x4  /**< \brief Thread is detached */
 #define THD_OWNS_STACK  0x8  /**< \brief Thread manages stack lifetime */
 #define THD_DISABLE_TLS 0x10 /**< \brief Thread does not use TLS variables */
+#define THD_SERVICE_EXECUTOR 0x20 /**< \brief Carrier owned by a Service Executor */
 /** @} */
 
 /** \brief Kernel thread flags type */

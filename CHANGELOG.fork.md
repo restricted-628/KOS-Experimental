@@ -16,6 +16,15 @@ it is a historical index, not evidence that those changes passed tests.
 - Both adapters still work without starting a Service Executor. The disc
   adapter remains excluded from Naomi builds.
 
+## 2026-12-20 — Shared Service Executor and libADX
+
+- Reserve one running Service Executor through shutdown and join. A second
+  start returns `EBUSY`. Read fiber and service snapshots by thread ID.
+- [Register libADX workers](addons/libkosdec/libADX/README.md#fork-native-audio-player)
+  before starting the game executor. Keep sound control on the owner thread
+  and stop players before destroying the executor. Rebuild player users
+  against the updated headers.
+
 ## 2026-12-20 — libVQ texture encoding
 
 - Add optional RGB and YIQ fitting with adjustable color and frequency

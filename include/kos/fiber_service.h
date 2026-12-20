@@ -76,6 +76,21 @@ typedef enum fiber_service_state {
     FIBER_SERVICE_STOPPED  = 6
 } fiber_service_state_t;
 
+/** \brief Copied service scheduling data, in registration order. */
+typedef struct fiber_service_info {
+    fiber_service_state_t state;
+    size_t stack_size, queued, capacity;
+    uint64_t deadline_ms;
+    bool wake_pending, stop_requested, sync_wait;
+} fiber_service_info_t;
+
+/** \brief Copy a page of services from the system's active executor.
+    Returns the number copied, or -1 with ESRCH for an absent or replaced
+    carrier. Index zero is the first service. No handles are borrowed.
+*/
+int fiber_service_snapshot(tid_t tid, size_t first, fiber_service_info_t *rows,
+                           size_t capacity);
+
 /** \brief Allocate an unstarted executor using KFIBER_ATTACH_DEFAULT.
 
     Ordinary ABI-conforming floating-point code is supported. XMTRX is not
@@ -125,6 +140,11 @@ fiber_service_t *fiber_service_add(fiber_service_executor_t *executor,
 int fiber_service_queue_configure(fiber_service_t *service, size_t capacity);
 
 /** \brief Start the executor's owning KOS thread.
+
+    Only one executor may run system-wide. Register game services together.
+    A second start fails with EBUSY from the initial startup reservation
+    until the owner joins the carrier. A failed startup releases the
+    reservation after rollback and join.
 
     This call waits until all configured fibers have been created or startup
     has failed. A service runs after a wake request or when a message is queued.

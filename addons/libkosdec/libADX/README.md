@@ -560,8 +560,27 @@ receipts at closure and concurrent controller/producer/consumer terminal races.
 It lives in a separate archive object, so codec-only consumers do not link audio
 or fibers. The application initializes the KOS stream system once with sufficient
 channel and buffer limits. The player never resets or shuts down global audio.
-It creates one private Fiber Service Executor for each bound source; sound operations
-stay on the ordinary caller thread. Use exactly the fork's selected fiber provider.
+Keep sound operations and all player API calls on one ordinary owner thread.
+Use exactly the fork's selected fiber provider.
+
+For a game with a Service Executor, zero-initialize a persistent
+`struct kosdec_adx_worker slot`. Call
+`kosdec_adx_worker_register(&slot, executor, stack, sizeof stack)` before
+starting the executor. Give the player configuration that same stack and
+size. After player initialization, call
+`kosdec_adx_player_bind_worker(&player, &slot)` before player start. Check
+each result. Use a separate slot and stack for each simultaneous player.
+A blocking input callback stalls every service on this carrier.
+
+Source release waits for this job to retire. Successful player stop releases
+the slot for another player. Keep the slot and stack live through executor
+destruction. Stop all bound players before destroying the executor. On a
+timeout retain storage and retry. Without a binding the asynchronous player
+starts a standalone executor and can fail with `EBUSY` if one already runs.
+
+Phased compatibility playback uses the owner thread instead. Leave the
+worker unbound and call `kosdec_adx_compat_exec_vsync` from the owner for
+each delivered VSync tick, outside interrupt context.
 
 Lend an initialized unpaused stream or started sequence, PCM ring, callback
 scratch and aligned producer stack. The configuration and sizes are explicit:
@@ -948,7 +967,8 @@ pause or immediate silence. Bind the next source after that boundary, optionally
 with a pending stream seek. No sound allocation/restart occurs when output exists.
 
 `stop` closes new poll/control admission, requests producer cancellation, performs
-checked sound stop, detaches callback/userdata and joins the executor. Failed
+checked sound stop, detaches callback/userdata and waits for the shared job
+or joins the standalone executor. Failed
 stop/join retains state and supports retry. `first_error` survives cleanup while
 `stop_error` records the latest cleanup failure. Stop snapshots reported driver
 errors before cleanup clears them; this is not an atomic history of errors that
@@ -1477,7 +1497,7 @@ reader feeds native pipe/service/player WAV bindings described below.
 ### WAV playback bindings
 
 Use `pipe_init_wave`, `service_init_wave`, `player_init_wave` or `player_bind_wave`
-for the admitted PCM WAV reader. The existing private producer fiber performs all
+for the admitted PCM WAV reader. The existing producer fiber performs all
 provider reads and PCM conversion. Consumer callbacks only drain the PCM ring.
 Production pause, full output and cancellation prevent further source work; source
 release/cancel joins the producer before the reader/provider can be reused.
@@ -1505,7 +1525,7 @@ unknown-size payloads use the remaining extent. Selected-payload completion does
 not validate trailing bytes. Other AU encodings remain unsupported. AU pipe, service and native player
 constructors use the same producer and retained-output contracts as WAV.
 `kosdec_adx_player_init_au` and `kosdec_adx_player_bind_au` keep input and
-conversion on the private producer fiber. Release/join before seeking, changing
+conversion on the producer fiber. Release/join before seeking, changing
 filters or reinitializing the reader. Rebind requires matching rate/channels;
 container/encoding may change. Source drain is not audible completion.
 

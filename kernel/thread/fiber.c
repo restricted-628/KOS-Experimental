@@ -20,6 +20,7 @@
 #include <sys/queue.h>
 
 #include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -505,6 +506,49 @@ kfiber_state_t fiber_get_state(const kfiber_t *fiber) {
         return KFIBER_STATE_INVALID;
 
     return fiber->state;
+}
+
+int fiber_snapshot(int tid, size_t first, kfiber_info_t *rows, size_t capacity) {
+    if(irq_inside_int()) {
+        errno = EPERM;
+        return -1;
+    }
+    if(!rows || !capacity || capacity > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    /* Protect thread lookup through the final copy. thd_destroy removes a
+       thread before running TLS destructors. Never expose the foreign TLS
+       entry, runtime or a handle that could outlive this critical section. */
+    irq_disable_scoped();
+    kthread_t *thread = thd_by_tid(tid);
+    if(!thread) {
+        errno = ESRCH;
+        return -1;
+    }
+    kthread_key_t key = atomic_load(&fiber_key);
+    if(key < 0) return 0;
+
+    const kthread_tls_kv_t *entry;
+    LIST_FOREACH(entry, &thread->tls_list, kv_list) {
+        if(entry->key != key) continue;
+        const fiber_runtime_t *runtime = entry->data;
+        const kfiber_t *fiber = &runtime->main;
+        size_t count = 0;
+        if(!first) rows[count++] = (kfiber_info_t){fiber->state, fiber->stack_size};
+        else --first;
+        TAILQ_FOREACH(fiber, &runtime->fibers, list) {
+            if(count == capacity) break;
+            if(first) {
+                --first;
+                continue;
+            }
+            rows[count++] = (kfiber_info_t){fiber->state, fiber->stack_size};
+        }
+        return (int)count;
+    }
+    return 0;
 }
 
 int fiber_set_switch_callback(kfiber_switch_cb_t callback, void *data) {

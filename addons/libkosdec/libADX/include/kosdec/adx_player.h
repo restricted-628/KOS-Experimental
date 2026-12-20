@@ -125,6 +125,16 @@ struct kosdec_adx_playend {
 typedef void (*kosdec_adx_player_error_callback)(void *context,
     const struct kosdec_adx_player_error *error);
 /* Fields are implementation-owned; inspect through get_info, not direct edits. */
+/* Zero-initialize, register before game executor startup and keep the slot
+   and stack live through executor destruction. One serialized sound owner.
+   Only use bounded, nonblocking providers on a shared carrier. */
+struct kosdec_adx_worker {
+    fiber_service_t *service;
+    void *stack;
+    size_t bytes;
+    struct kosdec_adx_player *owner, *job;
+};
+
 struct kosdec_adx_player {
     uint32_t magic;
     struct kosdec_adx_player_config memory;
@@ -132,6 +142,7 @@ struct kosdec_adx_player {
     struct kosdec_adx_player_info info;
     fiber_service_executor_t *executor;
     fiber_service_t *worker;
+    struct kosdec_adx_worker *shared;
     snd_stream_hnd_t sound;
     snd_stream_config_t output;
     uint64_t prefill_deadline, input_stall_since;
@@ -194,7 +205,7 @@ struct kosdec_adx_player {
     } ordinary_halves[2];
 };
 /* All player APIs are serialized on one ordinary owner thread, not an IRQ,
-   callback or shared fiber carrier. The private producer owns the source
+   callback or shared fiber carrier. The producer owns the source
    unless the caller explicitly selects the synchronous compatibility binding.
    Application initializes the sound stream system with adequate limits BEFORE
    start, and retains global sound resources; player never init/shuts down sound.
@@ -220,25 +231,25 @@ int kosdec_adx_player_init(struct kosdec_adx_player *,
     struct kosdec_adx_stream *, struct kosdec_adx_sequence *,
     const struct kosdec_adx_player_config *);
 /* Joint reader alternative with the same output lifecycle. Once started, the
-   private producer fiber exclusively owns reader/joint and optional feed.
+   producer fiber exclusively owns reader/joint and optional feed.
    No application/IRQ joint mutation while bound. After checked release/cancel
    or stop joins the producer, close reader and separately retire its provider.
    No looping/seek or automatic joint reset; production pause is supported. */
 int kosdec_adx_player_init_joint(struct kosdec_adx_player *,
     struct kosdec_adx_joint_reader *, const struct kosdec_adx_player_config *);
-/* PCM WAV source; provider/reader owned by the private producer until join.
+/* PCM WAV source; provider/reader owned by the producer until join.
    Same output/retained-resource rules as ordinary init. No source seek or reinit
    while bound; source completion remains distinct from audible completion. */
 int kosdec_adx_player_init_wave(struct kosdec_adx_player *, struct kosdec_adx_wave *,
                               const struct kosdec_adx_player_config *);
 
-/* AU PCM/mu-law source; provider/reader owned by the private producer until join.
+/* AU PCM/mu-law source; provider/reader owned by the producer until join.
    Same output/retained-resource rules as ordinary init. No source seek or reinit
    while bound; source completion remains distinct from audible completion. */
 int kosdec_adx_player_init_au(struct kosdec_adx_player *, struct kosdec_adx_au *,
                               const struct kosdec_adx_player_config *);
 
-/* AIFF PCM source; provider/reader owned by the private producer until join.
+/* AIFF PCM source; provider/reader owned by the producer until join.
    Same output/retained-resource rules as ordinary init. No source seek or reinit
    while bound; source completion remains distinct from audible completion. */
 int kosdec_adx_player_init_aiff(struct kosdec_adx_player *, struct kosdec_adx_aiff *,
@@ -247,7 +258,16 @@ int kosdec_adx_player_init_aiff(struct kosdec_adx_player *, struct kosdec_adx_ai
 int kosdec_adx_player_init_spsd(struct kosdec_adx_player *, struct kosdec_adx_spsd *,
                               const struct kosdec_adx_player_config *);
 
-/* Create/start the private fiber executor and begin prefill. No sound start yet.
+/* Reserve one service per concurrent nonphased decoder. Bind after player
+   init using the same stack as the player configuration. Start the game
+   executor before starting playback. Stop the player before destroying that
+   executor. A successful player stop frees the slot for another player. */
+int kosdec_adx_worker_register(struct kosdec_adx_worker *, fiber_service_executor_t *,
+                               void *stack, size_t bytes);
+int kosdec_adx_player_bind_worker(struct kosdec_adx_player *, struct kosdec_adx_worker *);
+
+/* Begin prefill on the bound service, the phased owner or, for standalone
+   playback, a private executor when no other executor is running.
    Poll rejects effective output below8000Hz with ENOTSUP before sound allocation;
    low-rate sources need an explicit in-range output override.
    On failure call stop to retire any partially acquired resources. */
@@ -657,7 +677,7 @@ int kosdec_adx_player_set_error_callback(struct kosdec_adx_player *,
    Available through STOPPED; it neither frees nor reactivates the player. */
 int kosdec_adx_player_dispatch_error(struct kosdec_adx_player *);
 /* Close admission, cancel/wake producer, checked sound stop, detach callback and
-   join executor. 0 certifies CPU users stopped; providers still retire separately.
+   retire the decoder. 0 certifies CPU users stopped; providers still retire separately.
    Retained sound handle/allocation is returned in get_info; NEVER destroyed here.
    -1 retains state/storage; retry stop. first_error survives cleanup; stop_error
    records latest failed stop/join, clears after successful retry. No calls may

@@ -299,6 +299,24 @@ static bool test_startup_rollback(bool stop_during_cleanup) {
     return fiber_service_executor_destroy(executor) == 0 && ok;
 }
 
+static bool test_single_executor(void) {
+    fiber_service_t *service;
+    fiber_service_executor_t *first = setup_service(startup_entry, &service);
+    if(!first)
+        return false;
+
+    fiber_service_executor_t *second = fiber_service_executor_create();
+    bool ok = second && fiber_service_add(second, second_stack, sizeof(second_stack),
+                                          startup_entry, NULL) &&
+              fiber_service_executor_start(first, NULL) == 0 &&
+              fiber_service_executor_start(second, NULL) < 0 && errno == EBUSY;
+    if(fiber_service_executor_destroy(first) < 0)
+        ok = false;
+    if(ok)
+        ok = fiber_service_executor_start(second, NULL) == 0;
+    return second && fiber_service_executor_destroy(second) == 0 && ok;
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
 
@@ -308,9 +326,11 @@ int main(void) {
     bool retire = test_startup_rollback(true);
     bool detached = test_detached_attributes();
 
-    printf("KOSFIBERLIFECYCLE dispatch=%u stop=%u detached=%u retry=%u retire=%u\n",
+    bool single = test_single_executor();
+
+    printf("KOSFIBERLIFECYCLE dispatch=%u stop=%u detached=%u retry=%u retire=%u single=%u\n",
            (unsigned)dispatch, (unsigned)stop, (unsigned)detached,
-           (unsigned)retry, (unsigned)retire);
-    return dispatch && stop && detached && retry && retire ?
+           (unsigned)retry, (unsigned)retire, (unsigned)single);
+    return dispatch && stop && detached && retry && retire && single ?
            EXIT_SUCCESS : EXIT_FAILURE;
 }

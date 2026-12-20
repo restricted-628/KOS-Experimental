@@ -46,6 +46,7 @@ static int flycast_discard(struct kosdec_adx_player *, int32_t, int32_t *);
 #endif
 #include "adx_pitch.h"
 #include <kos/timer.h>
+#include <kos/thread.h>
 #include <errno.h>
 #include <string.h>
 #define PLAYER_MAGIC UINT32_C(0x41445841)
@@ -217,6 +218,58 @@ static void decode(fiber_service_t *self, void *data) {
         if(rc < 0) kosdec_adx_service_request_cancel(&p->producer);
     }
 }
+/* A registered service outlives individual sources. Only the ordinary owner
+   publishes jobs. Clearing the job acknowledges the last access to p. */
+static void shared_decode(fiber_service_t *self, void *data) {
+    struct kosdec_adx_worker *slot = data;
+    do {
+        struct kosdec_adx_player *p = __atomic_load_n(&slot->job, __ATOMIC_ACQUIRE);
+        if(p) {
+            decode(self,p);
+            __atomic_store_n(&slot->job,NULL,__ATOMIC_RELEASE);
+        }
+    } while(!fiber_service_wait(self,0));
+}
+
+int kosdec_adx_worker_register(struct kosdec_adx_worker *slot,
+    fiber_service_executor_t *executor, void *stack, size_t bytes) {
+    if(!slot || !executor || !stack || (uintptr_t)stack % 32 ||
+       bytes < 16384 || bytes % 32) return bad();
+    if(slot->service) return busy();
+    fiber_service_t *service = fiber_service_add(executor,stack,bytes,shared_decode,slot);
+    if(!service) return -1;
+    *slot = (struct kosdec_adx_worker){.service=service,.stack=stack,.bytes=bytes};
+    return 0;
+}
+
+int kosdec_adx_player_bind_worker(struct kosdec_adx_player *p, struct kosdec_adx_worker *slot) {
+    if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY || p->compat_phased ||
+       !slot || !slot->service || slot->stack != p->memory.stack ||
+       slot->bytes != p->memory.stack_bytes) return bad();
+    if(slot->owner || p->shared) return busy();
+    p->shared = slot;
+    slot->owner = p;
+    return 0;
+}
+
+static int retire_decode(struct kosdec_adx_player *p, uint32_t timeout_ms) {
+    if(!p->shared)
+        return p->executor ? fiber_service_executor_destroy(p->executor) : 0;
+    if(!p->worker) return 0;
+    struct kosdec_adx_worker *slot = p->shared;
+    uint64_t start = timer_ms_gettime64();
+    if(__atomic_load_n(&slot->job,__ATOMIC_ACQUIRE) && fiber_service_wake(slot->service))
+        return -1;
+    while(__atomic_load_n(&slot->job,__ATOMIC_ACQUIRE)) {
+        if(timer_ms_gettime64()-start >= timeout_ms) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        thd_sleep(1);
+    }
+    return 0;
+}
+
 static int start_source(struct kosdec_adx_player *p) {
     if(p->compat_service) {
         media_adx_compat_reset_title_error(&p->compat_service->titles[p->compat_slot]);
@@ -255,7 +308,13 @@ static int start_source(struct kosdec_adx_player *p) {
     kosdec_adx_service_step(&p->producer);
     if(!kosdec_adx_service_take(&p->producer,&receipt) || receipt != KOSDEC_ADX_MORE)
         return failed(p,EINVAL);
-    if(!p->compat_phased) {
+    if(p->shared) {
+        if(fiber_service_get_state(p->shared->service) == FIBER_SERVICE_CREATED ||
+           fiber_service_stop_requested(p->shared->service)) return failed(p,EBUSY);
+        p->worker = p->shared->service;
+        __atomic_store_n(&p->shared->job,p,__ATOMIC_RELEASE);
+    }
+    else if(!p->compat_phased) {
         p->executor = fiber_service_executor_create();
         if(!p->executor) return failed(p,errno);
         p->worker = fiber_service_add(p->executor,p->memory.stack,p->memory.stack_bytes,decode,p);
@@ -879,7 +938,7 @@ int kosdec_adx_player_release_source(struct kosdec_adx_player *p) {
        cannot touch the retired producer, even if join needs a retry. */
     p->pcm_enabled = false;
     p->info.ready_start = false;
-    if(p->executor && fiber_service_executor_destroy(p->executor) < 0) {
+    if(retire_decode(p,p->memory.transfer_timeout_ms) < 0) {
         report_error(p,errno);
         return -1;
     }
@@ -902,9 +961,9 @@ int kosdec_adx_player_cancel_source(struct kosdec_adx_player *p) {
     p->compat_initial_tl = 0;
     p->vsync_generation = 0;
     cancel_producer(p);
-    /* Executor destruction requests stop/wakes and joins its carrier. A failed
-       join retains all source users and may be retried while output polls zero. */
-    if(p->executor && fiber_service_executor_destroy(p->executor) < 0) {
+    /* Retain source users on failure. A shared worker must acknowledge
+       retirement before the source can be rebound. */
+    if(retire_decode(p,p->memory.transfer_timeout_ms) < 0) {
         report_error(p,errno);
         return -1;
     }
@@ -2183,6 +2242,7 @@ static int bind_compat_player(struct kosdec_adx_compat_service *service, unsigne
     if(p->compat_service)
         return busy();
     const struct kosdec_adx_pipe *pipe = &p->producer.pipe;
+    if(phased && p->shared) return busy();
     if(phased && !phased_source(pipe))
         return unsupported();
 
@@ -2887,7 +2947,7 @@ static int stop_player(struct kosdec_adx_player *p, uint32_t timeout_ms) {
     p->info.ready_start = false;
     p->compat_initial_tl = 0;
     if(p->source_bound) cancel_producer(p);
-    if(p->worker) fiber_service_request_stop(p->worker);
+    if(p->worker && !p->shared) fiber_service_request_stop(p->worker);
 #ifdef MEDIA_ADX_RETAINED_START_TL
     if(p->retained_close_pending && close_unstarted_output(p) < 0) goto retain;
 #endif
@@ -2911,7 +2971,11 @@ static int stop_player(struct kosdec_adx_player *p, uint32_t timeout_ms) {
         snd_stream_set_callback(p->sound,NULL);
         snd_stream_set_userdata(p->sound,NULL);
     }
-    if(p->executor && fiber_service_executor_destroy(p->executor) < 0) goto retain;
+    if(retire_decode(p,timeout_ms) < 0) goto retain;
+    if(p->shared) {
+        p->shared->owner = NULL;
+        p->shared = NULL;
+    }
 #ifdef MEDIA_ADX_FLYCAST_PAUSE
     if(p->flycast_pause) p->flycast_stopped_epoch = p->flycast_pause->epoch;
     free(p->flycast_pause);

@@ -40,6 +40,7 @@ struct fiber_service {
     volatile fiber_service_state_t state;
     uint64_t deadline_ms;
     volatile bool wake_pending;
+    bool sync_wait;
     volatile bool stop_requested;
     fiber_service_message_t *messages;
     size_t message_capacity;
@@ -67,6 +68,53 @@ struct fiber_service_executor {
     unsigned int fiber_flags;
 };
 
+/* The reservation includes startup and the full join, including retries.
+   Only the lifecycle owner can release it. IRQ exclusion serializes readers. */
+static fiber_service_executor_t *active_executor;
+static tid_t active_tid;
+
+static void release_carrier(fiber_service_executor_t *executor) {
+    irq_disable_scoped();
+    executor->thread = NULL;
+    executor->state = EXECUTOR_CREATED;
+    active_executor = NULL;
+    active_tid = 0;
+}
+
+int fiber_service_snapshot(tid_t tid, size_t first, fiber_service_info_t *rows,
+                           size_t capacity) {
+    if(irq_inside_int()) {
+        errno = EPERM;
+        return -1;
+    }
+    if(!rows || !capacity || capacity > INT_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    irq_disable_scoped();
+    if(!active_executor || tid != active_tid) {
+        errno = ESRCH;
+        return -1;
+    }
+    const fiber_service_t *service;
+    size_t n = 0;
+    TAILQ_FOREACH(service, &active_executor->services, list) {
+        if(first) {
+            --first;
+            continue;
+        }
+        rows[n++] = (fiber_service_info_t){
+            .state = service->state, .stack_size = service->stack_size,
+            .queued = service->message_count, .capacity = service->message_capacity,
+            .deadline_ms = service->deadline_ms, .wake_pending = service->wake_pending,
+            .stop_requested = service->stop_requested, .sync_wait = service->sync_wait
+        };
+        if(n == capacity) break;
+    }
+    return (int)n;
+}
+
 static bool stack_ranges_overlap(uintptr_t a, size_t a_size,
                                  uintptr_t b, size_t b_size) {
     return a < b + b_size && b < a + a_size;
@@ -87,6 +135,7 @@ static void service_wait_observer(kfiber_t *fiber, bool waiting, void *data) {
        service->state == FIBER_SERVICE_STOPPED)
         return;
 
+    service->sync_wait = waiting;
     service->state = waiting ? FIBER_SERVICE_WAITING : FIBER_SERVICE_READY;
     if(!waiting)
         sem_signal(&service->executor->work);
@@ -420,24 +469,33 @@ int fiber_service_executor_start(fiber_service_executor_t *executor,
         /* Thread creation enqueues the carrier before returning. Publish its
            identity before it can dispatch a service with pending work. */
         irq_disable_scoped();
+        if(active_executor) {
+            errno = EBUSY;
+            return -1;
+        }
+        active_executor = executor;
         executor->state = EXECUTOR_STARTING;
         executor->start_result = -1;
         executor->start_error = 0;
         executor->thread = thd_create_ex(attr ? attr : &default_attr,
                                          service_executor_thread, executor);
         if(!executor->thread) {
-            executor->state = EXECUTOR_CREATED;
+            release_carrier(executor);
             return -1;
         }
+        executor->thread->flags |= THD_SERVICE_EXECUTOR;
+        active_tid = executor->thread->tid;
     }
 
     sem_wait(&executor->started);
     if(executor->start_result < 0) {
         int saved_errno = executor->start_error;
 
-        thd_join(executor->thread, NULL);
-        executor->thread = NULL;
-        executor->state = EXECUTOR_CREATED;
+        if(thd_join(executor->thread, NULL) < 0) {
+            executor->state = EXECUTOR_STOPPING;
+            return -1;
+        }
+        release_carrier(executor);
         errno = saved_errno;
         return -1;
     }
@@ -472,7 +530,7 @@ int fiber_service_executor_destroy(fiber_service_executor_t *executor) {
         sem_signal(&executor->work);
         if(thd_join(executor->thread, NULL) < 0)
             return -1;
-        executor->thread = NULL;
+        release_carrier(executor);
     }
 
     while((service = TAILQ_FIRST(&executor->services))) {

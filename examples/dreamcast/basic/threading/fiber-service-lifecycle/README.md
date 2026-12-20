@@ -13,5 +13,8 @@ immediately after the first fiber is freed during rollback. The stop must
 avoid the retired fiber, remain effective on retry, and preserve the original
 startup error even if cleanup changes errno.
 
+A second executor must return `EBUSY` on start while the first owns the carrier.
+The same second executor must start after the first is destroyed.
+
 Success prints
-`KOSFIBERLIFECYCLE dispatch=1 stop=1 detached=1 retry=1 retire=1`.
+`KOSFIBERLIFECYCLE dispatch=1 stop=1 detached=1 retry=1 retire=1 single=1`.

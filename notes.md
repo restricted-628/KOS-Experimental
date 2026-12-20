@@ -748,8 +748,9 @@ are namespaced `kosdec_adx_*`, not a legacy ABI replacement. Its explicit build
 retains the pinned SH4ZAM definitions and exact scalar FMAC policy.
 
 The SH-4 producer decodes ADX into PCM supplied to the existing sound path.
-The optional player uses an ordinary owning thread for sound control and a
-private fiber executor for production. It does not initialize global sound.
+The optional player uses an ordinary owning thread for sound control.
+D25 updates the original standalone producer arrangement. The player does
+not initialize global sound.
 Successful software stop does not authorize sound-allocation reuse: retain the
 sound allocation until Audio establishes the required device-retirement proof.
 Source EOF is not audible completion. Host tests and target links do not
@@ -954,6 +955,18 @@ or `main`; nonnegative results from application overrides continue as before.
 Do not run normal shutdown against partially initialized hardware or rely on
 console output from an early failure. See `hardware.c` and `kernel/init.c`
 under `kernel/arch/dreamcast`. This does not change optional-device policy.
+
+## D25 — One running Service Executor per game
+
+**Accepted, 2026-12-20:** A game owns one running Service Executor. Reserve
+the carrier from startup until a successful join. Ordinary threads can
+still attach their own cooperative fibers. The kernel marks the executor
+thread explicitly so diagnostics can report its services and mailboxes.
+
+Register asynchronous libADX workers before starting the game executor.
+A standalone player may acquire the executor when it is free. Phased
+playback stays caller-driven. See [execution](doc/manual/execution.md)
+and [libADX](addons/libkosdec/libADX/README.md#fork-native-audio-player).
 
 ## Updating this register
 

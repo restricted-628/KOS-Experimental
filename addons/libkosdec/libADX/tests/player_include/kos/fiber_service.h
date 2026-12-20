@@ -11,6 +11,8 @@ fiber_service_executor_t *fiber_service_executor_create(void);
 fiber_service_t *fiber_service_add(fiber_service_executor_t *,void *,size_t,fiber_service_entry_t,void *);
 int fiber_service_executor_start(fiber_service_executor_t *,const void *);
 int fiber_service_executor_destroy(fiber_service_executor_t *);
+typedef enum { FIBER_SERVICE_CREATED, FIBER_SERVICE_WAITING } fiber_service_state_t;
+fiber_service_state_t fiber_service_get_state(const fiber_service_t *);
 int fiber_service_wake(fiber_service_t *);
 int fiber_service_request_stop(fiber_service_t *);
 bool fiber_service_stop_requested(fiber_service_t *);

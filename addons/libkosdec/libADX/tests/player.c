@@ -2107,7 +2107,37 @@ static void compat_reprime(bool fail_start) {
     free(b.data);
 }
 
+static void shared_worker(void) {
+    struct fixture f;
+    /* The registered stack stays live across fixture resets. */
+    alignas(32) uint8_t stack[sizeof(f.stack)];
+    struct kosdec_adx_worker slot={0};
+    fiber_service_executor_t *executor=fiber_service_executor_create();
+    CHECK(executor && !kosdec_adx_worker_register(&slot,executor,stack,sizeof(stack)));
+    CHECK(!fiber_service_executor_start(executor,NULL));
+    for(int i=0;i<3;++i) {
+        init(&f,2,false);
+        f.config.stack=stack;
+        CHECK(!kosdec_adx_player_init(&f.player,&f.stream,NULL,&f.config));
+        CHECK(!kosdec_adx_player_bind_worker(&f.player,&slot));
+        CHECK(kosdec_adx_player_bind_worker(&f.player,&slot)<0 && errno==EBUSY);
+        if(i==1) f.wait=true;
+        CHECK(!kosdec_adx_player_start(&f.player) && !f.player.executor);
+        if(i==1) CHECK(!kosdec_adx_player_cancel_source(&f.player));
+        else {
+            CHECK(!until_sound(&f));
+            CHECK(info(&f).decoder==KOSDEC_ADX_DONE);
+            CHECK(!kosdec_adx_player_release_source(&f.player));
+        }
+        CHECK(!kosdec_adx_player_stop(&f.player,1000));
+        CHECK(!slot.owner && !slot.job && !mock_joins);
+        free(f.data);
+    }
+    CHECK(!fiber_service_executor_destroy(executor) && mock_joins==1);
+}
+
 int main(void) {
+    shared_worker();
     staged_input();
     compat_start_threshold();compat_prepare_room();compat_ready_lifecycle();compat_delayed_footer();compat_inactive_time();
     compat_preoutput_pause(true);compat_preoutput_pause(false);

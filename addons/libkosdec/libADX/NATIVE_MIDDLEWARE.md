@@ -80,9 +80,10 @@ retains failures for retry. Removing a stopped player returns its snapshot,
 including retained sound ownership. Only an empty collection can finish.
 
 The native scheduling contract is bounded work and explicit wakes: each decoder
-step performs at most one provider read and one32-frame group or512 metadata
-bytes. The player uses its private fiber/service executor, respecting the fork's
-exclusive provider selection. Input WAIT, output backpressure and pause park or
+step performs at most one provider read and one 32-frame group or 512 metadata
+bytes. [Bind a worker](README.md#fork-native-audio-player) on the game's
+executor before starting an asynchronous player. Standalone playback acquires
+the single executor itself. Phased playback needs no decoder fiber. Input WAIT, output backpressure and pause park or
 reschedule the producer; control and cancellation use the existing mailbox/wakes.
 Group polling adds owner-side fairness, not another decoder worker. A blocking
 synchronous provider can still delay its owner; use the nonblocking direct-disc
