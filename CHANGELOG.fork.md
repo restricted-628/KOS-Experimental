@@ -25,6 +25,14 @@ it is a historical index, not evidence that those changes passed tests.
   and stop players before destroying the executor. Rebuild player users
   against the updated headers.
 
+## 2026-12-20 — In-game console and tools
+
+- Use the KOSH dropdown and libKUI independently or together on a Conio
+  canvas. Both support Maple keyboard, mouse and controller input.
+- Run [Signal Lab](examples/dreamcast/conio/desktop/README.md) to try the
+  controls and inspector. Enter `workers on` followed by `inspect threads`
+  to compare service waits and mailboxes with ordinary thread fibers.
+
 ## 2026-12-20 — libVQ texture encoding
 
 - Add optional RGB and YIQ fitting with adjustable color and frequency

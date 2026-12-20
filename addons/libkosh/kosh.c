@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <assert.h>
+#include <errno.h>
 #include <kos/thread.h>
 #include "kosh.h"
 #include "chdir.h"
@@ -42,9 +43,16 @@ int kosh_init(void) {
     if (kosh_exit != KE_JOINED)
         return -1;
 
+    if(kosh_builtins_init() < 0) return -1;
     kosh_exit = KE_NO;
-    kosh_builtins_init();
     thd = thd_create(0, kosh_thread, NULL);
+    if(!thd) {
+        int error = errno;
+        kosh_exit = KE_JOINED;
+        kosh_builtins_shutdown();
+        errno = error;
+        return -1;
+    }
     return 0;
 }
 

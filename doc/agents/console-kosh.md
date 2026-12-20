@@ -1,9 +1,9 @@
-# Interactive console: Kosh and Conio
+# Kosh, Conio and KUI
 
 Read root `AGENTS.md` and `notes.md` D15 first. Owning lane:
 **Kosh addon**, including Conio integration.
 
-## Accepted direction and open design
+## Addon boundaries
 
 Build the console effort around Kosh as an addon. The owner explicitly
 anticipates substantial Kosh and Conio modifications; an unchanged wrapper is
@@ -24,26 +24,21 @@ Track supported commands, input events, rendering and shutdown against concrete 
   installed kos-ports copy. The owner chose direct sources, not submodules.
 - Keep private reference material outside the fork. Use synthetic fixtures and the included applications in published examples.
 
-## Reconciliation questions
+## Interactive paths
 
-Map command registration/execution, console input/output, UI event delivery,
-debug/inspection facilities and lifecycle to the chosen parity requirements.
-Inspect PVR ownership, drawing/font/resource paths, keyboard/controller input,
-VFS access, allocation and error handling. Decide which parts belong in Kosh,
-Conio or a separate addon layer based on evidence, not names alone.
-
-Review blocking calls, event loops, threads and optional fiber integration; do
-not assume fiber-safe blocking or require the service executor. Graphics math
-must follow the fork's SH4ZAM policy where applicable. Coordinate PVR/video with
-graphics, Maple/input with kernel, VFS with storage, scheduling with fibers and
-port/toolchain packaging with integration before modifying shared interfaces.
-
-## First deliverable and later validation
-
-Produce a pinned source/dependency map, evidence-backed parity matrix, proposed
-addon boundaries and one bounded implementation task. Do not rewrite Kosh or
-Conio during orientation. Implementation requires an assigned isolated checkout.
-Later checks should cover command/input behavior, ownership/init/shutdown,
-existing consumers and target link/run behavior; avoid a large generic harness.
-Keep source, host, SH-4, emulator and hardware evidence separate. Maintain the
-assigned private handoff, not other lanes' records.
+- [KOSH](../../addons/libkosh/README.md) owns command contexts and the
+  dropdown. Conio owns the editor, optional output routing, shared canvas
+  and atlas render-ticket lifetime.
+- [KUI](../../addons/libKUI/README.md) owns window order, input
+  capture and widgets. See `addons/include/dc/kui.h`. The optional dialog
+  and inspector helpers use caller storage. Keep borrowed texture bindings
+  valid through scene completion. Inspectors sample existing subsystems. Keep KUI and KOSH
+  independently linkable with Conio. Only the optional `dc/kui_kosh.h`
+  includes both interfaces.
+- [Signal Lab](../../examples/dreamcast/conio/desktop/) owns input routing,
+  the command bindings, scene/list boundaries and tracked finish.
+- Run `gmake -C tests/console-ui-test test` for host checks. Rebuild the
+  affected addons and standalone examples before target tests. Verify
+  key translation, held-button handoff, modal capture and resource retirement
+  separately from a successful link. Coordinate PVR and Maple changes with
+  those owners. Do not introduce a second frame owner or input worker.

@@ -5,13 +5,13 @@
  */
 
 #include <ctype.h>
+#include <errno.h>
+#include <kos/mutex.h>
 #include <dirent.h>
 #include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#include <sys/queue.h>
 
 #include <arch/arch.h>
 #include <dc/video.h>
@@ -20,38 +20,21 @@
 #include "builtin.h"
 #include "chdir.h"
 #include "kosh.h"
+#include "command_internal.h"
 
-typedef struct builtin {
-    SLIST_ENTRY(builtin)    list;
+/* The standalone adapter serializes registry operations and dispatch. */
+static kosh_context_t *builtins;
+static mutex_t builtin_lock = RECURSIVE_MUTEX_INITIALIZER;
 
-    const char *command;
-    const char *desc;
-
-    void (*handler)(int argc, char *argv[]);
-} builtin_t;
-
-static SLIST_HEAD(builtin_list, builtin) builtins;
+static void builtin_output(void *data, const char *text, size_t length) {
+    (void)data;
+    while(length--) conio_putch((unsigned char)*text++);
+}
 
 /* print command list/desc */
 static void builtin_help(int argc, char *argv[]) {
-    builtin_t *b;
-
-    if (argc > 1) {
-        SLIST_FOREACH(b, &builtins, list) {
-            if (strcmp(argv[1], b->command) == 0) {
-                conio_printf("%s - %s\n", b->command, b->desc);
-                return;
-            }
-        }
-    } else {
-        conio_printf("KOSH commands:\n  ");
-
-        SLIST_FOREACH(b, &builtins, list) {
-            conio_printf("%s ", b->command);
-        }
-
-        conio_printf("\nType 'help command' for a description.\n");
-    }
+    if(kosh_command_help(builtins, argc > 1 ? argv[1] : NULL) < 0)
+        conio_putstr("Unknown command\n");
 }
 
 /* exit the shell */
@@ -64,7 +47,7 @@ static void builtin_exit(int argc, char *argv[]) {
 
 /* list the contents of the directory */
 static void builtin_ls(int argc, char *argv[]) {
-    dirent_t *ent;
+    const dirent_t *ent;
     uint32_t hnd;
     char dir[NAME_MAX];
     int lflag;
@@ -386,79 +369,82 @@ static void builtin_sshot(int argc, char *argv[]) {
 #endif
 
 
-/* try to run a builtin command, return 0 if there is no such builtin */
-int kosh_builtin_command(int argc, char *argv[]) {
-    builtin_t *b;
-
-    SLIST_FOREACH(b, &builtins, list) {
-        if (strcmp(argv[0], b->command) == 0) {
-            b->handler(argc, argv);
-            return 1;
-        }
-    }
-
-    return 0;
-}
-
-void kosh_builtin_add(const char *cmd, const char *helpmsg, void (*handler)(int argc, char *argv[])) {
-    builtin_t *b;
-
-    b = (builtin_t *)calloc(1, sizeof(builtin_t));
-    b->command = cmd;
-    b->desc = helpmsg;
-    b->handler = handler;
-
-    SLIST_INSERT_HEAD(&builtins, b, list);
+/* Registry wrappers preserve the public standalone entry points. */
+void kosh_builtin_add(const char *cmd, const char *helpmsg,
+                      void (*handler)(int argc, char *argv[])) {
+    if(mutex_lock(&builtin_lock) < 0) return;
+    if(!builtins) errno = ENODEV;
+    else kosh_command_register_legacy(builtins, cmd, helpmsg, handler);
+    mutex_unlock(&builtin_lock);
 }
 
 void kosh_builtin_remove(const char *cmd) {
-    builtin_t *b;
+    if(mutex_lock(&builtin_lock) < 0) return;
+    if(!builtins) errno = ENODEV;
+    else kosh_command_unregister(builtins, cmd);
+    mutex_unlock(&builtin_lock);
+}
 
-    SLIST_FOREACH(b, &builtins, list) {
-        if(strcmp(cmd, b->command) == 0) {
-            SLIST_REMOVE(&builtins, b, builtin, list);
-            free(b);
-        }
-    }
+int kosh_builtin_line(const char *line) {
+    int result;
+    if(mutex_lock(&builtin_lock) < 0) return -1;
+    if(!builtins) { errno = ENODEV; result = -1; }
+    else result = kosh_execute_line(builtins, line);
+    mutex_unlock(&builtin_lock);
+    return result;
 }
 
 /* Setup all our builtins */
-void kosh_builtins_init(void) {
-    SLIST_INIT(&builtins);
-
-    /* table of the builtin commands, their help mesg,  and their handler funcs */
-    kosh_builtin_add("help",    "Hmm...",                           builtin_help);
-    kosh_builtin_add("exit",    "Exit kosh",                        builtin_exit);
-    kosh_builtin_add("ls",      "List contents of directories",     builtin_ls);
-    kosh_builtin_add("cd",      "Change directory",                 builtin_cd);
-    kosh_builtin_add("pwd",     "Print the current directory",      builtin_pwd);
-    kosh_builtin_add("clear",   "Clear the screen",                 builtin_clear);
-    kosh_builtin_add("echo",    "Echo text to the console",         builtin_echo);
-    kosh_builtin_add("cat",     "Display text files to the console",    builtin_cat);
-    kosh_builtin_add("hd",      "Dump files as hex to the console", builtin_hd);
-    kosh_builtin_add("cp",      "Copy files",                       builtin_cp);
-    kosh_builtin_add("rm",      "Remove files",                     builtin_rm);
-    kosh_builtin_add("mkdir",   "Create a directory",               builtin_mkdir);
-    kosh_builtin_add("rmdir",   "Delete a directory",               builtin_rmdir);
-    kosh_builtin_add("theme",   "Change the console color theme",   builtin_theme);
-    kosh_builtin_add("menu",    "Exit KOS to the bios menus",       builtin_menu);
-    kosh_builtin_add("mount_romdisk", "Mount a romdisk image",      builtin_mount_romdisk);
-    kosh_builtin_add("threads", "Get a list of running threads",    builtin_threads);
-    kosh_builtin_add("mstats",  "Get memory statistics",            builtin_mstats);
-    kosh_builtin_add("die",     "Call arch_exit()",                 builtin_die);
+int kosh_builtins_init(void) {
+    static const struct {
+        const char *name, *help;
+        void (*handler)(int, char *[]);
+    } commands[] = {
+        {"help", "Hmm...", builtin_help},
+        {"exit", "Exit kosh", builtin_exit},
+        {"ls", "List contents of directories", builtin_ls},
+        {"cd", "Change directory", builtin_cd},
+        {"pwd", "Print the current directory", builtin_pwd},
+        {"clear", "Clear the screen", builtin_clear},
+        {"echo", "Echo text to the console", builtin_echo},
+        {"cat", "Display text files to the console", builtin_cat},
+        {"hd", "Dump files as hex to the console", builtin_hd},
+        {"cp", "Copy files", builtin_cp},
+        {"rm", "Remove files", builtin_rm},
+        {"mkdir", "Create a directory", builtin_mkdir},
+        {"rmdir", "Delete a directory", builtin_rmdir},
+        {"theme", "Change the console color theme", builtin_theme},
+        {"menu", "Exit KOS to the bios menus", builtin_menu},
+        {"mount_romdisk", "Mount a romdisk image", builtin_mount_romdisk},
+        {"threads", "Get a list of running threads", builtin_threads},
+        {"mstats", "Get memory statistics", builtin_mstats},
+        {"die", "Call arch_exit()", builtin_die},
 #ifdef _arch_dreamcast
-    kosh_builtin_add("sshot",   "Make a screen shot",               builtin_sshot);
+        {"sshot", "Make a screen shot", builtin_sshot},
 #endif
+    };
+    size_t i;
+    if(mutex_lock(&builtin_lock) < 0) return -1;
+    if(builtins) { mutex_unlock(&builtin_lock); errno = EBUSY; return -1; }
+    builtins = kosh_context_create(builtin_output, NULL);
+    if(!builtins) { mutex_unlock(&builtin_lock); return -1; }
+    for(i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
+        if(kosh_command_register_legacy(builtins, commands[i].name,
+                                       commands[i].help, commands[i].handler) < 0) {
+            int error = errno;
+            kosh_context_destroy(builtins);
+            builtins = NULL;
+            mutex_unlock(&builtin_lock);
+            errno = error;
+            return -1;
+        }
+    }
+    mutex_unlock(&builtin_lock);
+    return 0;
 }
 
-/* Kill our list */
 void kosh_builtins_shutdown(void) {
-    builtin_t *c, *n;
-
-    SLIST_FOREACH_SAFE(c, &builtins, list, n) {
-        SLIST_REMOVE(&builtins, c, builtin, list);
-        free(c);
-    }
-
-    SLIST_INIT(&builtins);
+    if(mutex_lock(&builtin_lock) < 0) return;
+    if(builtins && kosh_context_destroy(builtins) == 0) builtins = NULL;
+    mutex_unlock(&builtin_lock);
 }

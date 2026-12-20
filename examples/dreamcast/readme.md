@@ -141,6 +141,7 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [adventure](conio/adventure/) — Play a text adventure and save progress to a file
   - [basic](conio/basic/) — Read a line of console input
   - [conio_dbgio](conio/conio_dbgio/) — Route debug logging to the console
+  - [Signal Lab](conio/desktop/) — Control a waveform with KUI and a dropdown KOSH console
   - [kosh](conio/kosh/) — Run an interactive command shell
   - [wump](conio/wump/) — Play a text game using console commands
 

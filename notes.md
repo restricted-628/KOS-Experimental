@@ -349,6 +349,11 @@ provenance and licenses; do not describe a source import as a history merge.
 Anchors: `doc/agents/console-kosh.md`, `addons/libkosh/README.md` and
 `addons/libconio/README.md`.
 
+**Integration, 2026-12-20:** KOSH owns the command console. libKUI owns
+windows, controls and inspectors. Both use Conio for input and drawing.
+The application owns the frame loop and may use either library alone.
+See [Signal Lab](examples/dreamcast/conio/desktop/README.md).
+
 ## Graphics ownership and naming (2026-12-19)
 
 The Dreamcast PVR driver owns device state, TA submission, VRAM and

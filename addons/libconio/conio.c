@@ -8,6 +8,7 @@
 */
 
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
@@ -28,6 +29,24 @@ char conio_virtscr[CONIO_NUM_ROWS][CONIO_NUM_COLS];
 /* Our modes */
 int conio_ttymode = CONIO_TTY_NONE, conio_inputmode = CONIO_INPUT_NONE;
 int conio_theme = CONIO_THEME_PLAIN;
+
+static conio_output_t output_sink;
+static void *output_data;
+
+int conio_output_bind(conio_output_t sink, void *data) {
+    if(!sink) { errno = EINVAL; return -1; }
+    if(output_sink || conio_ttymode != CONIO_TTY_NONE) { errno = EBUSY; return -1; }
+    output_data = data;
+    output_sink = sink;
+    return 0;
+}
+
+int conio_output_unbind(conio_output_t sink, void *data) {
+    if(!sink || output_sink != sink || output_data != data) { errno = EINVAL; return -1; }
+    output_sink = NULL;
+    output_data = NULL;
+    return 0;
+}
 
 /* freeze/thaw mutex */
 static semaphore_t ft_mutex;
@@ -248,6 +267,11 @@ void conio_setch(int ch) {
 
 /* put a character at the cursor and move the cursor */
 void conio_putch(int ch) {
+    if(output_sink) {
+        char byte = (char)ch;
+        output_sink(output_data, &byte, 1);
+        return;
+    }
     switch (conio_ttymode) {
         case CONIO_TTY_PVR:
             switch (ch) {
@@ -287,6 +311,10 @@ void conio_putch(int ch) {
 
 /* put a string of characters */
 void conio_putstr(char *str) {
+    if(output_sink) {
+        output_sink(output_data, str, strlen(str));
+        return;
+    }
     while (*str != '\0') {
         conio_putch(*str++);
     }
@@ -294,14 +322,14 @@ void conio_putstr(char *str) {
 
 /* a printfish function */
 int conio_printf(const char *fmt, ...) {
-    char buff[512]; /* buffer overflow waiting to happen.... I'll add a vsnprintf func later */
+    char buff[512];
     va_list args;
     int i;
 
     va_start(args, fmt);
-    i = vsprintf(buff, fmt, args);
+    i = vsnprintf(buff, sizeof(buff), fmt, args);
 
-    if (conio_ttymode != CONIO_TTY_NONE)
+    if (i > 0 && (output_sink || conio_ttymode != CONIO_TTY_NONE))
         conio_putstr(buff);
 
     va_end(args);
@@ -378,6 +406,7 @@ static void *conio_thread(void *param) {
 
 /* initialize the console I/O stuffs */
 int conio_init(int ttymode, int inputmode) {
+    if(output_sink) { errno = EBUSY; return -1; }
     conio_ttymode = ttymode;
     conio_inputmode = inputmode;
 
@@ -422,6 +451,7 @@ int conio_init(int ttymode, int inputmode) {
 }
 
 int conio_shutdown(void) {
+    if(conio_ttymode == CONIO_TTY_NONE) { errno = ENODEV; return -1; }
     /* shutup our thread */
     conio_exit = 1;
 

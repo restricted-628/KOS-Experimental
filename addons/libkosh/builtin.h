@@ -7,9 +7,9 @@
 #define _KOSH_BUILTIN_H
 
 /* the func */
-int kosh_builtin_command(int argc, char *argv[]);
+int kosh_builtin_line(const char *line);
 
-void kosh_builtins_init(void);
+int kosh_builtins_init(void);
 void kosh_builtins_shutdown(void);
 
 #endif  /* _KOSH_BUILTIN_H */

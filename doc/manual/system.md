@@ -93,4 +93,4 @@ Measure a repeatable interval with [performance counters](../../kernel/arch/drea
 | Unexpected arithmetic or layout after updating | Rebuild every consumer of inline functions and public structures, including loadable modules. |
 | Failure after loading the ELF | Capture a [stack trace](../../examples/dreamcast/basic/stacktrace) or use the [debugger example](../../examples/dreamcast/basic/gdb_breaking). Resolve addresses against the matching unstripped ELF. |
 
-Use [Conio](../../addons/libconio/README.md) for terminal I/O and [Kosh](../../addons/libkosh/README.md) for a command shell. See the [addon catalog](../../addons/readme.md) for explicit builds and the [utility catalog](../../utils/readme.md) for host tools.
+Use [Conio](../../addons/libconio/README.md) for terminal I/O and [Kosh](../../addons/libkosh/README.md) for a command shell. [Signal Lab](../../examples/dreamcast/conio/desktop/) combines an in-game KOSH dropdown with [KUI](../../addons/libKUI/README.md) controls in one application-owned PVR scene. See the [addon catalog](../../addons/readme.md) for explicit builds and the [utility catalog](../../utils/readme.md) for host tools.

@@ -40,7 +40,7 @@ without claiming a new per-path recount.
 | [libPVR, Chunk, animation, rendering styles and SH4DER effects](graphics3d.md) | Graphics | 233 |
 | [Assets, textures, compression and host converters](assets-compression.md) | Graphics + storage | 168 |
 | [LZ4 Dreamcast addon and decode adapters](lz4-addon.md) | LZ4 addon | Subset of assets above |
-| [Interactive console support through Kosh and Conio](console-kosh.md) | Kosh addon | New scope; not recounted |
+| [Kosh, Conio and KUI UI](console-kosh.md) | Kosh addon | New scope; not recounted |
 | [SH4ZAM dependency and math contracts](sh4zam.md) | Graphics + fibers | 41 |
 | [Startup, expansion probes and serial/debug paths](platform-serial.md) | Kernel/platform | 31 |
 

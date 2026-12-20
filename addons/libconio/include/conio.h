@@ -11,6 +11,7 @@
 #define __CONIO_CONIO_H
 
 #include <sys/cdefs.h>
+#include <stddef.h>
 __BEGIN_DECLS
 
 /* some defines */
@@ -33,6 +34,14 @@ extern char conio_virtscr[CONIO_NUM_ROWS][CONIO_NUM_COLS];
 #endif
 
 /* functions */
+/* Optional caller-driven sink for putch, putstr and printf. Mutually
+   exclusive with conio_init. Serialize on one thread. The sink consumes
+   exactly length bytes before returning and must not reenter Conio.
+   Unbind the same pair before releasing data. No worker is started. */
+typedef void (*conio_output_t)(void *data, const char *text, size_t length);
+int conio_output_bind(conio_output_t sink, void *data);
+int conio_output_unbind(conio_output_t sink, void *data);
+
 void conio_scroll(void);
 void conio_deadvance_cursor(void);
 void conio_advance_cursor(void);

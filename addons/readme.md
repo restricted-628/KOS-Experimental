@@ -14,10 +14,11 @@ The [aggregate Makefile](Makefile) discovers packages by `kos/$(KOS_ARCH).cnf`. 
 | [libkosext2fs](libkosext2fs/) | Aggregate | ext2 filesystem |
 | [libkosfat](libkosfat/) | Aggregate | FAT filesystem |
 | [libkosgcov](libkosgcov/) | Aggregate | Coverage instrumentation |
-| [libkosh](libkosh/README.md) | Aggregate | Interactive shell |
+| [libkosh](libkosh/README.md) | Aggregate | Standalone shell and in-game dropdown |
 | [libkosoverlay](libkosoverlay/README.md) | Explicit | Resident overlay runtime |
 | [libkosutils](libkosutils/) | Aggregate | Image, spline and configuration helpers |
 | [liblz4](liblz4/README.md) | Aggregate | Compression, decoding and bounded services |
+| [libKUI](libKUI/README.md) | Aggregate | KallistiOS UI for windows, dialogs and controls |
 | [libnavi](libnavi/) | Aggregate | Navi flash and ATA support |
 | [libppp](libppp/) | Aggregate | Point-to-point networking |
 | [libpthread](libpthread/) | Aggregate | POSIX thread support |

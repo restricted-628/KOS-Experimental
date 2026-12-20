@@ -8,6 +8,7 @@
 #define __KOSH_KOSH_H
 
 #include <sys/cdefs.h>
+#include <kosh/command.h>
 __BEGIN_DECLS
 
 /** Call to begin a KOSH thread on the currently open conio. Assumes
@@ -17,7 +18,8 @@ int kosh_init(void);
 /** Call to terminate the KOSH thread on the currently open conio. */
 void kosh_shutdown(void);
 
-/** Call to add a built-in command to the shell. */
+/** Legacy registry wrapper: copies name/help, reports failure in errno.
+    Duplicate names fail with EEXIST. Not an IRQ API. */
 void kosh_builtin_add(const char *cmd, const char *helpmsg, void (*handler)(int argc, char *argv[]));
 
 /** Call to remove an added built-in command from the shell. */
