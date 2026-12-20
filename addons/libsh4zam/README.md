@@ -9,7 +9,7 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`1365c49d0f194b0c7df8824abfd0566e48cbc10f`, from
+`45f723434085cd7554645fbadc34d103cd21310d`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
@@ -21,8 +21,13 @@ Use `shz_memmove` or `shz::memmove` when ranges can overlap. Keep
 addressable `(shz_memcpy)`, `(shz_memset)` and `(shz_memmove)` functions.
 The SDK leaves the standard libc symbols in place.
 
-The upstream headers now default `SHZ_MEMCPY_SMALL` and `SHZ_MEMSET_SMALL`
-to 1 when optimizing for size and 0 otherwise. Define either value before
+At `45f72343`, SH-4 assembly dispatches runtime-sized moves. The C macro
+and C++ template can inline constant moves of 4, 8, 12 or 16 bytes when
+both pointer types guarantee at least four-byte alignment. This path
+also applies when `SHZ_MEMMOVE_SMALL` is enabled.
+
+`SHZ_MEMCPY_SMALL`, `SHZ_MEMSET_SMALL` and `SHZ_MEMMOVE_SMALL` default
+to 1 when optimizing for size and 0 otherwise. Define each option before
 including the headers to override that choice. Rebuild inline consumers
 when changing options or updating the pin.
 

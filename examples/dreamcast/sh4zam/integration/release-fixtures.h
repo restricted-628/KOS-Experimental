@@ -208,7 +208,7 @@ static bool verify_fill(void) {
     return true;
 }
 
-static bool verify_release_memory(void) {
+static bool verify_copies(void) {
     uint8_t source[288] __attribute__((aligned(32)));
     uint8_t destination[288] __attribute__((aligned(32)));
 
@@ -260,19 +260,38 @@ static bool verify_release_memory(void) {
             }
         }
     }
-    /* Compare against the untouched source, including both guard regions.
-       Straddle the small-copy threshold in each direction. */
+    return true;
+}
+
+static bool verify_moves(void) {
+    /* The aligned constant-size path must read all words before storing
+       across an overlapping source. Check the return value and both guards. */
+    uint32_t words[] = {0, 1, 2, 3, 4, 5, 6};
+    const uint32_t expected[] = {0, 1, 1, 2, 3, 4, 6};
+    if(shz_memmove(words + 2, words + 1, 16) != words + 2 ||
+       memcmp(words, expected, sizeof(words)))
+        return false;
+
+    /* Keep the larger buffers off the game stack. Compare both directions
+       with an untouched copy across the SH-4 dispatch boundaries. */
+    static uint8_t source[2049 + 32] __attribute__((aligned(32)));
+    static uint8_t destination[sizeof(source)] __attribute__((aligned(32)));
+    for(size_t i = 0; i < sizeof(source); ++i)
+        source[i] = (uint8_t)(i * 37u + (i >> 8) + 11u);
+
     static const uint16_t lengths[] = {
-        0, 1, 2, 3, 7, 15, 16, 31, 32, 33, 63, 64, 65, 127, 193, 255, 256, 257
+        0, 1, 2, 3, 7, 15, 16, 31, 32, 33, 63, 64, 65, 127, 193,
+        255, 256, 257, 511, 512, 513, 2047, 2048, 2049
     };
     for(size_t src = 1; src <= 16; ++src) {
         for(size_t dst = 1; dst <= 16; ++dst) {
             for(size_t n = 0; n < sizeof(lengths) / sizeof(lengths[0]); ++n) {
                 size_t bytes = lengths[n];
-                memcpy(destination, source, sizeof(source));
+                size_t span = bytes < 256 ? 288 : bytes + 32;
+                memcpy(destination, source, span);
                 if(shz_memmove(destination + dst, destination + src, bytes) != destination + dst)
                     return false;
-                for(size_t i = 0; i < sizeof(destination); ++i) {
+                for(size_t i = 0; i < span; ++i) {
                     size_t index = i >= dst && i - dst < bytes ? src + (i - dst) : i;
                     if(destination[i] != source[index]) {
                         printf("SH4ZAM move mismatch src=%u dst=%u bytes=%u at=%u\n",
@@ -283,7 +302,11 @@ static bool verify_release_memory(void) {
             }
         }
     }
-    return verify_fill();
+    return true;
+}
+
+static bool verify_release_memory(void) {
+    return verify_copies() && verify_fill() && verify_moves();
 }
 
 static bool verify_release_math(void) {

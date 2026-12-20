@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — SH4ZAM move dispatch
+
+- Advance the SH4ZAM pin from `1365c49d` to `45f72343` for SH-4 move
+  dispatch, revised backward loops and inline aligned moves up to 16 bytes.
+  Rebuild the archive and its callers together. Size-optimized builds
+  select `SHZ_MEMMOVE_SMALL` by default.
+- Extend the shared host and Dreamcast move checks through 2049 bytes.
+
 ## 2026-12-20 — KUI developer tools and optional system tracing
 
 - Rebuild Conio, KUI, KOSH and their callers for the updated public
