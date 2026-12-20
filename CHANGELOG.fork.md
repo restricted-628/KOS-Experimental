@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — KallistiOS through `06c34108`
+
+- Merge upstream from `f93b5899`. Initialize the non-thread Newlib state
+  after clearing BSS so its standard stream pointers survive startup.
+  The fork retains its early callback and boot error handling.
+- Query the default libgcc archive with `-O` in the second GCC build pass
+  to avoid passing an empty filename to older compilers.
+
 ## 2026-12-20 — AICA services and libSND
 
 - Build six firmware profiles, DSP presets and sound packs with the
