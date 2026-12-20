@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix='asq-owner-') as d:
  (t/'kos/irq.h').write_text('int irq_inside_int(void);\n')
  (t/'arch/timer.h').write_text('#include <stdint.h>\nuint64_t timer_ms_gettime64(void);\n')
  (t/'snd_iface_internal.h').write_text('#include <stdint.h>\nuint32_t snd_iface_observation_features(void);\nint snd_observation_session(uint32_t *);\nint snd_observation_bind_until(uint64_t,uint32_t *);\nint snd_iface_observation_read(uint32_t,void *,uint32_t);\nint snd_iface_observation_submit(void *,uint32_t,uint64_t);\n')
- cmd=[os.environ.get('CC','cc'),'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wconversion','-pedantic','-I'+str(t),'-I'+str(arm),'-I'+str(root/'kernel/arch/dreamcast/include'),'-include',str(root/'utils/sound-observation-test/stubs/types.h')]
+ cmd=[os.environ.get('CC','cc'),'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wconversion','-pedantic','-I'+str(t),'-I'+str(arm),'-I'+str(root/'kernel/arch/dreamcast/include'),'-include',str(root/'tests/sound-observation-test/stubs/types.h')]
  cmd += [str(r/(name+'.c')) for name in ['owner-test','owner','client','wire','catalog','asq']]+[str(arm/'aica_sequence.c'),'-o',str(t/'test')]
  if '--sanitize' in sys.argv:cmd+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
  subprocess.run(cmd,check=True)

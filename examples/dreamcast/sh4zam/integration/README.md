@@ -18,7 +18,7 @@ matrix/vector types and SH4ZAM types. New performance-sensitive graphics code
 should keep SH4ZAM types throughout its transform pipeline and convert only at
 an established API boundary.
 
-The shared `utils/animation-test/matrix-fixtures.h` fixture also checks:
+The shared `tests/animation-test/matrix-fixtures.h` fixture also checks:
 
 - Non-unit quaternions, rotation order, nonuniform/negative/zero scales, and
   translation against independently tabulated TRS matrices.
@@ -37,7 +37,7 @@ possible inputs. Success prints an additional line:
 SH4ZAM TRS, rolled camera, compose aliasing, XMTRX: PASS
 ```
 
-The shared `utils/pvr-deform-test/skin-fixtures.h` tests fixed-four and
+The shared `tests/pvr-deform-test/skin-fixtures.h` tests fixed-four and
 variable-span skinning against independent double-precision arithmetic.
 It covers nonsymmetric position/normal matrices, normalized weight blending,
 in-place output, inactive weights, output guards, rejected inputs, and XMTRX
@@ -143,7 +143,7 @@ checked path, and XMTRX remains unchanged after every draw. Success adds:
 Admitted modifier triangles, rejection, XMTRX: PASS
 ```
 
-The shared `utils/pvr-chunk-cache-test/toon-draw-fixtures.h` compares ordinary
+The shared `tests/pvr-chunk-cache-test/toon-draw-fixtures.h` compares ordinary
 toon and outline checked/admitted paths across smooth, flat, and IGNORE_LIGHT
 strips, all three clipping policies, inside/intersecting/outside geometry, and
 all resolver/vertex-policy/profile-policy combinations. It checks output bytes,
@@ -279,10 +279,10 @@ The host correctness lane runs the same datasets, oracle and scheduling without
 timers or simulated accelerator state. From the repository root:
 
 ```sh
-make -C utils/skin-bench-test -B test CC=gcc-14
-make -C utils/skin-bench-test -B test CC=gcc-14 HOST_CSTD=c23 HOST_PEDANTIC=-pedantic
-make -C utils/skin-bench-test -B test CC=clang HOST_CSTD=c2x HOST_PEDANTIC=-pedantic
-make -C utils/skin-bench-test -B test CC=clang CFLAGS='-O1 -g -std=gnu17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer'
+make -C tests/skin-bench-test -B test CC=gcc-14
+make -C tests/skin-bench-test -B test CC=gcc-14 HOST_CSTD=c23 HOST_PEDANTIC=-pedantic
+make -C tests/skin-bench-test -B test CC=clang HOST_CSTD=c2x HOST_PEDANTIC=-pedantic
+make -C tests/skin-bench-test -B test CC=clang CFLAGS='-O1 -g -std=gnu17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer'
 ```
 
 Success ends with:
@@ -338,10 +338,10 @@ RESULT: PASS (matrix composition comparison; production unchanged)
 From the repository root, host correctness lanes are:
 
 ```sh
-make -C utils/matrix-compose-test -B test CC=gcc-14
-make -C utils/matrix-compose-test -B test CC=gcc-14 HOST_CSTD=c23 HOST_PEDANTIC=-pedantic
-make -C utils/matrix-compose-test -B test CC=clang HOST_CSTD=c2x HOST_PEDANTIC=-pedantic
-make -C utils/matrix-compose-test -B test CC=clang CFLAGS='-O1 -g -std=gnu17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer'
+make -C tests/matrix-compose-test -B test CC=gcc-14
+make -C tests/matrix-compose-test -B test CC=gcc-14 HOST_CSTD=c23 HOST_PEDANTIC=-pedantic
+make -C tests/matrix-compose-test -B test CC=clang HOST_CSTD=c2x HOST_PEDANTIC=-pedantic
+make -C tests/matrix-compose-test -B test CC=clang CFLAGS='-O1 -g -std=gnu17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer'
 ```
 
 The shared host runner discovers this suite automatically. The pinned upstream

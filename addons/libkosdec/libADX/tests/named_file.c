@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Joseph Black and Kyle Mayer */
 /* Adapter fault/ownership tests. Actual VFS detach semantics are tested in
-   utils/vm-test, not established by the backend model below. */
+   tests/vm-test, not established by the backend model below. */
 #include <kosdec/adx_named_file.h>
 #include <kos/fs.h>
 #include <kos/thread.h>

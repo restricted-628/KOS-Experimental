@@ -39,9 +39,9 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/g1-bus-test` — candidate `make -C utils/g1-bus-test test` in an assigned checkout.
-- `utils/gdrom-spi-test` — candidate `make -C utils/gdrom-spi-test test` in an assigned checkout.
-- `utils/dma-memory-test` — candidate `make -C utils/dma-memory-test test` in an assigned checkout.
+- `tests/g1-bus-test` — candidate `make -C tests/g1-bus-test test` in an assigned checkout.
+- `tests/gdrom-spi-test` — candidate `make -C tests/gdrom-spi-test test` in an assigned checkout.
+- `tests/dma-memory-test` — candidate `make -C tests/dma-memory-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

@@ -36,12 +36,12 @@ unused graphics code.
 Host tools that compile sources directly should use `addons/libPVR/src`
 and add `addons/include` alongside the architecture headers. Public headers
 live in [addons/include/dc](../include/dc). Run
-`python3 utils/check-pvr-math.py` after building to check archive ownership,
+`python3 tests/check-pvr-math.py` after building to check archive ownership,
 private state access and direct math imports.
 
 [Chunk](../../doc/manual/chunk.md#chunk-model-streams) is the model family. Existing
 `pvr_chunk_*` APIs and stored asset formats are unchanged. The SH4DER
 [Chunk example](../../examples/dreamcast/pvr/sh4der_chunk) and
-[effects tests](../../utils/sh4der-chunk-effects-test) use the new name.
+[effects tests](../../tests/sh4der-chunk-effects-test) use the new name.
 Compact VQ codebooks and compact skinning palettes still describe distinct
 storage layouts.

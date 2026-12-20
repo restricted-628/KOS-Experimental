@@ -7,10 +7,10 @@
 CC ?= cc
 PYTHON ?= python3
 CFLAGS ?= -O2
-include ../Makefile.host-test
+include ../Makefile.host
 include ../Makefile.host-lz4
 CFLAGS += $(HOST_LZ4_WARNINGS)
-CPPFLAGS += -Iinclude -I../pvr-chunk-render-test/include \
+CPPFLAGS += -Iinclude -I../host/chunk/include \
             -I../../kernel/arch/dreamcast/include \
             -I../../addons/include -I../pvrtex
 LDLIBS += -lm

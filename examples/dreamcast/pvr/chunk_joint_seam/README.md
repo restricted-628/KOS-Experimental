@@ -20,7 +20,7 @@ clear color along the sampled interior of the seam. It also checks the actual
 UVs and normals delivered to the Chunk callback. Expected console marker:
 `CHUNK JOINT SEAM RTT PASS poses=7`. Enable RTT CPU readback if using Flycast.
 
-`make -C utils/pvr-chunk-skin-test test` also runs the CPU fixture with the
+`make -C tests/pvr-chunk-skin-test test` also runs the CPU fixture with the
 software math backend. It checks that the two bones would separate the mapped
 vertices without the seam, that their final positions match exactly, and that
 the independently posed normals, authored UVs, source bytes, and guards survive.

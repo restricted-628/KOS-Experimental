@@ -36,11 +36,11 @@ Use the public headers and example contracts; no complete standalone component g
 
 Host test directories with inspected Makefile targets:
 
-- `utils/vmu-bank-test` — candidate `make -C utils/vmu-bank-test test` in an assigned checkout.
-- `utils/vmu-storage-test` — candidate `make -C utils/vmu-storage-test test` in an assigned checkout.
-- `utils/vmufs-image-test` — candidate `make -C utils/vmufs-image-test test` in an assigned checkout.
-- `utils/vmufs-maintenance-test` — candidate `make -C utils/vmufs-maintenance-test test` in an assigned checkout.
-- `utils/vmufs-validate-test` — candidate `make -C utils/vmufs-validate-test test` in an assigned checkout.
+- `tests/vmu-bank-test` — candidate `make -C tests/vmu-bank-test test` in an assigned checkout.
+- `tests/vmu-storage-test` — candidate `make -C tests/vmu-storage-test test` in an assigned checkout.
+- `tests/vmufs-image-test` — candidate `make -C tests/vmufs-image-test test` in an assigned checkout.
+- `tests/vmufs-maintenance-test` — candidate `make -C tests/vmufs-maintenance-test test` in an assigned checkout.
+- `tests/vmufs-validate-test` — candidate `make -C tests/vmufs-validate-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

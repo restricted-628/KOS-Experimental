@@ -11,5 +11,5 @@ never establishes that a sample may be freed. Handle generations never wrap;
 exhausted slots remain unavailable until runtime restart.
 
 Build with the checkout's environment and `make`; run with `make run`.
-The host fixture in `utils/sound-port-test` additionally exercises private
+The host fixture in `tests/sound-port-test` additionally exercises private
 transactional priority admission, including failed submission and exhaustion.

@@ -114,7 +114,7 @@ order. Each descriptor contains the 32-bit offset from PAL1, 16-bit color
 count, 8-bit bank and one zero byte. Non-indexed descriptors are zero.
 Little-endian ARGB8888 arrays follow in order with zero padding to 32 bytes.
 
-Run `gmake -C utils/pvr-chunk-texture-asset-test test-archive` for the host
+Run `gmake -C tests/pvr-chunk-texture-asset-test test-archive` for the host
 round trip. With the Dreamcast environment active and KOS rebuilt, the
 `archive-dreamcast` target builds `.build/archive-test.elf` for VRAM readback.
 

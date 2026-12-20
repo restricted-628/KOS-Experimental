@@ -51,7 +51,7 @@ Start with [your first build](manual/system.md#first-build) and the [eight start
 
 With the [environment active](manual/system.md), run `gmake docs` from the SDK root using Doxygen. Open `doc/reference/html/index.html`. Use **Topics** to browse a family of calls, **Files** to inspect a header and search for an exact function or type. To use the manual offline, keep the entire generated HTML directory. The generated manual links directly to the local API reference. Links to example directories and other repository files open GitHub. The Markdown edition uses checkout-relative paths.
 
-[Frequently asked questions](FAQ.md) · [Addon catalog](../addons/readme.md) · [Examples](../examples/dreamcast/readme.md) · [Utilities](../utils/readme.md) · [Licensing](LICENSE.md)
+[Frequently asked questions](FAQ.md) · [Addon catalog](../addons/readme.md) · [Examples](../examples/dreamcast/readme.md) · [Host tools](../utils/readme.md) · [SDK tests](../tests/README.md) · [Licensing](LICENSE.md)
 
 ## Maintenance records
 

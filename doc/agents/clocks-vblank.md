@@ -39,11 +39,11 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/rtc-test` — candidate `make -C utils/rtc-test test` in an assigned checkout.
-- `utils/posix-clock-test` — candidate `make -C utils/posix-clock-test test` in an assigned checkout.
-- `utils/tmu-channel-test` — candidate `make -C utils/tmu-channel-test test` in an assigned checkout.
-- `utils/vblank-handler-test` — candidate `make -C utils/vblank-handler-test test` in an assigned checkout.
-- `utils/fiber-vblank-test` — candidate `make -C utils/fiber-vblank-test test` in an assigned checkout.
+- `tests/rtc-test` — candidate `make -C tests/rtc-test test` in an assigned checkout.
+- `tests/posix-clock-test` — candidate `make -C tests/posix-clock-test test` in an assigned checkout.
+- `tests/tmu-channel-test` — candidate `make -C tests/tmu-channel-test test` in an assigned checkout.
+- `tests/vblank-handler-test` — candidate `make -C tests/vblank-handler-test test` in an assigned checkout.
+- `tests/fiber-vblank-test` — candidate `make -C tests/fiber-vblank-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

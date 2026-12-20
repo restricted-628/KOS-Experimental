@@ -22,7 +22,7 @@ rain-test: rain.c test.c rain.h $(PARTICLE)
 	$(HOST_CC) $(HOST_FLAGS) -std=gnu17 -Wall -Wextra -Werror \
 	    -ffunction-sections -fdata-sections $(HOST_GC_SECTIONS) \
 	    -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD -isystem $(KOS_BASE)/addons/include \
-	    -I$(KOS_BASE)/utils/pvr-geometry-test/include -I$(KOS_BASE)/kernel/arch/dreamcast/include \
+	    -I$(KOS_BASE)/utils/host/geometry/include -I$(KOS_BASE)/kernel/arch/dreamcast/include \
 	    test.c rain.c $(PARTICLE) -lm -o $@
 
 clean:

@@ -38,10 +38,10 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/asic-event-test` — candidate `make -C utils/asic-event-test test` in an assigned checkout.
-- `utils/g2dma-test` — candidate `make -C utils/g2dma-test test` in an assigned checkout.
-- `utils/dma-memory-test` — candidate `make -C utils/dma-memory-test test` in an assigned checkout.
-- `utils/irq-stack-test` — candidate `make -C utils/irq-stack-test test` in an assigned checkout.
+- `tests/asic-event-test` — candidate `make -C tests/asic-event-test test` in an assigned checkout.
+- `tests/g2dma-test` — candidate `make -C tests/g2dma-test test` in an assigned checkout.
+- `tests/dma-memory-test` — candidate `make -C tests/dma-memory-test test` in an assigned checkout.
+- `tests/irq-stack-test` — candidate `make -C tests/irq-stack-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

@@ -72,7 +72,7 @@ Keep the palette separate. Upload the returned image with
 `pvr_chunk_texture_image_upload` or use a matching KOS asynchronous
 surface request. Keep RAM until transfer retirement and the surface
 through the last render ticket. Do not twiddle cooked PTX1 data again.
-The [test](../../utils/sh4der-chunk-effects-test/chunk-test.c) shows both
+The [test](../../tests/sh4der-chunk-effects-test/chunk-test.c) shows both
 adapters and a Dreamcast-only DMA upload and readback.
 
 The standalone SH4DER queue uses Holly PVR-DMA, not KOS's channel-2
@@ -89,7 +89,7 @@ pause needs a matching resume. Keep job storage alive while jobs remain.
 For glow, draw from a separate ready pair while the next pair loads. Switch
 only after success and respect the previous pair's last render ticket.
 
-The optional `dma-bench.elf` target in `utils/sh4der-glow-test` compares
+The optional `dma-bench.elf` target in `tests/sh4der-glow-test` compares
 8 and 32 KiB uploads with a byte check on a standalone Dreamcast. It assumes
 exclusive channel 3 ownership and idle rendering and storage. The production
 batch continues to use the KOS texture and readback APIs.
@@ -208,7 +208,7 @@ retire later readers. Bind/rebind at resource boundaries and reset history on
 cuts, resize and PVR restart. Fog and global texture stride remain caller-owned.
 
 Host-bake static weights, crease AO, masks, LUTs and fixed geometry. Native
-checks under `utils/sh4der-*-test` cover original retained RTT fixtures and
+checks under `tests/sh4der-*-test` cover original retained RTT fixtures and
 Chunk poses; normal/sanitizer host checks, SH-4 links and emulator readback
 are separate from physical-hardware visibility and performance qualification.
 Glow feedback is an estimate after bilinear filtering/quantization/clipping;

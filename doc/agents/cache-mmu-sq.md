@@ -40,15 +40,15 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/cache-range-test` — candidate `make -C utils/cache-range-test test` in an assigned checkout.
-- `utils/cache-transition-test` — candidate `make -C utils/cache-transition-test test` in an assigned checkout.
-- `utils/cache-whole-test` — candidate `make -C utils/cache-whole-test test` in an assigned checkout.
-- `utils/icache-iix-test` — candidate `make -C utils/icache-iix-test test` in an assigned checkout.
-- `utils/itlb-reset-test` — candidate `make -C utils/itlb-reset-test test` in an assigned checkout.
-- `utils/mmu-page-test` — candidate `make -C utils/mmu-page-test test` in an assigned checkout.
-- `utils/vm-test` — actual VM/MMU production code with host platform substitutes, including executable ownership, publication, context and cleanup failures.
-- `utils/mmu-tlb-test` — candidate `make -C utils/mmu-tlb-test test` in an assigned checkout.
-- `utils/sq-test` — candidate `make -C utils/sq-test test` in an assigned checkout.
+- `tests/cache-range-test` — candidate `make -C tests/cache-range-test test` in an assigned checkout.
+- `tests/cache-transition-test` — candidate `make -C tests/cache-transition-test test` in an assigned checkout.
+- `tests/cache-whole-test` — candidate `make -C tests/cache-whole-test test` in an assigned checkout.
+- `tests/icache-iix-test` — candidate `make -C tests/icache-iix-test test` in an assigned checkout.
+- `tests/itlb-reset-test` — candidate `make -C tests/itlb-reset-test test` in an assigned checkout.
+- `tests/mmu-page-test` — candidate `make -C tests/mmu-page-test test` in an assigned checkout.
+- `tests/vm-test` — actual VM/MMU production code with host platform substitutes, including executable ownership, publication, context and cleanup failures.
+- `tests/mmu-tlb-test` — candidate `make -C tests/mmu-tlb-test test` in an assigned checkout.
+- `tests/sq-test` — candidate `make -C tests/sq-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

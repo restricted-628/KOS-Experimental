@@ -49,13 +49,13 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/pvr-chunk-asset-test` — candidate `make -C utils/pvr-chunk-asset-test test` in an assigned checkout.
-- `utils/pvr-chunk-resource-asset-test` — candidate `make -C utils/pvr-chunk-resource-asset-test test` in an assigned checkout.
-- `utils/pvr-chunk-texture-asset-test` — candidate `make -C utils/pvr-chunk-texture-asset-test test` in an assigned checkout.
-- `utils/pvr-chunk-uv-asset-test` — candidate `make -C utils/pvr-chunk-uv-asset-test test` in an assigned checkout.
-- `utils/pvr-texture-layout-test` — candidate `make -C utils/pvr-texture-layout-test test` in an assigned checkout.
-- `utils/pvr-residency-test` — candidate `make -C utils/pvr-residency-test test` in an assigned checkout.
-- `utils/lz4-adapter-test` — candidate `make -C utils/lz4-adapter-test test` in an assigned checkout.
+- `tests/pvr-chunk-asset-test` — candidate `make -C tests/pvr-chunk-asset-test test` in an assigned checkout.
+- `tests/pvr-chunk-resource-asset-test` — candidate `make -C tests/pvr-chunk-resource-asset-test test` in an assigned checkout.
+- `tests/pvr-chunk-texture-asset-test` — candidate `make -C tests/pvr-chunk-texture-asset-test test` in an assigned checkout.
+- `tests/pvr-chunk-uv-asset-test` — candidate `make -C tests/pvr-chunk-uv-asset-test test` in an assigned checkout.
+- `tests/pvr-texture-layout-test` — candidate `make -C tests/pvr-texture-layout-test test` in an assigned checkout.
+- `tests/pvr-residency-test` — candidate `make -C tests/pvr-residency-test test` in an assigned checkout.
+- `tests/lz4-adapter-test` — candidate `make -C tests/lz4-adapter-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

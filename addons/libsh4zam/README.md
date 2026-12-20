@@ -121,7 +121,7 @@ KOS revisions, run from the KOS root:
 ```sh
 git submodule sync -- addons/libsh4zam/upstream
 git submodule update --init --recursive
-python3 utils/check-sh4zam-source.py
+python3 tests/check-sh4zam-source.py
 ```
 
 The checker verifies the Git index's reviewed pinned revision, pristine source,

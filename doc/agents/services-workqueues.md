@@ -36,7 +36,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/workqueue-test` — candidate `make -C utils/workqueue-test test` in an assigned checkout.
+- `tests/workqueue-test` — candidate `make -C tests/workqueue-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

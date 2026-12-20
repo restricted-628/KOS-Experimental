@@ -6,7 +6,7 @@ all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 
-posix-clock.o: $(KOS_BASE)/utils/posix-clock-test/contract.h
+posix-clock.o: $(KOS_BASE)/tests/posix-clock-test/contract.h
 
 $(TARGET): $(OBJS) $(KOS_BASE)/lib/dreamcast/libkallisti.a
 	kos-cc -o $(TARGET) $(OBJS)

@@ -1213,7 +1213,7 @@ rather than forcing them through the model stream's signed fixed-point grid.
 
 ### Validation scope
 
-`utils/pvr-chunk-uv-asset-test` covers an independent fixed-CRC golden, unaligned
+`tests/pvr-chunk-uv-asset-test` covers an independent fixed-CRC golden, unaligned
 input, every truncation and single-byte corruption, repaired-CRC malformed
 fields, multiple/shared sources, lookup gaps, output preservation and aliases.
 It also validates actual PML1/model relationships, decodes coordinates, and
@@ -1432,7 +1432,7 @@ are allowed and need not be merged if material intent differs.
 
 ### Fixtures
 
-`utils/pvr-chunk-layer-test` checks an independent 96-byte golden with fixed
+`tests/pvr-chunk-layer-test` checks an independent 96-byte golden with fixed
 CRCs, unaligned input, every truncation, every single-byte corruption,
 CRC-repaired malformed fields, lookup gaps/boundaries, overflow, aliases,
 unchanged outputs and concrete model ranges. The normal host-test runner

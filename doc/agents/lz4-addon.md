@@ -13,7 +13,7 @@ Read root `AGENTS.md` and relevant `notes.md` decisions first. Owning lane:
   caller-owned job lifetime and reusable workspace.
 - `addons/liblz4/README.md` and `doc/history/lz4-dreamcast-port-plan.md`: recheck claims
   against current source; a plan does not establish implementation.
-- `utils/lz4-adapter-test`: inspect its Makefile and allocation fixtures before
+- `tests/lz4-adapter-test`: inspect its Makefile and allocation fixtures before
   running focused tests in an assigned isolated checkout.
 
 Distinguish this addon from unrelated LZ4 copies nested in other dependencies.

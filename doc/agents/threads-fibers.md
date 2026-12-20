@@ -48,7 +48,7 @@ Branch-specific entry points (not all exist on master):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/irq-stack-test` — candidate `make -C utils/irq-stack-test test` in an assigned checkout.
+- `tests/irq-stack-test` — candidate `make -C tests/irq-stack-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

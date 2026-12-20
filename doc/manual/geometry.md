@@ -34,7 +34,7 @@ Start with [camera matrices](../../examples/dreamcast/basic/camera-matrices), [c
 ## Direct SH4ZAM graphics math
 
 The graphics stack uses the [pinned SH4ZAM submodule](../../addons/libsh4zam/README.md) directly.
-The public legacy KOS math API remains available. After changing the math dependency, rebuild inline consumers and run `python3 utils/check-pvr-math.py` against the built archives.
+The public legacy KOS math API remains available. After changing the math dependency, rebuild inline consumers and run `python3 tests/check-pvr-math.py` against the built archives.
 
 ### Operations and register state
 
@@ -626,7 +626,7 @@ validation, normalization, snapshot copies, and shading for 1, 4, 16, 64, and
 256 references per snapshot with 1, 4, and 9 directional lights:
 
 ```sh
-make -C utils/pvr-lighting-test bench
+make -C tests/pvr-lighting-test bench
 ```
 
 It checks exact packed-color parity and alternates path order. Host timings do
@@ -746,7 +746,7 @@ Their descriptions were clarified without changing the ABI or encoding.
 
 ### Validation and current limitation
 
-`utils/pvr-material-recipe-test` checks the eight profiles, shared validation,
+`tests/pvr-material-recipe-test` checks the eight profiles, shared validation,
 preserved inputs, failure atomicity, alias rejection, buffer-selection and
 depth bits, complementary filters, and an independent RGBA blend model.
 Its target build uses the actual KOS packet compiler; host builds capture

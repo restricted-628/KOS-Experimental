@@ -481,7 +481,7 @@ compact VQ reads from storage, not the biased texture address.
 
 ### Checks
 
-- Host: `make -C utils/pvr-texture-heap-test test` drives the actual owner
+- Host: `make -C tests/pvr-texture-heap-test test` drives the actual owner
   with controlled register, cache and IRQ boundaries.
 - Dreamcast: build the `readback` target in
   [sh4der_world](../../examples/dreamcast/pvr/sh4der_world) for two Chunk

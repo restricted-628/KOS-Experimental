@@ -69,9 +69,9 @@ remain for per-frame checks.
 The strip scratch is 2,112 bytes for this fixture and the clip scratch 672 bytes.
 
 Build from a sourced KOS environment with `make -C examples/dreamcast/pvr/chunk_grid`.
-Run the shared desktop checks with `make -C utils/pvr-chunk-grid-test test`.
+Run the shared desktop checks with `make -C tests/pvr-chunk-grid-test test`.
 Check complete emulator/console serial logs with
-`python3 utils/pvr-chunk-grid-test/test.py --log run.log` (this verifies report
+`python3 tests/pvr-chunk-grid-test/test.py --log run.log` (this verifies report
 completeness, not hardware provenance or timer accuracy).
 Physical validation and benchmark-driven production changes remain deferred.
 

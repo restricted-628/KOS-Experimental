@@ -91,11 +91,12 @@ the private control folder supplied by the task launcher.
 ## Validation discipline
 
 Inspect each selected test Makefile before running it. Most self-contained
-host suites use `utils/Makefile.host-test`; the NetBSD pool test has its own
-build rules and is not discovered by the aggregate runner's shared-Makefile
-criterion. Host tests use portable/shim environments, not the actual hardware.
+host suites opt into [the runner](../../tests/README.md) through
+`tests/Makefile.host-test`, which shares `utils/Makefile.host` with asset
+tools. Suites with their own rules can require separate checks. Host tests
+exercise software models and do not establish hardware behavior.
 
-`utils/run-host-tests.sh` discovers suites and cleans outputs before/after each
+`tests/run-host-tests.sh` discovers suites and cleans outputs before/after each
 run. Do not run it in a checkout another task is editing/building. The target
 examples require that checkout's actual KOS environment and dependencies.
 Test directories listed in guides are relevant candidates, not an exhaustive

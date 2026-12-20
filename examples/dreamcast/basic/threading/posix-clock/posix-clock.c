@@ -4,7 +4,7 @@
 */
 #include <kos.h>
 #include <sys/resource.h>
-#include "../../../../../utils/posix-clock-test/contract.h"
+#include "../../../../../tests/posix-clock-test/contract.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_CDROM);
 

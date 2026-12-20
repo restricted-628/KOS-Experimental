@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='abk-registry-') as temp:
     (t/'layers.abk').write_bytes(layered_golden())
     cmd=[os.environ.get('CC','cc'),'-std=c11','-O1','-g','-Wall','-Wextra','-Werror','-Wconversion','-pedantic','-pthread',
          '-I'+str(t),'-I'+str(root/'kernel/arch/dreamcast/include'),'-I'+str(root/'kernel/arch/dreamcast/sound/arm'),
-         '-include',str(root/'utils/sound-observation-test/stubs/types.h'),
+         '-include',str(root/'tests/sound-observation-test/stubs/types.h'),
          *[str(r/f) for f in ['abk.c','abk_upload.c','abk_registry.c','test_registry.c']],
          str(root/'kernel/arch/dreamcast/sound/arm/aica_bank_registry.c'),'-o',str(t/'test')]
     if '--sanitize' in sys.argv: cmd+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']

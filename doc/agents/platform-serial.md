@@ -40,8 +40,8 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/expansion-probe-test` — candidate `make -C utils/expansion-probe-test test` in an assigned checkout.
-- `utils/scif-config-test` — candidate `make -C utils/scif-config-test test` in an assigned checkout.
+- `tests/expansion-probe-test` — candidate `make -C tests/expansion-probe-test test` in an assigned checkout.
+- `tests/scif-config-test` — candidate `make -C tests/scif-config-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

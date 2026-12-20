@@ -10,7 +10,7 @@ Pinned library integration, portable/SH-4 backends, direct math consumers and co
 - `addons/libsh4zam`
 - `addons/include/kos/sh4zam.h`
 - `kernel/arch/dreamcast/include/dc/sh4zam.h`
-- `utils/check-sh4zam-source.py`
+- `tests/check-sh4zam-source.py`
 - `utils/Makefile.sh4zam-state`
 - `examples/dreamcast/sh4zam/integration`
 
@@ -44,7 +44,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/sh4zam-release-test` — candidate `make -C utils/sh4zam-release-test test` in an assigned checkout.
+- `tests/sh4zam-release-test` — candidate `make -C tests/sh4zam-release-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

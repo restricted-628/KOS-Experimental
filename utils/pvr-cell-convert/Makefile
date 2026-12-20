@@ -6,8 +6,8 @@
 
 CC ?= cc
 CFLAGS ?= -O2
-include ../Makefile.host-test
-CPPFLAGS += -I../pvr-geometry-test/include \
+include ../Makefile.host
+CPPFLAGS += -I../host/geometry/include \
             -I../../kernel/arch/dreamcast/include \
             -I../pvrtex
 LDLIBS += -lm

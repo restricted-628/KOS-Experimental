@@ -13,8 +13,7 @@ KOS netif/driver lifecycle, BBA first, optional future adapters and the bounded 
 - `kernel/arch/dreamcast/hardware/network/w5500_adapter.c`
 - `kernel/arch/dreamcast/hardware/modem`
 - `addons/libppp`
-- `addons/libnetbsd`
-- `utils/netbsd-pool-test`
+- The NetBSD library and pool probe are absent from integrated master.
 
 Relevant existing documentation (dated claims must be rechecked):
 
@@ -39,8 +38,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/netbsd-pool-test` — candidate `make -C utils/netbsd-pool-test test` in an assigned checkout.
-- `utils/net-retirement-test` — actual-body host retirement/caller tests plus
+- `tests/net-retirement-test` — actual-body host retirement/caller tests plus
   separate SH ELF linkage, scheduler and custom-pointer probes; see its README.
   Host shims and emulator execution do not prove physical NIC retirement.
 

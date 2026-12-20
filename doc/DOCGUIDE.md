@@ -15,10 +15,10 @@ in [the contents](README.md), a unique filename and links to adjacent chapters.
 Use ordinary relative Markdown links. For a new library with its own include
 root, check the [Doxygen input list](Doxyfile).
 
-Run `python3 utils/check-docs.py` at the repository root, then `gmake docs`
+Run `python3 tests/check-docs.py` at the repository root, then `gmake docs`
 with Python 3, Doxygen and the Dreamcast environment available. Open
 `doc/reference/html/index.html` and check the chapter, function links and
-examples. Use `python3 utils/check-docs.py --html` to check the generated manual.
+examples. Use `python3 tests/check-docs.py --html` to check the generated manual.
 
 ## Reading the API reference
 

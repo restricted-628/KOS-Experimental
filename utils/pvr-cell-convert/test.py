@@ -51,7 +51,7 @@ def compile_atlas(source, root):
         "-Wextra",
         "-Werror",
         "-pedantic",
-        "-I", str(repository / "utils/pvr-geometry-test/include"),
+        "-I", str(repository / "utils/host/geometry/include"),
         "-I", str(repository / "kernel/arch/dreamcast/include"),
         "-I", str(repository / "addons/include"),
         "-c", str(source),

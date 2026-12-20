@@ -66,28 +66,28 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/aica-firmware-check` — required integration validation for ARM firmware
+- `tests/aica-firmware-check` — required integration validation for ARM firmware
   changes: `make -C kernel/arch/dreamcast/sound/arm check-layout`. Explicit Python 3
   static image/stack/helper/state check; ordinary builds do not run it automatically.
 
-- `utils/aica-command-test` — candidate `make -C utils/aica-command-test test` in an assigned checkout.
-- `utils/snd-dsp-test` — candidate `make -C utils/snd-dsp-test test` in an assigned checkout.
-- `utils/sound-music-test` — resident engine/bank and explicit four-layer cases;
+- `tests/aica-command-test` — candidate `make -C tests/aica-command-test test` in an assigned checkout.
+- `tests/snd-dsp-test` — candidate `make -C tests/snd-dsp-test test` in an assigned checkout.
+- `tests/sound-music-test` — resident engine/bank and explicit four-layer cases;
   `make test sanitize layer-test layer-sanitize`. Shared lookup budget, no-self-steal
   and partial cancellation/failure are host evidence, not physical retirement.
-- `utils/sound-music-live-test` — actual firmware backend/guards/clock and explicit
+- `tests/sound-music-live-test` — actual firmware backend/guards/clock and explicit
   host owner; `make test sanitize host-test host-sanitize`. Fake MMIO/transport
   is distinct from target execution; retained leases are not physical retirement.
-- `utils/sound-port-test` — actual software allocator/port admission tests (`make test`).
+- `tests/sound-port-test` — actual software allocator/port admission tests (`make test`).
 - `utils/aica-music-client` — explicit private live owner/client; retained physical
   pool and bank ownership, no automatic reset/shutdown or natural completion.
 - `utils/aica-bank-tool` — host authoring (`make test`); `native/` provides
   `make test sanitize upload-test upload-sanitize`. Mocked host services are not
   hardware transfers; native links and exact emulator readback are separate gates.
-- `utils/sound-stream-test` — candidate `make -C utils/sound-stream-test test` in an assigned checkout.
-- `utils/stereo-sq-test` — candidate `make -C utils/stereo-sq-test test` in an assigned checkout.
-- `utils/adx-test` — candidate `make -C utils/adx-test test` in an assigned checkout.
-- `utils/adx-pipe-test` — candidate `make -C utils/adx-pipe-test test` in an assigned checkout.
+- `tests/sound-stream-test` — candidate `make -C tests/sound-stream-test test` in an assigned checkout.
+- `tests/stereo-sq-test` — candidate `make -C tests/stereo-sq-test test` in an assigned checkout.
+- `tests/adx-test` — candidate `make -C tests/adx-test test` in an assigned checkout.
+- `tests/adx-pipe-test` — candidate `make -C tests/adx-pipe-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

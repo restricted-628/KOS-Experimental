@@ -32,7 +32,7 @@ repository root, run:
 
 ```sh
 make -C examples/dreamcast/sound/spu-lifetime host-test
-make -C utils/sound-stream-test test
+make -C tests/sound-stream-test test
 ```
 
 Python 3 and a host C compiler with AddressSanitizer/UndefinedBehaviorSanitizer

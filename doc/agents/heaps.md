@@ -33,7 +33,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/mm-heap-test` — candidate `make -C utils/mm-heap-test test` in an assigned checkout.
+- `tests/mm-heap-test` — candidate `make -C tests/mm-heap-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

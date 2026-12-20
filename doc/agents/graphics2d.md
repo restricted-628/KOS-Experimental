@@ -35,9 +35,9 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/pvr-cell-test` — candidate `make -C utils/pvr-cell-test test` in an assigned checkout.
-- `utils/pvr-tilemap-test` — candidate `make -C utils/pvr-tilemap-test test` in an assigned checkout.
-- `utils/pvr-particle-test` — candidate `make -C utils/pvr-particle-test test` in an assigned checkout.
+- `tests/pvr-cell-test` — candidate `make -C tests/pvr-cell-test test` in an assigned checkout.
+- `tests/pvr-tilemap-test` — candidate `make -C tests/pvr-tilemap-test test` in an assigned checkout.
+- `tests/pvr-particle-test` — candidate `make -C tests/pvr-particle-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

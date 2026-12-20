@@ -55,7 +55,7 @@ units and 0.00002 normal-component units on host, or 0.075 screen pixels and
 These are fixture-specific acceptance bounds, not universal precision claims.
 Both paths also check homogeneous W values and an untouched output-tail guard.
 
-`make -C utils/pvr-skin4-scene-test CC=gcc-14 test` from the KOS root runs both
+`make -C tests/pvr-skin4-scene-test CC=gcc-14 test` from the KOS root runs both
 variants through the same model admission, binding, source decoding, immutable
 weight preparation, palette import, deformation and numerical checks on host.
 Only video/PVR setup, draw-cache emission and shutdown are excluded there.

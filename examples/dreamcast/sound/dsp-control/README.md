@@ -8,7 +8,7 @@ copy-out, and clears the DSP with a bounded command-queue drain.
 The example deliberately does not load its synthetic program. A useful DSP
 program is authored effect content, while an arbitrary nonzero instruction
 sequence is not a sensible hardware demonstration. Program-image validation
-is covered independently by the host test in `utils/snd-dsp-test`; projects
+is covered independently by the host test in `tests/snd-dsp-test`; projects
 with real effect content use the same description with
 `snd_dsp_program_load()`.
 

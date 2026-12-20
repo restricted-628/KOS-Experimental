@@ -51,7 +51,7 @@ staging, whose two frame halves are checked before admission.
 - Nine RGB565 samples per case check background, retained main-view color,
   both remote objects, the foreground occluder, and all opening boundaries.
 - Completion waits and pipeline fault checks precede framebuffer reads.
-- `utils/pvr-portal-test` rasterizes the same prepared geometry on the host.
+- `tests/pvr-portal-test` rasterizes the same prepared geometry on the host.
   An independent analytic rectangle oracle checks all 307,200 pixels for
   each route. UV/depth checks cover new clipped vertices. Negative controls
   deliberately omit the bar replay and the depth clear to prove the oracle

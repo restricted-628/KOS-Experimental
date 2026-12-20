@@ -27,38 +27,38 @@ Chunk models/scenes, transforms, culling, collision, deformation, skeleton/skin/
 - `addons/include/sh4der_kos_geometry.h`, `addons/libsh4der/kos/geometry.c` —
   caller-owned bloom, foot receiver quads and host/load alpha-mask baking.
 - `addons/include/sh4der_kos_screen.h`, `addons/libsh4der/kos/screen.c` —
-  caller-owned ordered grade packets; `utils/sh4der-screen-test` checks their
+  caller-owned ordered grade packets; `tests/sh4der-screen-test` checks their
   contexts, order, capacity and failures (host context mocks; native link separate).
 - `addons/include/sh4der_kos_frame.h`, `addons/libsh4der/kos/frame.c` —
   retained RGB565 sampling and generation-tagged metadata;
-  `utils/sh4der-frame-test` provides host and native RTT regressions.
+  `tests/sh4der-frame-test` provides host and native RTT regressions.
 - `addons/include/sh4der_kos_transfer.h`, `addons/libsh4der/kos/transfer.c` —
-  caller-polled texture batches. Test with `utils/sh4der-glow-test` and the
+  caller-polled texture batches. Test with `tests/sh4der-glow-test` and the
   `transfers` target in `examples/dreamcast/pvr/sh4der_scene`.
 - `addons/include/sh4der_kos_glow.h`, `addons/libsh4der/kos/glow.c` —
   caller-owned glow maps, uploads and halo/ray/shaft packets;
-  `utils/sh4der-glow-test` covers CPU failure paths and a native RTT consumer.
+  `tests/sh4der-glow-test` covers CPU failure paths and a native RTT consumer.
 - `addons/include/sh4der_kos_image.h`, `addons/libsh4der/kos/image.c` —
   admitted borrowed images, cached headers/quads and caller-retired uploads.
 - `addons/include/sh4der_kos_focus.h`, `addons/libsh4der/kos/focus.c` —
-  prepared focus masks, caller blur/mesh; `utils/sh4der-image-test` supplies
+  prepared focus masks, caller blur/mesh; `tests/sh4der-image-test` supplies
   host arithmetic/failure checks and native RTT consumers.
 - `addons/include/sh4der_kos_warp.h`, `addons/libsh4der/kos/warp.c` —
   prepared grids and caller scratch for warps, radial blur, pixelation and dither;
-  `utils/sh4der-image-test` includes the native stride/twiddled regression.
+  `tests/sh4der-image-test` includes the native stride/twiddled regression.
 - `addons/include/sh4der_kos_ca.h`, `addons/libsh4der/kos/ca.c` — prepared
   viewport and complete chromatic channel packets over admitted images.
 - `addons/include/sh4der_kos_shafts.h`, `addons/libsh4der/kos/shafts.c` —
   prepared light attenuation and caller shade maps/history/multiply mesh;
-  `utils/sh4der-image-test` includes both native consumers.
+  `tests/sh4der-image-test` includes both native consumers.
 - `addons/include/sh4der_kos_overlay.h`, `addons/libsh4der/kos/overlay.c` —
   cached untextured overlay headers and complete quads.
 - `addons/include/sh4der_kos_lens.h`, `addons/libsh4der/kos/lens.c` —
   host/load vignette and grain, caller-owned grain/hit/flash packets;
-  `utils/sh4der-lens-test` provides host and native coverage.
+  `tests/sh4der-lens-test` provides host and native coverage.
 - `addons/include/sh4der_kos_visor.h`, `addons/libsh4der/kos/visor.c` —
   prepared mode resources, thermal mapping and cached-header layers/vignette;
-  `utils/sh4der-lens-test` includes host and native visor mode tests.
+  `tests/sh4der-lens-test` includes host and native visor mode tests.
 - `examples/dreamcast/pvr/sh4der_chunk`
 
 Relevant existing documentation (dated claims must be rechecked):
@@ -85,22 +85,22 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/animation-test` — candidate `make -C utils/animation-test test` in an assigned checkout.
-- `utils/collision-test` — candidate `make -C utils/collision-test test` in an assigned checkout.
-- `utils/matrix-camera-test` — candidate `make -C utils/matrix-camera-test test` in an assigned checkout.
-- `utils/matrix-compose-test` — candidate `make -C utils/matrix-compose-test test` in an assigned checkout.
-- `utils/matrix-stack-test` — candidate `make -C utils/matrix-stack-test test` in an assigned checkout.
-- `utils/pvr-geometry-test` — candidate `make -C utils/pvr-geometry-test test` in an assigned checkout.
-- `utils/pvr-chunk-model-test` — candidate `make -C utils/pvr-chunk-model-test test` in an assigned checkout.
-- `utils/pvr-chunk-render-test` — candidate `make -C utils/pvr-chunk-render-test test` in an assigned checkout.
-- `utils/pvr-chunk-scene-integration-test` — candidate `make -C utils/pvr-chunk-scene-integration-test test` in an assigned checkout.
-- `utils/pvr-skeleton-affine-test` — candidate `make -C utils/pvr-skeleton-affine-test test` in an assigned checkout.
-- `utils/pvr-chunk-skin-test` — candidate `make -C utils/pvr-chunk-skin-test test` in an assigned checkout.
-- `utils/pvr-lighting-test` — candidate `make -C utils/pvr-lighting-test test` in an assigned checkout.
-- `utils/pvr-material-test` — candidate `make -C utils/pvr-material-test test` in an assigned checkout.
-- `utils/pvr-toon-test` — candidate `make -C utils/pvr-toon-test test` in an assigned checkout.
-- `utils/sh4der-chunk-effects-test` — Chunk callback/index and bloom projection checks;
-  `python3 utils/check-sh4der-source.py` checks the dependency pin and provenance.
+- `tests/animation-test` — candidate `make -C tests/animation-test test` in an assigned checkout.
+- `tests/collision-test` — candidate `make -C tests/collision-test test` in an assigned checkout.
+- `tests/matrix-camera-test` — candidate `make -C tests/matrix-camera-test test` in an assigned checkout.
+- `tests/matrix-compose-test` — candidate `make -C tests/matrix-compose-test test` in an assigned checkout.
+- `tests/matrix-stack-test` — candidate `make -C tests/matrix-stack-test test` in an assigned checkout.
+- `tests/pvr-geometry-test` — candidate `make -C tests/pvr-geometry-test test` in an assigned checkout.
+- `tests/pvr-chunk-model-test` — candidate `make -C tests/pvr-chunk-model-test test` in an assigned checkout.
+- `tests/pvr-chunk-render-test` — candidate `make -C tests/pvr-chunk-render-test test` in an assigned checkout.
+- `tests/pvr-chunk-scene-integration-test` — candidate `make -C tests/pvr-chunk-scene-integration-test test` in an assigned checkout.
+- `tests/pvr-skeleton-affine-test` — candidate `make -C tests/pvr-skeleton-affine-test test` in an assigned checkout.
+- `tests/pvr-chunk-skin-test` — candidate `make -C tests/pvr-chunk-skin-test test` in an assigned checkout.
+- `tests/pvr-lighting-test` — candidate `make -C tests/pvr-lighting-test test` in an assigned checkout.
+- `tests/pvr-material-test` — candidate `make -C tests/pvr-material-test test` in an assigned checkout.
+- `tests/pvr-toon-test` — candidate `make -C tests/pvr-toon-test test` in an assigned checkout.
+- `tests/sh4der-chunk-effects-test` — Chunk callback/index and bloom projection checks;
+  `python3 tests/check-sh4der-source.py` checks the dependency pin and provenance.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 
@@ -126,12 +126,12 @@ integration; do not silently rewrite another subsystem's contract.
 SH4DER torch uses prepared caller geometry and fog curves via
 `sh4der_kos_torch.h`. The renderer alone applies the129-entry black-fog table
 at a safe scene boundary. Cone output uses cached overlay MULTIPLY/BOOST
-headers and one existing sink. Native fixture: `utils/sh4der-lens-test`.
+headers and one existing sink. Native fixture: `tests/sh4der-lens-test`.
 
 SH4DER trail/TAA uses `sh4der_kos_trail.h` retained-image history with exact
 producer IDs; no raw scanout parity route. Invalidate before write/failure/cut,
 rebind with new generation on resize/replacement and reset public camera state.
-Caller owns subsequent readers. Native consumer: `utils/sh4der-temporal-test`.
+Caller owns subsequent readers. Native consumer: `tests/sh4der-temporal-test`.
 
 SH4DER exposure (`sh4der_kos_look.h`) consumes exact retained-frame metadata,
 not the last eye output. Dynamic grades reuse overlay headers. Glow feedback
@@ -142,7 +142,7 @@ Use pre-effect grids for unsupported compositions. Native test: temporal suite.
 SH4DER AO includes both host crease bake and screen cavity. The latter uses
 `sh4der_kos_ao.h` with retained pre-effect grid, caller luma scratch/map and
 existing image MULTIPLY route; it is not depth/normal SSAO. Reproducible host
-sidecar bake and native consumer live in `utils/sh4der-ao-test`.
+sidecar bake and native consumer live in `tests/sh4der-ao-test`.
 
 SH4DER full capability mapping is in `addons/libsh4der/COVERAGE.md`. Native
 Chunk consumer covers sparse/reversed/repeated indices, prepared skin poses,

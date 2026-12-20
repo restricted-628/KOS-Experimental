@@ -41,9 +41,9 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/video-mode-test` — candidate `make -C utils/video-mode-test test` in an assigned checkout.
-- `utils/pvr-reservation-test` — candidate `make -C utils/pvr-reservation-test test` in an assigned checkout.
-- `utils/pvr-multipass-layout-test` — candidate `make -C utils/pvr-multipass-layout-test test` in an assigned checkout.
+- `tests/video-mode-test` — candidate `make -C tests/video-mode-test test` in an assigned checkout.
+- `tests/pvr-reservation-test` — candidate `make -C tests/pvr-reservation-test test` in an assigned checkout.
+- `tests/pvr-multipass-layout-test` — candidate `make -C tests/pvr-multipass-layout-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

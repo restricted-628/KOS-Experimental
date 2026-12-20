@@ -205,7 +205,7 @@ can mask interrupts for significant time. Resident means physical backing exists
 not a guaranteed TLB hit or fixed execution time. Ordinary loads/TLB refills gain
 no VM-wide admission scan. There is no FPS or latency guarantee.
 
-Validation entry points: `utils/vm-test` compiles actual VM and checked MMU table
+Validation entry points: `tests/vm-test` compiles actual VM and checked MMU table
 code with host allocation/IRQ/cache/mutex substitutes; the `basic/mmu/resident-vm`
 target probe checks translated P0 data from P1 across fibers and carrier preemption
 when the runtime implements general translation. Source, host tests, target link,
@@ -613,7 +613,7 @@ space/root, existing shared tables, source/staging, providers and consumer token
 are additional costs. Failed retirement conservatively retains all its backing
 until every page retires; queries expose the retained charge.
 
-`utils/vm-test` executes production owner/MMU code with modeled platform effects,
+`tests/vm-test` executes production owner/MMU code with modeled platform effects,
 including failure unwind, context mismatch, shared data ticket tables and area
 boundaries. `examples/dreamcast/basic/mmu/resident-exec` supplies original fixed
 P0 A/B/A bytes from direct `/cd`, five instruction pages, data/BSS and fiber/

@@ -1,0 +1,2 @@
+# Opt into the host runner using the same compiler policy as the asset tools.
+include ../../utils/Makefile.host

@@ -93,7 +93,7 @@ positions, command order, and preserved material colors. These checks also
 run on the desktop from the exact same C source:
 
 ```sh
-make -C utils/pvr-chunk-scene-integration-test test
+make -C tests/pvr-chunk-scene-integration-test test
 ```
 
 The Dreamcast example renders 240 frames of an orange/red left triangle and a
@@ -173,7 +173,7 @@ performance measurements remain deferred.
 Check complete serial logs (including the final cleanup result) with:
 
 ```sh
-python3 utils/pvr-chunk-scene-integration-test/check-workload-log.py run.log
+python3 tests/pvr-chunk-scene-integration-test/check-workload-log.py run.log
 ```
 
 The checker rejects missing/duplicate cases, missing stages, wrong counts,
@@ -254,7 +254,7 @@ image for ten seconds, and releases all owned resources before final PASS.
 Check a complete serial report with:
 
 ```sh
-python3 utils/pvr-chunk-scene-integration-test/test-skin-grid.py --log run.log
+python3 tests/pvr-chunk-scene-integration-test/test-skin-grid.py --log run.log
 ```
 
 This is larger combined-path conformance coverage, not a game-asset importer
@@ -320,7 +320,7 @@ before PVR initialization and released before rendering. Per-vertex lighting and
 raw-path parity are conformance costs, not a performance benchmark.
 
 ```sh
-python3 utils/pvr-chunk-scene-integration-test/test-skin-grid.py --clip-log run.log
+python3 tests/pvr-chunk-scene-integration-test/test-skin-grid.py --clip-log run.log
 ```
 
 The serial checker requires all checks, 144 frames, six cases, zero PVR faults,

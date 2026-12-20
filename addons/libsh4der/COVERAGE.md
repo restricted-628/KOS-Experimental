@@ -154,7 +154,7 @@ later GPU sampling readers. The optional eight-slot metadata history uses exact
 generation/render IDs and rejects evicted IDs; it does not retain GPU textures.
 No three-bit stamp is used as a resource identity.
 
-`utils/sh4der-frame-test` has host failure/arithmetic coverage and an original
+`tests/sh4der-frame-test` has host failure/arithmetic coverage and an original
 RGB565 RTT fixture. Real scene execution, cache visibility and cost remain
 separate validation levels; frame sampling alone does not complete screen effects.
 
@@ -190,7 +190,7 @@ complete grade-compatible packets: darken, large
 map, small map, with bilinear texel-center UVs, fog off, depth ALWAYS/no writes.
 Strength above one uses explicit passes. The caller reserves depths/order and
 submits each whole packet through the same KOS sink. Host tests cover arithmetic,
-header contexts and failure semantics; `utils/sh4der-glow-test` exercises actual
+header contexts and failure semantics; `tests/sh4der-glow-test` exercises actual
 RTT sampling, all three upload paths and halo readback on native KOS. Emulator
 execution and hardware/performance evidence remain distinct.
 
@@ -223,7 +223,7 @@ row scratch. Static masks/meshes and images can be prepared on the host; dynamic
 frames use retained sampling. Disc/band/rect masks use virtual640x480 coordinates
 independent of the caller's output rectangle. Bind the blur image once as
 LINEAR RGB565,80x60 content, bilinear, edge UVs and clamping. This is a stylized
-focus mask, with no depth-buffer readback. `utils/sh4der-image-test` covers
+focus mask, with no depth-buffer readback. `tests/sh4der-image-test` covers
 independent blur arithmetic, prepared masks, header/lifetime failures and native
 RGB565 rendering. Hardware behavior and cost remain separate.
 
@@ -365,7 +365,7 @@ gain and composited halo correction; hardware behavior remains separate.
 
 ## AO authoring and screen cavity
 
-`utils/sh4der-ao-test/cook.c` is an original host fixture for concave, flat and
+`tests/sh4der-ao-test/cook.c` is an original host fixture for concave, flat and
 convex authored edges. It sums each edge once per vertex and emits a retained
 light sidecar indexed by sparse model indices4..7. `make test` regenerates and
 byte-compares the checked-in header. Real asset tools can use the same public
@@ -380,7 +380,7 @@ original black/white boundary, neutral image and all three upload routes.
 
 ## Chunk pose and receiver consumers
 
-`utils/sh4der-chunk-effects-test/native.c` uses actual sparse indices4..7, reversed
+`tests/sh4der-chunk-effects-test/native.c` uses actual sparse indices4..7, reversed
 strip input and repeated references. Skin sources/influences are admitted once;
 changed palettes are prepared once per pose. `base_prepare` reads the admitted
 pose index directly, applies lighting/near-torch, then the adapter composes

@@ -6,7 +6,7 @@
 
 CC ?= cc
 CFLAGS ?= -O2
-include ../Makefile.host-test
+include ../Makefile.host
 CPPFLAGS += -Iinclude -I../../kernel/arch/dreamcast/include
 
 TARGET = pvr-model-inspect

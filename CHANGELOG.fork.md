@@ -8,6 +8,18 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — Host tools and SDK tests
+
+- Keep build, packaging and content tools in [utils](utils/readme.md).
+  Shared graphics headers now live in `utils/host`, so the converters build
+  without a checkout of the test suites.
+- Move standalone test directories and repository checks to
+  [tests](tests/README.md). For example, use `tests/run-host-tests.sh`
+  and `python3 tests/check-docs.py`. The runner retains the three tool tests.
+- Update the sound startup fixture to exercise the current reconfiguration
+  path and check ownership on failed startup. Allow a host GCC override
+  for the IRQ header probe when other suites use Clang.
+
 ## 2026-12-19 — Standalone SDK examples
 
 - Add a [starter set](doc/manual/system.md#working-with-examples) with a
@@ -25,7 +37,7 @@ it is a historical index, not evidence that those changes passed tests.
   separate history for audits, plans and earlier validation results.
 - Generate one searchable reference from the manual, addon guides, SDK
   headers and KOSdec interfaces. Check source and HTML links with
-  `python3 utils/check-docs.py` and its `--html` option.
+  `python3 tests/check-docs.py` and its `--html` option.
 
 ## 2026-12-19 — libPVR and Chunk
 
@@ -105,7 +117,7 @@ it is a historical index, not evidence that those changes passed tests.
   all eight buttons.
 - Use KOS linkage macros for VMU packages and metadata, ADX and the SH4DER
   adapters. Standalone host builds of these headers can add
-  `-Iutils/host/include` from the repository root for the declaration macros.
+  `-Itests/host/include` from the repository root for the declaration macros.
 
 ## 2026-12-16 — SH4ZAM fused transforms
 

@@ -32,7 +32,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/flashrom-layout-test` — candidate `make -C utils/flashrom-layout-test test` in an assigned checkout.
+- `tests/flashrom-layout-test` — candidate `make -C tests/flashrom-layout-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

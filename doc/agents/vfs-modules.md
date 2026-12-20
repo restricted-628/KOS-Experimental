@@ -39,7 +39,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/nmmgr-lifecycle-test` — candidate `make -C utils/nmmgr-lifecycle-test test` in an assigned checkout.
+- `tests/nmmgr-lifecycle-test` — candidate `make -C tests/nmmgr-lifecycle-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 

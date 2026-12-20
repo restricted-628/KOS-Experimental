@@ -35,11 +35,11 @@ prog.elf: crt0.o $(FIRMWARE_C_OBJS)
 
 .PHONY: check-layout
 check-layout: prog.elf stream.drv
-	python3 $(KOS_BASE)/utils/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+	python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
 
 .PHONY: check-layout-test
 check-layout-test:
-	python3 $(KOS_BASE)/utils/aica-firmware-check/test.py --cc="$(DC_ARM_CC)"
+	python3 $(KOS_BASE)/tests/aica-firmware-check/test.py --cc="$(DC_ARM_CC)"
 
 %.o: %.c
 	$(DC_ARM_CC) $(DC_ARM_CFLAGS) $(DC_ARM_INCS) -I. -I$(ASQ_DIR) -I $(KOS_BASE)/kernel/arch/dreamcast/include -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound -c $< -o $@

@@ -13,5 +13,5 @@ Startup checks the moving and tilted cone, its falloff, short range and backface
 on a 64×64 RGB565 surface. A rigidly transformed room and lamp must reproduce
 the first frame byte for byte. Enable render-to-texture readback in Flycast.
 The guest prints `CHUNK SPOTLIGHT ROOM PASS`, then displays the moving light
-on screen. Run `gmake -C utils/sh4der-chunk-effects-test spotlight-test` for the
+on screen. Run `gmake -C tests/sh4der-chunk-effects-test spotlight-test` for the
 independent host color oracle.

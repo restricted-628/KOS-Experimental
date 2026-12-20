@@ -10,7 +10,7 @@ Build policy, exports/build aggregation, dependency pins, branch integration and
 - `env/environ_base.sh`, `env/gcc` and optional `env/clang`
 - `environ_base.sh` — compatibility entry point for existing local configs
 - `utils/kos-chain`
-- `utils/Makefile.host-test`
+- `utils/Makefile.host` and `tests/Makefile.host-test`
 - `utils/kos-overlay` — SH ELF plans, DCo@ packaging and focused actual-code
   runtime host tests. `project.py` generates explicit multi-member slot/linker
   inputs and trusted catalogs; `check-resident` checks final P1 reservations.
@@ -25,8 +25,8 @@ Build policy, exports/build aggregation, dependency pins, branch integration and
 - `examples/dreamcast/basic/overlay-vm` — explicit profile-2 consumer composition,
   carrier/callback lifetime, context admission and failure-held cleanup fixture.
   P1 remains independent of VM; no demand-paged execution is implied.
-- `utils/run-host-tests.sh`
-- [Manual](../README.md), [Doxygen input](../Doxyfile) and [link checks](../../utils/check-docs.py). Follow [the documentation guide](../DOCGUIDE.md) when changing a public interface.
+- `tests/run-host-tests.sh`
+- [Manual](../README.md), [Doxygen input](../Doxyfile) and [link checks](../../tests/check-docs.py). Follow [the documentation guide](../DOCGUIDE.md) when changing a public interface.
 - `.github/workflows/autobuild.yml`
 - `BRANCHES.md`
 

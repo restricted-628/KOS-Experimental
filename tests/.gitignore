@@ -1,0 +1,3 @@
+*.dSYM/
+__pycache__/
+/rdtest/rdtest

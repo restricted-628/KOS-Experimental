@@ -35,7 +35,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `utils/gaps-sram-test` — candidate `make -C utils/gaps-sram-test test` in an assigned checkout.
+- `tests/gaps-sram-test` — candidate `make -C tests/gaps-sram-test test` in an assigned checkout.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 
