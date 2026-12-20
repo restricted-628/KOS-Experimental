@@ -239,21 +239,8 @@ int sh4der_kos_chunk_capture(const pvr_chunk_cache_draw_t *draw, size_t strip,
     ksma_strips_begin(&walk, w->indices, n + 1, bound + 2, 2);
     void *cursor = out;
     for(;;) {
-        /* The walk restarts intact runs in index order. An odd restart
-           after clipping needs a degenerate prefix for hardware culling.
-           At most four vertices start a run, inside the six-per-face bound. */
-        pvr_vertex_t *first = cursor;
-        int odd_start = walk.odd && walk.next < walk.strip_end &&
-                        !w->codes[walk.next[-2]] && !w->codes[walk.next[-1]] &&
-                        !w->codes[walk.next[0]];
-        if(odd_start)
-            cursor = first + 1;
-        int clipped = ksma_strips_capture(&walk, &cursor);
-        if(odd_start) {
-            first[0] = first[1];
-            --walk.budget;
-        }
-        if(!clipped)
+        /* KOSMOS emits an odd restart as b, a, c with its own end flag. */
+        if(!ksma_strips_capture(&walk, &cursor))
             break;
         unsigned emitted = near_fan(&walk, camera->near_z, cursor);
         if(emitted == KSMA_STRIPS_NEAR_NO_ROOM) {

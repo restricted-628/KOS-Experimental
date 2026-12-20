@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — Graphics dependencies
+
+- Update SH4ZAM from `039c904d` to `d4b53189`. Build its C and assembly
+  memory routines separately so the archive resolves both copy paths.
+- Update SH4DER from `b61c48de` to `a2059d3c` with KOSMOS Maths
+  `026cad78` to `e119f736`. Expose RAM mesh output and TA size estimates.
+  Let KOSMOS handle odd strip restarts once. KOS retains DMA ownership.
+
 ## 2026-12-17 — KOS Video (KVX)
 
 - Add opt-in KOSdec libKVX, host encoder, checker, bank repacker and

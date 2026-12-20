@@ -10,8 +10,9 @@ TARGET = libsh4zam.a
 OBJS = .build/shz_version.o \
        .build/sh4/shz_matrix_sh4.o \
        .build/sh4/shz_complex_sh4.o \
-       .build/sh4/shz_xmtrx_sh4.o \
-       .build/sh4/shz_mem_sh4.o \
+       .build/sh4/shz_xmtrx_sh4_asm.o \
+       .build/sh4/shz_mem_sh4_c.o \
+       .build/sh4/shz_mem_sh4_asm.o \
        .build/sw/shz_complex_sw.o \
        .build/sw/shz_matrix_sw.o \
        .build/sw/shz_xmtrx_sw.o
@@ -42,7 +43,12 @@ $(OBJS): $(SHZ_HEADERS)
 	mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
-.build/%.o: upstream/source/%.s
+# Both upstream memory units have the same basename.
+.build/sh4/shz_mem_sh4_c.o: upstream/source/sh4/shz_mem_sh4.c
+	mkdir -p $(@D)
+	kos-cc $(CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
+
+.build/%_asm.o: upstream/source/%.s
 	mkdir -p $(@D)
 	kos-as $< -o $@
 

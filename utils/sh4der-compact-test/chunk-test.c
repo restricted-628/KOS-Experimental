@@ -138,10 +138,10 @@ int main(void) {
     assert(out[3].oargb == 0x10101010);
 
     xyz[1].z = 0;
-    assert(sh4der_kos_chunk_capture(&draw, 0, &camera, xyz, 3, &scratch, out, 12) == 10);
-    assert(out[5].flags == PVR_CMD_VERTEX_EOL && out[9].flags == PVR_CMD_VERTEX_EOL);
-    assert(!memcmp(out + 6, out + 7, sizeof(*out)) && out[7].u == .25f);
-    assert(out[8].u == .5f && out[9].u == .75f);
+    assert(sh4der_kos_chunk_capture(&draw, 0, &camera, xyz, 3, &scratch, out, 12) == 9);
+    /* The surviving odd triangle restarts with corners 2, 1, 3. */
+    assert(out[5].flags == PVR_CMD_VERTEX_EOL && out[8].flags == PVR_CMD_VERTEX_EOL);
+    assert(out[6].u == .5f && out[7].u == .25f && out[8].u == .75f);
     xyz[1].z = 2;
     xyz[2].z = 0;
     memset(out, 0, sizeof(out));

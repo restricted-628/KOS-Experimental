@@ -5,9 +5,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SUBMODULE = "addons/libsh4der/upstream"
-PIN = "b61c48de803e9363640b2225232017ecaa885443"
+PIN = "a2059d3c10d140e437074b901d3bfafc24b81bf2"
 MATHS_PATH = "third_party/kosmaths"
-MATHS_PIN = "026cad788a378c08b7676016acad064367c46367"
+MATHS_PIN = "e119f73691e4b59d9bdec7110d7090ff1862ab1c"
 URL = "https://github.com/JiltedValkyrie/SH4DER-PVR.git"
 
 
@@ -37,10 +37,11 @@ def verify():
     links = [("sh4der", "include"), ("sh4dow_dc.h", "include/sh4dow_dc.h")]
     for header in ("ksma_cdefs.h", "ksma_colour.h", "ksma_exp.h",
                    "ksma_fill.h", "ksma_light2_pass.h", "ksma_mesh.h",
-                   "ksma_mesh_lit.h", "ksma_mesh_lit2.h", "ksma_planes.h",
+                   "ksma_mesh_lit.h", "ksma_mesh_lit2.h", "ksma_mesh_ram.h",
+                   "ksma_mesh_ram_lit.h", "ksma_planes.h",
                    "ksma_project.h", "ksma_ray_cylinder.h", "ksma_seam.h",
                    "ksma_seam_pair.h", "ksma_shadow.h", "ksma_skin.h",
-                   "ksma_sqsend.h", "ksma_strips.h",
+                   "ksma_sqsend.h", "ksma_strips.h", "ksma_ta_bytes.h",
                    "ksma_tri_row.h", "ksma_twiddle.h", "ksma_vertex.h",
                    "ksma_xform.h"):
         links.append((header, f"{MATHS_PATH}/include/{header}"))
