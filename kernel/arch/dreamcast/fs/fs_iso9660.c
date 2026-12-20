@@ -647,15 +647,14 @@ static int init_percd(void) {
             ? GDROM_DIRECT_SECTOR_MODE2_FORM1
             : GDROM_DIRECT_SECTOR_MODE1;
 
-        /* Match upstream KOS: mount only the low-density data area. Disc
-           identification does not opt into unsupported GD program reads. */
+        /* Use the final probe, including any recovery after a disc change. */
         if(gdrom_direct_read_toc(
-                &toc, false,
+                &toc, probe.status.disc_type == CD_GDROM,
                 ISO_DIRECT_COMMAND_TIMEOUT_MS, NULL) < 0)
             return -1;
     }
     else {
-        int recognition;
+        int recognition, disc_type;
 
         if(recognize_bios_media) {
             /* Media recognition is a BootROM prerequisite to remounting after
@@ -686,7 +685,11 @@ static int init_percd(void) {
             return -1;
         }
 
-        if((i = cdrom_bios_read_toc(&toc, false)) != 0) {
+        /* As in upstream KOS, use the CD area if status is unavailable. */
+        if(cdrom_bios_get_status(NULL, &disc_type) != ERR_OK)
+            disc_type = CD_CDROM_XA;
+
+        if((i = cdrom_bios_read_toc(&toc, disc_type == CD_GDROM)) != 0) {
             errno = cdrom_result_to_errno(i);
             return -1;
         }

@@ -145,7 +145,7 @@ static void test_frame_layout(void) {
 
     assert(pvr_ta_frame_layout_calculate(&frame, 0, 0x00400000,
                                          0x1000, 0x200, 0x200, 1, 30,
-                                         0x1000) == 0);
+                                         0x1000, NULL) == 0);
     assert(frame.vertex == 0);
     assert(frame.vertex_size == 0x1000);
     assert(frame.opb == 0x1000);
@@ -159,7 +159,7 @@ static void test_frame_layout(void) {
 
     assert(pvr_ta_frame_layout_calculate(&frame, 0x00400000,
                                          0x00400000, 0x1000,
-                                         0x200, 0x200, 1, 30, 0x1000) == 0);
+                                         0x200, 0x200, 1, 30, 0x1000, NULL) == 0);
     assert(frame.vertex == 0x00400000);
     assert(frame.opb == 0x00401000);
     assert(frame.tile_matrix == 0x00401448);
@@ -219,9 +219,9 @@ static void test_shared_modifiers_and_compact_budget(void) {
     for(unsigned bank = 0; bank <= 0x400000; bank += 0x400000) {
         pvr_ta_frame_layout_t f, compact;
         assert(pvr_ta_frame_layout_calculate(&f, bank, 0x400000, 4096,
-                   640, 640, 3, 54, 4096) == 0);
+                   640, 640, 3, 54, 4096, NULL) == 0);
         assert(pvr_ta_frame_layout_calculate(&compact, bank, 0x400000, 4096,
-                   640, 512, 3, 54, 4096) == 0);
+                   640, 512, 3, 54, 4096, NULL) == 0);
         assert(compact.opb == f.opb && f.opb_size == compact.opb_size);
         assert(compact.opb_end == compact.opb + 640 + 3 * 512);
         assert(f.opb_end == f.opb + 640 + 3 * 640);
@@ -230,11 +230,11 @@ static void test_shared_modifiers_and_compact_budget(void) {
 
         const uint32_t limit = compact.bank_end - bank;
         assert(pvr_ta_frame_layout_calculate(&f, bank, limit, 4096,
-                   640, 640, 3, 54, 4096) == -1 && errno == ENOSPC);
+                   640, 640, 3, 54, 4096, NULL) == -1 && errno == ENOSPC);
         assert(pvr_ta_frame_layout_calculate(&f, bank, limit, 4096,
-                   640, 512, 3, 54, 4096) == 0);
+                   640, 512, 3, 54, 4096, NULL) == 0);
         assert(pvr_ta_frame_layout_calculate(&f, bank, limit - 1, 4096,
-                   640, 512, 3, 54, 4096) == -1 && errno == ENOSPC);
+                   640, 512, 3, 54, 4096, NULL) == -1 && errno == ENOSPC);
 
         passes[0].share_modifier = false;
         assert(pvr_ta_layout_build_regions(a, 54, compact.opb, &original, passes) == 0);
@@ -258,13 +258,13 @@ static void test_shared_modifiers_and_compact_budget(void) {
     }
     pvr_ta_frame_layout_t f;
     assert(pvr_ta_frame_layout_calculate(&f, 0, 0x400000, 4096, 640, 0,
-               0, 54, 4096) == -1 && errno == EINVAL);
+               0, 54, 4096, NULL) == -1 && errno == EINVAL);
     assert(pvr_ta_frame_layout_calculate(&f, 0, 0x400000, 4096, 640, 641,
-               1, 54, 4096) == -1 && errno == EINVAL);
+               1, 54, 4096, NULL) == -1 && errno == EINVAL);
     assert(pvr_ta_frame_layout_calculate(&f, 0, 0x400000, 4096, 640, 512,
-               UINT32_MAX, 54, 4096) == -1 && errno == EOVERFLOW);
+               UINT32_MAX, 54, 4096, NULL) == -1 && errno == EOVERFLOW);
     assert(pvr_ta_frame_layout_calculate(&f, 0, 0x400000, 4096, 640, 512,
-               0, 54, 4096) == 0 && f.opb_end == f.opb + 640);
+               0, 54, 4096, NULL) == 0 && f.opb_end == f.opb + 640);
 }
 
 static void test_rejections(void) {
@@ -314,19 +314,19 @@ static void test_rejections(void) {
     errno = 0;
     assert(pvr_ta_frame_layout_calculate(NULL, 0, 0x400000,
                                          0x1000, 0x200, 0x200, 1, 12,
-                                         0x1000) == -1);
+                                         0x1000, NULL) == -1);
     assert(errno == EINVAL);
 
     errno = 0;
     assert(pvr_ta_frame_layout_calculate(&frame, 0, 0x1000,
                                          0x1000, 0x200, 0x200, 1,
-                                         12, 0x1000) == -1);
+                                         12, 0x1000, NULL) == -1);
     assert(errno == ENOSPC);
 
     errno = 0;
     assert(pvr_ta_frame_layout_calculate(&frame, UINT32_MAX - 0x100, 0x200,
                                          0x1000, 0x200, 0x200, 1, 12,
-                                         0x1000) == -1);
+                                         0x1000, NULL) == -1);
     assert(errno == EOVERFLOW);
 }
 
@@ -380,7 +380,36 @@ static void test_scanout(void) {
     }
 }
 
+static void test_single_ta_layout(void) {
+    const uint32_t bank = 0x400000;
+    pvr_ta_frame_layout_t a, b;
+
+    /* Nearly full vertex bank, including the background reservation.
+       Both scanouts fit after the compact overflow and matrix in bank 1. */
+    assert(pvr_ta_frame_layout_calculate(&a, 0, bank, bank - 32,
+               640, 512, 3, 54, 640 * 480 * 2, &b) == 0);
+    assert(a.vertex == 0 && b.vertex == 0 && a.bank_end == bank);
+    assert(a.opb == bank && a.opb_end == bank + 640 + 3 * 512);
+    assert(b.opb == a.opb && b.opb_end == a.opb_end);
+    assert(b.tile_matrix == a.tile_matrix && a.tile_matrix >= a.opb_end + 72);
+    assert(a.frame >= a.tile_matrix + 54 * 4 && a.frame % 128 == 0);
+    assert(b.frame == a.frame + a.frame_size);
+    assert(b.bank_end == b.frame + b.frame_size && b.bank_end < 2 * bank);
+
+    /* A smaller vertex buffer leaves room for one scanout per bank. */
+    assert(pvr_ta_frame_layout_calculate(&a, 0, bank, 4096 + 96,
+               640, 512, 3, 54, 8192, &b) == 0);
+    assert(a.frame >= bank && b.frame == 4096 + 128);
+    assert(a.bank_end == b.frame + 8192 && b.bank_end == a.frame + 8192);
+
+    assert(pvr_ta_frame_layout_calculate(&a, 0, bank, bank + 1,
+               640, 512, 3, 54, 8192, &b) < 0 && errno == ENOSPC);
+    assert(pvr_ta_frame_layout_calculate(&a, 0, bank, bank,
+               640, 512, 3, 54, bank / 2, &b) < 0 && errno == ENOSPC);
+}
+
 int main(void) {
+    test_single_ta_layout();
     test_window_and_routes();
     test_scanout();
     test_one_pass_compatibility();

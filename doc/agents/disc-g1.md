@@ -26,7 +26,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 ## Preserve these boundaries
 
-- Direct is the accepted fork default; BIOS selection is explicit, with no silent fallback. Preserve the agreed migration and low-density contribution policy.
+- Direct is the accepted fork default; BIOS selection is explicit, with no silent fallback. Follow D03 for media-dependent ISO9660 density and explicit raw TOC selection.
 - One arbiter must cover disc/ATA and the full command/DMA/cache/error lifetime.
 - Requests remain live through finalizers/callback return; destination reuse requires actual retirement. Preserve halt-on-unquiesced-DMA instead of inventing quarantine.
 - GAPS and cooperative stream adapters exist on master; check code before trusting older teaching documents. Application fiber waits need no Service Executor.

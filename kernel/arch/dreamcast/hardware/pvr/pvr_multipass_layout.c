@@ -283,8 +283,10 @@ int pvr_ta_frame_layout_calculate(pvr_ta_frame_layout_t *frame_layout,
                                   uint32_t overflow_unit,
                                   uint32_t opb_overflow_count,
                                   size_t region_words,
-                                  uint32_t frame_size) {
+                                  uint32_t frame_size,
+                                  pvr_ta_frame_layout_t *shared) {
     uint32_t bank_limit;
+    uint32_t vertex_end;
     uint32_t overflow_bytes;
     uint32_t opb_allocation;
     uint32_t region_bytes;
@@ -318,6 +320,17 @@ int pvr_ta_frame_layout_calculate(pvr_ta_frame_layout_t *frame_layout,
             !align_u32(cursor, PVR_BUFFER_ALIGNMENT, &cursor))
         goto overflow;
 
+    vertex_end = cursor;
+    if(shared) {
+        /* Single TA set. Reserve the vertex and background in bank 0,
+           then start the OPBs, overflow and region array in bank 1. */
+        if(bank_base != 0 || bank_size > UINT32_MAX / 2u) {
+            errno = EINVAL;
+            return -1;
+        }
+        cursor = bank_size;
+    }
+
     frame_layout->opb = cursor;
 
     if(!add_u32(cursor, opb_allocation, &cursor) ||
@@ -331,6 +344,32 @@ int pvr_ta_frame_layout_calculate(pvr_ta_frame_layout_t *frame_layout,
         goto overflow;
 
     frame_layout->opb_end = frame_layout->opb + opb_allocation;
+    if(shared) {
+        uint32_t used[2] = { vertex_end, cursor - bank_size };
+        *shared = *frame_layout;
+
+        /* Place each scanout in the less occupied bank. Both TA descriptors
+           reference the same storage. bank_end records each bank's limit
+           independently of which bank received each scanout. */
+        for(unsigned i = 0; i < 2; ++i) {
+            unsigned bank = used[0] <= used[1] ? 0 : 1;
+            uint32_t start = used[bank];
+
+            if(!add_u32(start, frame_size, &used[bank]) ||
+                    !align_u32(used[bank], PVR_BUFFER_ALIGNMENT, &used[bank]))
+                goto overflow;
+            if(used[0] > bank_size || used[1] > bank_size) {
+                errno = ENOSPC;
+                return -1;
+            }
+            (i ? shared : frame_layout)->frame = bank * bank_size + start;
+        }
+
+        frame_layout->bank_end = used[0];
+        shared->bank_end = bank_size + used[1];
+        return 0;
+    }
+
     frame_layout->frame = cursor;
 
     if(!add_u32(cursor, frame_size, &cursor) ||

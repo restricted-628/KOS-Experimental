@@ -8,6 +8,19 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — KallistiOS through `4ed1b9e4`
+
+- Merge upstream `59e69be3..4ed1b9e4` into the fork based on `40d28c8d`.
+  Both direct SPI and explicit BIOS ISO9660 mounts select the high-density
+  TOC on recognized GD-ROMs. A synthetic GDI passed in Flycast with Reios.
+  Physical GD-ROM reads remain unverified.
+- Share one TA set across VRAM banks in single vertex-buffer mode. Budget
+  background storage, multipass overflow and both display buffers before
+  calculating the texture base.
+- Add SD and W5500 interface queries, dirent aliases and VMU directory
+  errors. Retain fork VMU types and transactions, FAT mirror error handling,
+  ASIC interrupt ownership and path helpers for older Newlib installations.
+
 ## 2026-12-19 — Graphics dependencies
 
 - Update SH4ZAM from `039c904d` to `d4b53189`. Build its C and assembly

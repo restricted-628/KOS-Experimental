@@ -24,10 +24,9 @@ __BEGIN_DECLS
     \brief   CD access to the GD-ROM drive.
     \ingroup gdrom
 
-    This file contains the interface to the Dreamcast's GD-ROM drive. It is
-    simply called cdrom.h and cdrom.c because, by design, you cannot directly
-    use this code to read the high-density area of GD-ROMs. This is the way it
-    always has been, and always will be.
+    The ISO9660 filesystem requests the high-density TOC for a recognized
+    GD-ROM and the low-density TOC for CDs. Raw callers select the area
+    explicitly. Access depends on media recognition by the drive.
 
     The way things are set up, as long as you're using fs_iso9660 to access the
     CD, it will automatically detect and react to disc changes for you.

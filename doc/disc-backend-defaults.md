@@ -49,12 +49,12 @@ TOC retains `ERR_*` results and both density-area choices. The explicit BIOS
 filesystem mount and BIOS-reference/reuse examples call the named BIOS
 versions, so their selected transport is not changed by these defaults.
 
-Both `/cd` backends and all media-reading examples request the low-density
-TOC unconditionally, matching upstream KOS even when status reports `CD_GDROM`.
-Direct track-number CDDA playback also stays in the low-density TOC and fails
-with `ENOENT` when the requested tracks are absent, without a high-density
-retry. The explicit TOC-query area argument is retained for API compatibility;
-metadata queries are not a promise of high-density GD-ROM data-read support.
+Both `/cd` backends select the high-density TOC for a recognized `CD_GDROM`
+and the low-density TOC for CDs. Direct SPI uses the final media probe.
+BIOS uses its own status after reinitialization and defaults to the CD area
+if status is unavailable. A failed TOC read does not retry the other area.
+Track-number CDDA remains low-density only. Explicit TOC queries retain
+their area argument. Access depends on drive recognition of the medium.
 Raw caller-supplied FAD APIs retain their existing contracts: no arbitrary
 numeric sector cutoff, per-read media probe, or new BIOS fallback is introduced.
 

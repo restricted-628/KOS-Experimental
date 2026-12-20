@@ -53,7 +53,7 @@ int __wrap_gdrom_direct_read_toc(cd_toc_t *toc, bool high, uint32_t timeout,
                                gdrom_direct_result_t *result) {
     if(!density_test()) return __real_gdrom_direct_read_toc(toc, high, timeout, result);
     ++density_tocs;
-    check(!high, "direct mount always low density");
+    check(high == (density_disc == CD_GDROM), "direct TOC matches media");
     /* Stop before sector I/O: this is a mount-selection test, not a fake disc. */
     errno = EIO;
     return -1;
@@ -73,7 +73,7 @@ int __wrap_cdrom_bios_get_status(int *status, int *disc) {
 int __wrap_cdrom_bios_read_toc(cd_toc_t *toc, bool high) {
     if(!density_test()) return __real_cdrom_bios_read_toc(toc, high);
     ++density_tocs;
-    check(!high, "BIOS mount always low density");
+    check(high == (density_disc == CD_GDROM), "BIOS TOC matches media");
     return ERR_SYS;
 }
 
@@ -97,7 +97,7 @@ static void check_mount_density(void) {
             check(fs_iso9660_set_backend(backends[b]) == 0, "density backend");
             file_t fd = fs_open("/cd/density-probe", O_RDONLY);
             check(fd == FILEHND_INVALID && density_tocs == 1,
-                  "one low-density TOC attempt; no fallback or sector read");
+                  "one TOC attempt; no fallback or sector read");
             if(fd != FILEHND_INVALID) fs_close(fd);
         }
     }

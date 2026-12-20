@@ -396,9 +396,8 @@ cdrom_request_t *gdrom_direct_reinitialize_async(
     Existing `TOC_*` accessors and \ref cdrom_locate_data_track therefore work
     identically for BIOS-backed and direct TOCs.
 
-    The explicit area argument preserves the existing KOS TOC-query API.
-    Querying metadata does not imply support for high-density GD-ROM data
-    reads. Filesystem mounting and examples select the low-density area only.
+    The direct ISO9660 mount requests the high-density area for a
+    recognized GD-ROM. Raw callers may select either area explicitly.
 
     \param  toc          Output for all 99 track slots, first/last, and lead-out.
     \param  high_density False for the single-density area, true for GD high density.

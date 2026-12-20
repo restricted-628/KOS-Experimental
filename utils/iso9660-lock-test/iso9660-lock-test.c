@@ -74,11 +74,17 @@ void NI __cyg_profile_func_exit(void *fn, void *caller) {
 }
 
 /* Sector and control transport spies. No real MMIO, DMA or firmware. */
+static int media_type = CD_CDROM;
+static uint32_t session_lba;
+static int toc_calls;
+static bool status_error;
+
 static int sectors(void *buffer, uint32_t fad, size_t n) {
     CHECK(!fh_held);
     if(read_error) return read_error;
-    CHECK(fad >= 150 && fad - 150 + n <= 64);
-    memcpy(buffer, image[fad - 150], n * 2048);
+    uint32_t first = session_lba + 150;
+    CHECK(fad >= first && fad - first + n <= 64);
+    memcpy(buffer, image[fad - first], n * 2048);
     return ERR_OK;
 }
 int gdrom_direct_read_sectors_dma(void *b, uint32_t f, size_t n,
@@ -100,13 +106,26 @@ int cdrom_result_to_errno(int r) {
 }
 int cdrom_sense_to_result(const cdrom_sense_t *s) { (void)s; return read_error ? read_error : ERR_SYS; }
 int gdrom_direct_probe(gdrom_direct_probe_result_t *p, uint32_t t) {
-    (void)t; memset(p, 0, sizeof(*p)); p->result = ERR_OK; p->status.disc_type = CD_CDROM; return 0;
+    (void)t; memset(p, 0, sizeof(*p)); p->result = ERR_OK; p->status.disc_type = media_type; return 0;
 }
 int gdrom_direct_reinitialize(gdrom_direct_reinit_result_t *p, uint32_t t) { return gdrom_direct_probe(&p->probe, t); }
-int gdrom_direct_read_toc(cd_toc_t *t, bool h, uint32_t ms, gdrom_direct_result_t *r) { (void)t; (void)ms; (void)r; CHECK(!h); return 0; }
+static int read_toc(cd_toc_t *t, bool high) {
+    CHECK(high == (session_lba != 0));
+    ++toc_calls;
+    t->entry[high ? 2 : 0] = session_lba + 150;
+    return ERR_OK;
+}
+int gdrom_direct_read_toc(cd_toc_t *t, bool h, uint32_t ms, gdrom_direct_result_t *r) {
+    (void)r; CHECK(ms); return read_toc(t, h);
+}
 int cdrom_bios_reinit(void) { return 0; }
-int cdrom_bios_read_toc(cd_toc_t *t, bool h) { (void)t; CHECK(!h); return 0; }
-uint32_t cdrom_locate_data_track(cd_toc_t *t) { (void)t; return 150; }
+int cdrom_bios_get_status(int *status, int *type) {
+    if(status) *status = CD_STATUS_PAUSED;
+    if(type) *type = media_type;
+    return status_error ? ERR_SYS : ERR_OK;
+}
+int cdrom_bios_read_toc(cd_toc_t *t, bool h) { return read_toc(t, h); }
+uint32_t cdrom_locate_data_track(cd_toc_t *t) { return t->entry[session_lba ? 2 : 0]; }
 int cdrom_media_recognize(uint32_t t) { CHECK(t); return 1; }
 void cdrom_media_monitor_use_direct(bool d) { (void)d; }
 int cdrom_media_event_handler_add(cdrom_media_event_callback_t cb, void *data) { (void)cb; (void)data; return 1; }
@@ -443,7 +462,26 @@ int main(int argc, char **argv) {
         if(fast) { CHECK(!handles[f]->async_request); CHECK(handles[f]->ptr == (!strcmp(argv[1], "preseek") ? 0u : 2048u)); fs_close(f); }
         CHECK(freed == 1); cdrom_request_destroy(r);
     } else if(!strcmp(argv[1], "mount")) {
-        percd_done = false; opened = iso_open(&vh, "A/ONE", O_RDONLY); CHECK(opened && percd_done);
+        /* Disc-relative extents, including a track 3 starting at FAD 45150.
+           Remount a CD after the GD and reject stale BIOS status on error. */
+        const int media[] = { CD_CDROM, CD_GDROM, CD_CDROM_XA, CD_GDROM };
+        for(int i = 0; i < (bios ? 4 : 3); ++i) {
+            unsigned char byte;
+            cdrom_media_event_t event = { .type = CDROM_MEDIA_EVENT_CHANGED };
+            iso_media_event(&event, NULL);
+            media_type = media[i];
+            status_error = i == 3;
+            session_lba = i == 1 ? 45000 : 0;
+            record(image[16] + 156, "", session_lba + 30, true);
+            record(image[30], "A", session_lba + 31, true);
+            record(image[31], "ONE;1", session_lba + 40, false);
+            image[40][0] = (unsigned char)(0x50 + i);
+            opened = iso_open(&vh, "A/ONE", O_RDONLY);
+            CHECK(opened && percd_done && toc_calls == i + 1);
+            CHECK(iso_read(opened, &byte, 1) == 1 && byte == 0x50 + i);
+            CHECK(!iso_close(opened));
+        }
+        CHECK(bios ? !direct_reads : !bios_reads);
     } else { fprintf(stderr, "unknown case\n"); return 1; }
     printf("PASS %s %s (production ISO; modeled transport/request/VFS)\n", argv[1], argv[2]);
     return 0;

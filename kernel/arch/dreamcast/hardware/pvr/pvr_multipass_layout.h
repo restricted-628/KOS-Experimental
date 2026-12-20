@@ -77,6 +77,8 @@ int pvr_ta_layout_build_regions(uint32_t *regions, size_t capacity_words,
                                 const pvr_ta_layout_t *layout,
                                 const pvr_ta_pass_layout_t *passes);
 
+/* With shared != NULL, plan both scanouts and one TA set across two
+   banks starting at zero. Otherwise plan one independent bank. */
 int pvr_ta_frame_layout_calculate(pvr_ta_frame_layout_t *frame_layout,
                                   uint32_t bank_base, uint32_t bank_size,
                                   uint32_t vertex_size,
@@ -84,6 +86,7 @@ int pvr_ta_frame_layout_calculate(pvr_ta_frame_layout_t *frame_layout,
                                   uint32_t overflow_unit,
                                   uint32_t opb_overflow_count,
                                   size_t region_words,
-                                  uint32_t frame_size);
+                                  uint32_t frame_size,
+                                  pvr_ta_frame_layout_t *shared);
 
 #endif /* __PVR_MULTIPASS_LAYOUT_H */

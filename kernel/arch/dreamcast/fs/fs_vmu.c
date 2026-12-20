@@ -368,6 +368,17 @@ static vmu_fh_t *vmu_open_file(maple_device_t * dev, const char *path, int mode)
     return fd;
 }
 
+static bool vmu_dir_mode_valid(int mode) {
+    if(!(mode & O_DIR))
+        errno = EINVAL;
+    else if(mode & (O_WRONLY | O_RDWR))
+        errno = EISDIR;
+    else
+        return true;
+
+    return false;
+}
+
 /* open function */
 static void *vmu_open(vfs_handler_t *vfs, const char *path, int mode) {
     vmu_fh_t    *fh;
@@ -375,7 +386,9 @@ static void *vmu_open(vfs_handler_t *vfs, const char *path, int mode) {
     (void)vfs;
 
     if(!*path || (path[0] == '/' && !path[1])) {
-        /* /vmu should be opened */
+        if(!vmu_dir_mode_valid(mode))
+            return NULL;
+
         fh = vmu_open_vmu_dir();
     }
     else {
@@ -390,14 +403,20 @@ static void *vmu_open(vfs_handler_t *vfs, const char *path, int mode) {
 
         /* Check for open as dir */
         if(strlen(path) == 3 || (strlen(path) == 4 && path[3] == '/')) {
-            if(!(mode & O_DIR)) return NULL;
+            if(!vmu_dir_mode_valid(mode))
+                return NULL;
 
             fh = vmu_open_dir(dev);
         }
         else {
             size_t name_len;
 
-            if(mode & O_DIR || path[3] != '/' || !path[4] ||
+            if(mode & O_DIR) {
+                errno = EINVAL;
+                return NULL;
+            }
+
+            if(path[3] != '/' || !path[4] ||
                strchr(path + 4, '/')) {
                 errno = ENOENT;
                 return NULL;

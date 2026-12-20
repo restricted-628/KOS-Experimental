@@ -65,8 +65,12 @@ symbol/link audits and header/archive provenance in the actual target bundle.
 disc APIs, including the legacy migration. BIOS paths remain explicitly named
 and deliberately selected; no silent fallback. Breaking old BIOS-stream callers
 is acceptable when migration is explicit. Anchors: `doc/disc-backend-defaults.md`,
-`doc/direct-dma-examples.md`. Keep the low-density policy of the contribution
-series; do not reintroduce high-density access while preparing upstream work.
+`doc/direct-dma-examples.md`.
+
+**2026-12-19:** Following upstream `e7b433ed`, both fork ISO9660 backends
+select the high-density TOC for recognized GD-ROMs. CD and CD-R mounts
+remain low-density. This supersedes the earlier contribution restriction
+for fork mounts. Explicit raw TOC selection and track CDDA are unchanged.
 
 ## D04 — GAPS ownership belongs with direct access
 
