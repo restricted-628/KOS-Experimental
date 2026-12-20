@@ -47,7 +47,7 @@ $(GENERATED_ASSET): $(CELL_ASSET) $(BIN2C)
 cell-asset-atlas.o: $(GENERATED_ATLAS)
 cell-asset-data.o: $(GENERATED_ASSET)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 run: $(TARGET)

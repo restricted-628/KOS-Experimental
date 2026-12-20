@@ -6,7 +6,7 @@ LDLIBS += -lm
 
 TARGET = pvr-toon-test
 SOURCES = pvr-toon-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_toon.c
+          ../../addons/libPVR/src/pvr_toon.c
 
 .PHONY: all clean test
 

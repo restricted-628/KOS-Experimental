@@ -11,7 +11,7 @@ CPPFLAGS += -Iinclude -I../../kernel/arch/dreamcast/include
 
 TARGET = pvr-model-inspect
 SOURCES = pvr-model-inspect.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c
+          ../../addons/libPVR/src/pvr_chunk_model.c
 
 .PHONY: all clean install test
 

@@ -1,6 +1,10 @@
 # "System" libraries.
 export KOS_LIB_PATHS="-L${KOS_BASE}/lib/${KOS_ARCH} -L${KOS_BASE}/addons/lib/${KOS_ARCH} -L${KOS_SYSROOT}/lib"
-export KOS_LIBS="-Wl,--start-group -lkallisti -lsh4zam -lm -lc -lcompiler-rt -Wl,--end-group"
+KOS_LIBS="-Wl,--start-group -lkallisti"
+if [ "${KOS_ARCH}" = dreamcast ]; then
+  KOS_LIBS="${KOS_LIBS} -lPVR"
+fi
+export KOS_LIBS="${KOS_LIBS} -lsh4zam -lm -lc -lcompiler-rt -Wl,--end-group"
 
 # Main arch compiler paths.
 export KOS_CC="${KOS_CC_BASE}/bin/clang"

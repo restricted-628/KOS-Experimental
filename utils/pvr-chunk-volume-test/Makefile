@@ -10,12 +10,12 @@ TARGET = pvr-chunk-volume-test
 DREAMCAST_TARGET = pvr-chunk-volume-test.elf
 SOURCES = pvr-chunk-volume-test.c \
 	../pvr-model-convert/pvr-scene-ir.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_volume_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_asset.c
+	../../addons/libPVR/src/pvr_chunk_model.c \
+	../../addons/libPVR/src/pvr_chunk_volume_asset.c \
+	../../addons/libPVR/src/pvr_chunk_skin_asset.c \
+	../../addons/libPVR/src/pvr_chunk_shape_asset.c \
+	../../addons/libPVR/src/pvr_chunk_scene.c \
+	../../addons/libPVR/src/pvr_chunk_animation_asset.c
 
 .PHONY: all clean dreamcast test
 

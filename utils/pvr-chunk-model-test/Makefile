@@ -6,10 +6,10 @@ CPPFLAGS += -isystem ../../addons/include
 LDLIBS += -lm
 
 TARGET = pvr-chunk-model-test
-MATH_DIR = ../../kernel/arch/dreamcast/math
+MATH_DIR = ../../addons/libPVR/src
 SOURCES = pvr-chunk-model-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_hierarchy.c \
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_hierarchy.c \
           $(MATH_DIR)/animation.c $(MATH_DIR)/matrix_compose.c \
           $(MATH_DIR)/matrix_camera.c
 

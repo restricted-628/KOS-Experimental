@@ -7,14 +7,14 @@ LDLIBS += -lm
 
 TARGET = pvr-deform-test
 SOURCES = pvr-deform-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_deform.c
+          ../../addons/libPVR/src/pvr_deform.c
 
 .PHONY: all clean test
 
 all: $(TARGET)
 
 $(TARGET): $(SOURCES) skin-fixtures.h skin-span-plan-fixtures.h \
-          ../../kernel/arch/dreamcast/include/dc/pvr_skin_prepared.h
+          ../../addons/include/dc/pvr_skin_prepared.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
 test: $(TARGET)

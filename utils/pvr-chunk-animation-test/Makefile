@@ -8,19 +8,19 @@ CPPFLAGS += -isystem ../../addons/include
 
 TARGET = pvr-chunk-animation-test
 DREAMCAST_TARGET = pvr-chunk-animation-test.elf
-MATH_DIR = ../../kernel/arch/dreamcast/math
+MATH_DIR = ../../addons/libPVR/src
 SOURCES = pvr-chunk-animation-test.c \
 	../pvr-model-convert/pvr-scene-ir.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_volume_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_morph_animation_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_catalog.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model_table.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape_asset.c \
+	../../addons/libPVR/src/pvr_chunk_model.c \
+	../../addons/libPVR/src/pvr_chunk_asset.c \
+	../../addons/libPVR/src/pvr_chunk_volume_asset.c \
+	../../addons/libPVR/src/pvr_chunk_animation_asset.c \
+	../../addons/libPVR/src/pvr_chunk_morph_animation_asset.c \
+	../../addons/libPVR/src/pvr_chunk_animation_catalog.c \
+	../../addons/libPVR/src/pvr_chunk_model_table.c \
+	../../addons/libPVR/src/pvr_chunk_scene.c \
+	../../addons/libPVR/src/pvr_chunk_skin_asset.c \
+	../../addons/libPVR/src/pvr_chunk_shape_asset.c \
 	$(MATH_DIR)/animation.c $(MATH_DIR)/matrix_compose.c \
 	$(MATH_DIR)/matrix_camera.c
 

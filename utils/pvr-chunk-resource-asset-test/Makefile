@@ -10,8 +10,8 @@ CPPFLAGS += -Iinclude -I../../kernel/arch/dreamcast/include
 
 TARGET = pvr-chunk-resource-asset-test
 SOURCES = pvr-chunk-resource-asset-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_resource_asset.c
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_resource_asset.c
 LDLIBS += -lm
 
 .PHONY: all clean test

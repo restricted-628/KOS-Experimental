@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Direct-disc compact-model asset benchmark
+# Direct-disc Chunk model asset benchmark
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-asset-disc.elf
@@ -27,7 +27,7 @@ $(MODEL_ASSET): $(MODEL_SOURCE) $(MODEL_CONVERTER)
 		--emit-asset --lz4-vertices \
 		$(MODEL_SOURCE) $@
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a \
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a \
            $(KOS_BASE)/addons/lib/$(KOS_ARCH)/liblz4.a
 	kos-cc -o $(TARGET) $(OBJS) -llz4
 

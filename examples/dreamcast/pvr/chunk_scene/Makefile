@@ -52,28 +52,28 @@ animated-showcase.o: chunk-scene.c animated-showcase.h ../showcase_common.h
 animated-showcase-smoke.o: chunk-scene.c animated-showcase.h ../showcase_common.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -std=gnu23 -Wall -Wextra -Werror -DCHUNK_SCENE_GRID -DCHUNK_SCENE_SHOWCASE -DCHUNK_SCENE_SHOWCASE_SMOKE -c $< -o $@
 
-animated-showcase.elf: animated-showcase.o animated-showcase-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+animated-showcase.elf: animated-showcase.o animated-showcase-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ animated-showcase.o animated-showcase-asset.o
 
-animated-showcase-smoke.elf: animated-showcase-smoke.o animated-showcase-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+animated-showcase-smoke.elf: animated-showcase-smoke.o animated-showcase-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ animated-showcase-smoke.o animated-showcase-asset.o
 
 chunk-skin-grid.o: chunk-scene.c grid-goldens.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DCHUNK_SCENE_GRID -c $< -o $@
 
-chunk-skin-grid.elf: chunk-skin-grid.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-skin-grid.elf: chunk-skin-grid.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-skin-grid.o skin-grid-asset.o
 
 chunk-skin-clip.o: chunk-scene.c grid-goldens.h grid-clipping.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DCHUNK_SCENE_GRID -DCHUNK_SCENE_CLIP -c $< -o $@
 
-chunk-skin-clip.elf: chunk-skin-clip.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-skin-clip.elf: chunk-skin-clip.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-skin-clip.o skin-grid-asset.o
 
 chunk-skin-compact.o: chunk-scene.c grid-goldens.h grid-clipping.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DCHUNK_SCENE_GRID -DCHUNK_SCENE_CLIP -DCHUNK_SCENE_COMPACT_PALETTE -c $< -o $@
 
-chunk-skin-compact.elf: chunk-skin-compact.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-skin-compact.elf: chunk-skin-compact.o skin-grid-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-skin-compact.o skin-grid-asset.o
 
 chunk-scene.o: scene-workload.h
@@ -81,17 +81,17 @@ chunk-scene.o: scene-workload.h
 chunk-workload.o: chunk-scene.c scene-workload.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DCHUNK_SCENE_WORKLOAD -c $< -o $@
 
-chunk-workload.elf: chunk-workload.o chunk-scene-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-workload.elf: chunk-workload.o chunk-scene-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-workload.o chunk-scene-asset.o
 
 # Opt-in scalar baseline for the same scene, counts and timing windows.
 chunk-workload-unprepared.o: chunk-scene.c scene-workload.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DCHUNK_SCENE_WORKLOAD -DCHUNK_SCENE_UNPREPARED_LIGHTING -c $< -o $@
 
-chunk-workload-unprepared.elf: chunk-workload-unprepared.o chunk-scene-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-workload-unprepared.elf: chunk-workload-unprepared.o chunk-scene-asset.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-workload-unprepared.o chunk-scene-asset.o
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ $(OBJS)
 
 run: $(TARGET)

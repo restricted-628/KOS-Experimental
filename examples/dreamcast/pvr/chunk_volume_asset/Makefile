@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Compact volume-section example
+# Chunk volume-section example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-volume-asset.elf
@@ -15,7 +15,7 @@ include $(KOS_BASE)/Makefile.rules
 clean:
 	-rm -f $(TARGET) $(OBJS)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 run: $(TARGET)

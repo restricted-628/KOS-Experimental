@@ -18,30 +18,30 @@ LDLIBS += -lm
 TARGET = pvr-model-convert
 SOURCES = pvr-model-convert.c pvr-scene-ir.c pvr-skeleton-ir.c \
 	  pvr-model-table-ir.c pvr-uv-ir.c pvr-reference-ir.c cgltf.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model_table.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_cache.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_cache_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_frustum.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_geometry.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_resource_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_texture_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_volume_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_images.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_uv_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skeleton_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_morph_animation_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_catalog.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_lighting.c \
-          ../../kernel/arch/dreamcast/math/matrix_compose.c \
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_model_table.c \
+          ../../addons/libPVR/src/pvr_chunk_render.c \
+          ../../addons/libPVR/src/pvr_chunk_cache.c \
+          ../../addons/libPVR/src/pvr_chunk_cache_asset.c \
+          ../../addons/libPVR/src/pvr_frustum.c \
+          ../../addons/libPVR/src/pvr_geometry.c \
+          ../../addons/libPVR/src/pvr_chunk_resource_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_texture_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_volume_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_scene.c \
+          ../../addons/libPVR/src/pvr_chunk_scene_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_images.c \
+          ../../addons/libPVR/src/pvr_chunk_uv_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_skin_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_skeleton_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_shape_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_animation_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_morph_animation_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_animation_catalog.c \
+          ../../addons/libPVR/src/pvr_lighting.c \
+          ../../addons/libPVR/src/matrix_compose.c \
           ../../addons/liblz4/pvr_chunk_asset_lz4.c \
           $(LZ4_HOST_SOURCES) \
           ../pvrtex/stb_image_impl.c

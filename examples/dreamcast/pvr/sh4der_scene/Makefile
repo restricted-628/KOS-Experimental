@@ -4,9 +4,9 @@ all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 .PHONY: transfers
 transfers: sh4der-transfers.elf
-sh4der-transfers.elf: scene.c atlas.inc $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+sh4der-transfers.elf: scene.c atlas.inc $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -DTEST_SH4DER_TRANSFERS -o $@ scene.c -lsh4der
-$(TARGET): scene.o $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): scene.o $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ scene.o -lsh4der
 scene.o: scene.c atlas.inc $(KOS_BASE)/addons/include/sh4der_kos_scene.h
 cook-atlas: cook-atlas.c

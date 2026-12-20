@@ -18,8 +18,8 @@
 #include <string.h>
 #include <stdio.h>
 
-#include "video_mode_internal.h"
-#include "video_raster_internal.h"
+#include "pvr/video_mode_internal.h"
+#include "pvr/video_raster_internal.h"
 
 /*-----------------------------------------------------------------------------*/
 /* This table is indexed w/ DM_* */

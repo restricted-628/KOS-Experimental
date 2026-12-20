@@ -14,18 +14,18 @@ LDLIBS += -lm
 
 TARGET = pvr-cell-convert
 SOURCES = pvr-cell-convert.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_cell.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_cell_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_sprite_geometry.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_geometry.c \
+          ../../addons/libPVR/src/pvr_cell.c \
+          ../../addons/libPVR/src/pvr_cell_asset.c \
+          ../../addons/libPVR/src/pvr_sprite_geometry.c \
+          ../../addons/libPVR/src/pvr_geometry.c \
           ../pvrtex/stb_image_impl.c
 
 .PHONY: all clean install test
 
 all: $(TARGET)
 
-$(TARGET): ../../kernel/arch/dreamcast/hardware/pvr/pvr_billboard_internal.h \
-           ../../kernel/arch/dreamcast/hardware/pvr/pvr_2d_rotation.h
+$(TARGET): ../../addons/libPVR/src/pvr_billboard_internal.h \
+           ../../addons/libPVR/src/pvr_2d_rotation.h
 $(TARGET): $(SOURCES)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 

@@ -87,7 +87,9 @@ int main(int argc, char **argv) {
 
         assert(pvr_wait_ready() == 0);
         pvr_scene_begin();
+        assert(pvr_list_current() == PVR_LIST_NONE);
         assert(pvr_list_begin(PVR_LIST_OP_POLY) == 0);
+        assert(pvr_list_current() == PVR_LIST_OP_POLY);
         assert(pvr_material_submit(&material) == 0);
         assert(pvr_geometry_sink_init_current(&pvr_sink) == 0);
         assert(pvr_geometry_sink_emit(&pvr_sink, copied,
@@ -95,6 +97,7 @@ int main(int argc, char **argv) {
         assert(pvr_sink.emitted_vertices == clip_result.output_vertices);
         assert(pvr_list_finish() == 0);
         assert(pvr_scene_finish() == 0);
+        assert(pvr_list_current() == PVR_LIST_NONE);
     }
 
     assert(pvr_wait_render_done() == 0);

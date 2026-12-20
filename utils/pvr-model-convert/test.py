@@ -128,6 +128,7 @@ int main(void) {
         "-pedantic",
         "-I", str(repository / "utils/pvr-model-convert/include"),
         "-I", str(repository / "kernel/arch/dreamcast/include"),
+        "-I", str(repository / "addons/include"),
         str(generated),
         str(verifier_source),
         "-lm",

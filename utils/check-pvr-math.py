@@ -50,9 +50,19 @@ def main():
         raise SystemExit("Cannot identify SH-4 libm exports")
     pvr = ARCH / "hardware/pvr"
     objects = {src.stem + ".o" for src in pvr.glob("*.c")}
-    objects.update({"pvr_send_to_ta.o", "animation.o", "collision.o",
-                    "matrix_camera.o", "matrix_compose.o", "matrix_stack.o"})
-    audit(ROOT / "lib/dreamcast/libkallisti.a", objects, symbols)
+    objects.add("pvr_send_to_ta.o")
+    kernel = ROOT / "lib/dreamcast/libkallisti.a"
+    high = ROOT / "addons/lib/dreamcast/libPVR.a"
+    helpers = {src.stem + ".o" for src in (ROOT / "addons/libPVR/src").glob("*.c")}
+    if not helpers or not objects - {"pvr_send_to_ta.o"}:
+        raise SystemExit("Missing graphics sources")
+    audit(kernel, objects, symbols)
+    audit(high, helpers, symbols)
+    stale = set(output("sh-elf-ar", "t", kernel).splitlines()) & helpers
+    if stale:
+        raise SystemExit(f"{kernel.name}: misplaced libPVR objects {sorted(stale)}")
+    if "_pvr_state" in output("sh-elf-nm", "-u", high).split():
+        raise SystemExit("libPVR accesses private driver state")
     adapters = ROOT / "addons/libsh4der/kos"
     audit(ROOT / "addons/lib/dreamcast/libsh4der.a",
           {src.stem + ".o" for src in adapters.glob("*.c")}, symbols)

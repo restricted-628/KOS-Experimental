@@ -12,10 +12,16 @@ STUBS = stubs/kernel_export_stubs.o stubs/arch_export_stubs.o stubs/subarch_expo
 # Everything from here up should be plain old C.
 KOS_CFLAGS += $(KOS_CSTD)
 
+# Incremental upgrades may retain pre-split graphics objects in build/.
+ifeq ($(KOS_ARCH),dreamcast)
+libpvr_sources := $(wildcard $(KOS_BASE)/addons/libPVR/src/*.c)
+libpvr_objects := $(patsubst %.c,build/%.o,$(notdir $(libpvr_sources)))
+endif
+
 all: banner.h defaultall $(STUBS)
 	rm -f $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
 	kos-ar rcs $(KOS_BASE)/lib/$(KOS_ARCH)/libromdiskbase.a romdisk/*.o
-	kos-ar rcs $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a build/*.o
+	kos-ar rcs $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(filter-out $(libpvr_objects),$(wildcard build/*.o))
 	kos-ar rcs $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti_exports.a stubs/*.o
 	rm -f authors.h banner.h
 

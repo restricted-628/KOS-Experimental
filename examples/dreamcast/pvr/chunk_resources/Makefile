@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Build-generated compact-model resource-binding example
+# Build-generated Chunk model resource-binding example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-resources.elf
@@ -30,7 +30,7 @@ $(GENERATED_MODEL): $(MODEL_SOURCE) $(MODEL_MATERIALS) $(MODEL_CONVERTER)
 
 chunk-resource-model.o: $(GENERATED_MODEL)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 run: $(TARGET)

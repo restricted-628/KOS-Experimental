@@ -10,7 +10,7 @@ CPPFLAGS += -Iinclude -I../../kernel/arch/dreamcast/include
 
 TARGET = pvr-material-test
 SOURCES = pvr-material-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_material.c
+          ../../addons/libPVR/src/pvr_material.c
 
 .PHONY: all clean test dreamcast
 

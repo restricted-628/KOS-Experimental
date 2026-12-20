@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Topology-aware compact-model band-shading example
+# Topology-aware Chunk model band-shading example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-toon.elf
@@ -16,7 +16,7 @@ clean:
 	-rm -f $(TARGET) $(OBJS) showcase-smoke.o chunk-toon.o chunk-toon-smoke.elf chunk-toon-triangle.elf
 	-rm -f showcase-styles.o showcase-styles-smoke.o chunk-styles.elf chunk-styles-smoke.elf
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 smoke: chunk-toon-smoke.elf
@@ -24,7 +24,7 @@ smoke: chunk-toon-smoke.elf
 showcase-smoke.o: showcase.c
 	kos-cc $(KOS_CFLAGS) -DTOON_SMOKE -c $< -o $@
 
-chunk-toon-smoke.elf: showcase-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-toon-smoke.elf: showcase-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ showcase-smoke.o
 
 styles: chunk-styles.elf
@@ -32,7 +32,7 @@ styles: chunk-styles.elf
 showcase-styles.o: showcase.c
 	kos-cc $(KOS_CFLAGS) -DSHOWCASE_START_STYLE=1 -c $< -o $@
 
-chunk-styles.elf: showcase-styles.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-styles.elf: showcase-styles.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ showcase-styles.o
 
 styles-smoke: chunk-styles-smoke.elf
@@ -40,12 +40,12 @@ styles-smoke: chunk-styles-smoke.elf
 showcase-styles-smoke.o: showcase.c
 	kos-cc $(KOS_CFLAGS) -DSTYLES_SMOKE -c $< -o $@
 
-chunk-styles-smoke.elf: showcase-styles-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-styles-smoke.elf: showcase-styles-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ showcase-styles-smoke.o
 
 triangle: chunk-toon-triangle.elf
 
-chunk-toon-triangle.elf: chunk-toon.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+chunk-toon-triangle.elf: chunk-toon.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ chunk-toon.o
 
 run: $(TARGET)

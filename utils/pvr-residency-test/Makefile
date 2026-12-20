@@ -13,7 +13,7 @@ SOURCES = pvr-residency-test.c \
           ../../kernel/arch/dreamcast/hardware/pvr/pvr_mem_reservation.c \
           ../../kernel/arch/dreamcast/hardware/pvr/pvr_texture_layout.c \
           ../../kernel/arch/dreamcast/hardware/pvr/pvr_texture_reservation.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_texture_residency.c
+          ../../addons/libPVR/src/pvr_texture_residency.c
 
 .PHONY: all clean test
 

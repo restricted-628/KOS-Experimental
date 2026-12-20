@@ -16,8 +16,8 @@ GRID_TARGET = pvr-chunk-skin-grid-test
 CLIP_TARGET = pvr-chunk-skin-clip-test
 COMPACT_TARGET = pvr-chunk-skin-compact-test
 EXAMPLE = ../../examples/dreamcast/pvr/chunk_scene
-PVR = ../../kernel/arch/dreamcast/hardware/pvr
-MATH = ../../kernel/arch/dreamcast/math
+PVR = ../../addons/libPVR/src
+MATH = ../../addons/libPVR/src
 SOURCES = $(EXAMPLE)/chunk-scene.c host-support.c \
           $(PVR)/pvr_chunk_asset.c $(PVR)/pvr_chunk_model.c \
           $(PVR)/pvr_chunk_model_table.c $(PVR)/pvr_chunk_scene.c \

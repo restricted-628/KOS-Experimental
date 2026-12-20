@@ -7,10 +7,10 @@ CPPFLAGS += -isystem ../../addons/include
 LDLIBS += -lm
 TARGET = skin-bench-test
 SOURCES = ../../examples/dreamcast/sh4zam/integration/skin-bench.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_deform.c
+          ../../addons/libPVR/src/pvr_deform.c
 .PHONY: all test clean
 all: $(TARGET)
-$(TARGET): $(SOURCES) ../../kernel/arch/dreamcast/include/dc/pvr_skin_prepared.h
+$(TARGET): $(SOURCES) ../../addons/include/dc/pvr_skin_prepared.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 test: $(TARGET)
 	./$(TARGET)

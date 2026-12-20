@@ -5,15 +5,15 @@ CFLAGS ?= -O2
 include ../Makefile.host-test
 CPPFLAGS += -I../pvr-chunk-render-test/include -I../../kernel/arch/dreamcast/include
 TARGET = pvr-skeleton-affine-test
-PVR = ../../kernel/arch/dreamcast/hardware/pvr
+PVR = ../../addons/libPVR/src
 SOURCES = test.c $(PVR)/pvr_chunk_skeleton_affine.c \
           $(PVR)/pvr_chunk_skeleton_asset.c $(PVR)/pvr_lighting.c \
           $(PVR)/pvr_deform.c $(PVR)/pvr_chunk_hierarchy.c \
-          ../../kernel/arch/dreamcast/math/animation.c \
-          ../../kernel/arch/dreamcast/math/matrix_compose.c \
-          ../../kernel/arch/dreamcast/math/matrix_camera.c
-HEADERS = ../../kernel/arch/dreamcast/include/dc/pvr_chunk_skeleton_affine.h \
-          ../../kernel/arch/dreamcast/include/dc/pvr_skin_prepared.h \
+          ../../addons/libPVR/src/animation.c \
+          ../../addons/libPVR/src/matrix_compose.c \
+          ../../addons/libPVR/src/matrix_camera.c
+HEADERS = ../../addons/include/dc/pvr_chunk_skeleton_affine.h \
+          ../../addons/include/dc/pvr_skin_prepared.h \
           $(PVR)/pvr_skin_internal.h compact-fixtures.h
 .PHONY: all test clean dreamcast
 all: $(TARGET)
@@ -22,7 +22,7 @@ $(TARGET): $(SOURCES) $(HEADERS)
 test: $(TARGET)
 	./$(TARGET)
 dreamcast: $(TARGET).elf
-$(TARGET).elf: test.c $(HEADERS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET).elf: test.c $(HEADERS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -Wall -Wextra -Werror $< -lm -o $@
 clean:
 	$(RM) $(TARGET) $(TARGET).elf

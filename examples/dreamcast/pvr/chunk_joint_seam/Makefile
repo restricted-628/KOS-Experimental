@@ -10,7 +10,7 @@ all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a \
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a \
            $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4zam.a
 	kos-cc -o $@ $(OBJS)
 

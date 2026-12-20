@@ -5,11 +5,11 @@ CPPFLAGS += -I../pvr-chunk-render-test/include -I../../kernel/arch/dreamcast/inc
 CPPFLAGS += -I../../addons/libsh4der/upstream/include
 TARGET = sh4der-compact-test
 SOURCES = ../../addons/libsh4der/kos/geometry.c ../../addons/libsh4der/upstream/src/sh4dow_foot.c ../../addons/libsh4der/upstream/src/sh4dow_dc.c test.c ../../addons/libsh4der/kos/compact.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_route.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_frustum.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_geometry.c \
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_route.c \
+          ../../addons/libPVR/src/pvr_chunk_render.c \
+          ../../addons/libPVR/src/pvr_frustum.c \
+          ../../addons/libPVR/src/pvr_geometry.c \
           ../../addons/libsh4der/upstream/src/sh4der_core.c \
           ../../addons/libsh4der/upstream/src/sh4der_blade.c \
           ../../addons/libsh4der/upstream/src/sh4der_bloom.c \
@@ -21,7 +21,7 @@ $(TARGET): ../../addons/include/sh4der/sh4der_guard.h
 $(TARGET): $(SOURCES) ../../addons/include/sh4der_kos.h ../../addons/include/sh4der_kos_geometry.h ../../examples/dreamcast/pvr/sh4der_compact/effects.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 CHUNK_SOURCES = chunk-test.c ../../addons/libsh4der/kos/chunk.c \
-    $(addprefix ../../kernel/arch/dreamcast/hardware/pvr/,pvr_chunk_model.c pvr_chunk_render.c pvr_chunk_cache.c pvr_geometry.c pvr_frustum.c)
+    $(addprefix ../../addons/libPVR/src/,pvr_chunk_model.c pvr_chunk_render.c pvr_chunk_cache.c pvr_geometry.c pvr_frustum.c)
 chunk-test: $(CHUNK_SOURCES) ../../addons/include/sh4der_kos_chunk.h \
             ../../addons/include/ksma_strips.h ../../addons/include/ksma_twiddle.h \
             ../../addons/include/ksma_planes.h ../../addons/include/sh4der/sh4der_tri_split.h \

@@ -10,13 +10,13 @@ TARGET = pvr-chunk-uv-asset-test
 SOURCES = pvr-chunk-uv-asset-test.c \
           ../pvr-model-convert/pvr-uv-ir.c \
           ../pvr-model-convert/pvr-reference-ir.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_uv_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_geometry.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_frustum.c
-HEADERS = ../../kernel/arch/dreamcast/include/dc/pvr_chunk_uv_asset.h \
+          ../../addons/libPVR/src/pvr_chunk_uv_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_render.c \
+          ../../addons/libPVR/src/pvr_geometry.c \
+          ../../addons/libPVR/src/pvr_frustum.c
+HEADERS = ../../addons/include/dc/pvr_chunk_uv_asset.h \
           ../pvr-model-convert/pvr-uv-ir.h \
           ../pvr-model-convert/pvr-reference-ir.h
 .PHONY: all test clean dreamcast
@@ -29,7 +29,7 @@ dreamcast: pvr-chunk-uv-asset-test.elf
 pvr-chunk-uv-asset-test.elf: pvr-chunk-uv-asset-test.c \
                             ../pvr-model-convert/pvr-uv-ir.c \
                             ../pvr-model-convert/pvr-reference-ir.c \
-                            $(HEADERS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+                            $(HEADERS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc $(KOS_CSTD) -Wall -Wextra -Werror -I../pvr-model-convert \
 		$< ../pvr-model-convert/pvr-uv-ir.c \
 		../pvr-model-convert/pvr-reference-ir.c -lm -o $@

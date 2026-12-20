@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Explicit compact-model skinning example
+# Explicit Chunk model skinning example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-skin.elf
@@ -17,13 +17,13 @@ include $(KOS_BASE)/Makefile.rules
 clean:
 	-rm -f $(TARGET) $(OBJS) $(COMPACT_TARGET) $(COMPACT_OBJS)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 chunk-skin-compact.o: chunk-skin.c
 	kos-cc $(KOS_CFLAGS) -DCHUNK_SKIN_COMPACT -c $< -o $@
 
-$(COMPACT_TARGET): $(COMPACT_OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(COMPACT_TARGET): $(COMPACT_OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ $(COMPACT_OBJS)
 
 run: $(TARGET)

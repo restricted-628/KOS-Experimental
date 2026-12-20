@@ -11,14 +11,14 @@ TARGET = pvr-chunk-shape-test
 DREAMCAST_TARGET = pvr-chunk-shape-test.elf
 SOURCES = pvr-chunk-shape-test.c \
 	../pvr-model-convert/pvr-scene-ir.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_volume_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_deform.c
+	../../addons/libPVR/src/pvr_chunk_model.c \
+	../../addons/libPVR/src/pvr_chunk_volume_asset.c \
+	../../addons/libPVR/src/pvr_chunk_shape.c \
+	../../addons/libPVR/src/pvr_chunk_shape_asset.c \
+	../../addons/libPVR/src/pvr_chunk_skin_asset.c \
+	../../addons/libPVR/src/pvr_chunk_scene.c \
+	../../addons/libPVR/src/pvr_chunk_animation_asset.c \
+	../../addons/libPVR/src/pvr_deform.c
 
 .PHONY: all clean dreamcast test
 

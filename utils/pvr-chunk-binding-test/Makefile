@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Host-side compact-model resource-binding tests.
+# Host-side Chunk model resource-binding tests.
 # Copyright (C) 2026 Joseph Black
 
 CC ?= cc
@@ -11,18 +11,18 @@ CPPFLAGS += -Iinclude -I../pvr-chunk-render-test/include \
 
 TARGET = pvr-chunk-binding-test
 SOURCES = pvr-chunk-binding-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_binding.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_binding.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_material_recipe.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_route.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_lighting.c
+          ../../addons/libPVR/src/pvr_chunk_binding.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_binding.c \
+          ../../addons/libPVR/src/pvr_material_recipe.c \
+          ../../addons/libPVR/src/pvr_chunk_route.c \
+          ../../addons/libPVR/src/pvr_lighting.c
 LDLIBS += -lm
-HEADERS = ../../kernel/arch/dreamcast/include/dc/pvr_chunk_binding.h \
-          ../../kernel/arch/dreamcast/include/dc/pvr_chunk_layer.h \
-          ../../kernel/arch/dreamcast/include/dc/pvr_material_types.h \
-          ../../kernel/arch/dreamcast/include/dc/pvr_chunk_layer_asset.h \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_internal.h
+HEADERS = ../../addons/include/dc/pvr_chunk_binding.h \
+          ../../addons/include/dc/pvr_chunk_layer.h \
+          ../../addons/include/dc/pvr_material_types.h \
+          ../../addons/include/dc/pvr_chunk_layer_asset.h \
+          ../../addons/libPVR/src/pvr_chunk_layer_internal.h
 
 .PHONY: all clean test
 

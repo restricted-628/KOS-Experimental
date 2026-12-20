@@ -28,7 +28,7 @@
     modifier packets can use dc/pvr_geometry.h with the matrix APIs. Checked
     material compilation and bounded visibility/clipping are provided by
     dc/pvr_material.h and dc/pvr_frustum.h, while dc/pvr_lighting.h provides
-    optional caller-owned CPU vertex lighting. Admitted compact models can use
+    optional caller-owned CPU vertex lighting. Admitted Chunk models can use
     the bounded emitter in dc/pvr_chunk_render.h. None of these interfaces
     changes PVR scene ownership.
 
@@ -1304,6 +1304,13 @@ int pvr_user_clip_compile(pvr_poly_hdr_t *command, pvr_list_t list,
                             exhaustion, with errno set appropriately.
 */
 int pvr_user_clip_submit(pvr_list_t list, const pvr_user_clip_t *clip);
+
+/** \brief   Return the open list, or PVR_LIST_NONE outside list registration.
+    \ingroup pvr_list_mgmt
+
+    This is a snapshot for the submitting thread. It does not acquire a list.
+*/
+pvr_list_t pvr_list_current(void);
 
 /** \brief   Begin collecting data for the given list type.
     \ingroup pvr_list_mgmt

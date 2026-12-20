@@ -13,23 +13,23 @@ TARGET = pvr-chunk-scene-test
 SOURCES = pvr-chunk-scene-test.c \
           ../pvr-model-convert/pvr-scene-ir.c \
           ../pvr-model-convert/pvr-model-table-ir.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model_table.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_volume_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_layer_images.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_texture_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_uv_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_geometry.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_frustum.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_shape_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_animation_asset.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_morph_animation_asset.c
+          ../../addons/libPVR/src/pvr_chunk_model.c \
+          ../../addons/libPVR/src/pvr_chunk_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_model_table.c \
+          ../../addons/libPVR/src/pvr_chunk_volume_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_scene.c \
+          ../../addons/libPVR/src/pvr_chunk_scene_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_layer_images.c \
+          ../../addons/libPVR/src/pvr_chunk_texture_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_uv_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_render.c \
+          ../../addons/libPVR/src/pvr_geometry.c \
+          ../../addons/libPVR/src/pvr_frustum.c \
+          ../../addons/libPVR/src/pvr_chunk_skin_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_shape_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_animation_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_morph_animation_asset.c
 
 .PHONY: all clean test dreamcast
 
@@ -46,7 +46,7 @@ dreamcast: pvr-chunk-scene-test.elf
 pvr-chunk-scene-test.elf: pvr-chunk-scene-test.c \
                         ../pvr-model-convert/pvr-scene-ir.c \
                         ../pvr-model-convert/pvr-model-table-ir.c \
-                        $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+                        $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc $(KOS_CSTD) -Wall -Wextra -Werror -I../pvr-model-convert \
 		pvr-chunk-scene-test.c ../pvr-model-convert/pvr-scene-ir.c \
 		../pvr-model-convert/pvr-model-table-ir.c -lm -o $@

@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Host-side compact model-table tests.
+# Host-side Chunk model-table tests.
 # Copyright (C) 2026 Joseph Black
 #
 
@@ -14,9 +14,9 @@ CPPFLAGS += -I../pvr-chunk-model-test/include \
 TARGET = pvr-chunk-model-table-test
 SOURCES = pvr-chunk-model-table-test.c \
 	../pvr-model-convert/pvr-model-table-ir.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset.c \
-	../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model_table.c
+	../../addons/libPVR/src/pvr_chunk_model.c \
+	../../addons/libPVR/src/pvr_chunk_asset.c \
+	../../addons/libPVR/src/pvr_chunk_model_table.c
 
 .PHONY: all clean test
 

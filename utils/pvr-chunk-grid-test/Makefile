@@ -8,7 +8,7 @@ CPPFLAGS += -DGRID_HOST -I../pvr-chunk-render-test/include -I../../kernel/arch/d
 LDLIBS += -lm
 TARGET = pvr-chunk-grid-test
 EXAMPLE = ../../examples/dreamcast/pvr/chunk_grid
-PVR = ../../kernel/arch/dreamcast/hardware/pvr
+PVR = ../../addons/libPVR/src
 CONVERTER = ../pvr-model-convert/pvr-model-convert
 SOURCES = $(EXAMPLE)/chunk-grid.c ../pvr-chunk-scene-integration-test/host-support.c \
           $(PVR)/pvr_chunk_asset.c $(PVR)/pvr_chunk_model.c \

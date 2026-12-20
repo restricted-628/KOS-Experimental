@@ -6,7 +6,7 @@ CPPFLAGS += -isystem ../../addons/include
 LDLIBS += -lm
 
 TARGET = animation-test
-MATH_DIR = ../../kernel/arch/dreamcast/math
+MATH_DIR = ../../addons/libPVR/src
 SOURCES = animation-test.c $(MATH_DIR)/animation.c \
           $(MATH_DIR)/matrix_compose.c $(MATH_DIR)/matrix_camera.c
 

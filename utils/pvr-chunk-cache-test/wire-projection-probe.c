@@ -1,7 +1,7 @@
 /* Count requested endpoint projections in host tests without a production
    instrumentation hook or a replacement for the actual projection math. */
 #include <dc/pvr_geometry.h>
-#include "../../kernel/arch/dreamcast/hardware/pvr/pvr_frustum_internal.h"
+#include "../../addons/libPVR/src/pvr_frustum_internal.h"
 
 size_t wire_projected_vertices;
 
@@ -35,7 +35,7 @@ static int wire_counted_clip_cached(pvr_vertex_t output[2], const pvr_vertex_t i
 #define pvr_geometry_project wire_counted_project
 #define pvr_frustum_clip_segment wire_counted_clip
 #define pvr_frustum_clip_segment_cached wire_counted_clip_cached
-#include "../../kernel/arch/dreamcast/hardware/pvr/pvr_chunk_wire.c"
+#include "../../addons/libPVR/src/pvr_chunk_wire.c"
 #undef pvr_frustum_clip_segment_cached
 #undef pvr_frustum_clip_segment
 #undef pvr_geometry_project

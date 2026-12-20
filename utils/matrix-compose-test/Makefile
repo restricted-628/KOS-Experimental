@@ -8,7 +8,7 @@ LDLIBS += -lm
 TARGET = matrix-compose-test
 EXAMPLE = ../../examples/dreamcast/sh4zam/integration
 SOURCES = $(EXAMPLE)/compose-bench.c $(EXAMPLE)/compose-candidate.c \
-          ../../kernel/arch/dreamcast/math/matrix_compose.c
+          ../../addons/libPVR/src/matrix_compose.c
 SW_SOURCE = ../../addons/libsh4zam/upstream/source/sw/shz_xmtrx_sw.c
 # The pinned upstream source lacks a final newline. Keep this formatting-only
 # Clang exception on that object, without changing or copying upstream code.

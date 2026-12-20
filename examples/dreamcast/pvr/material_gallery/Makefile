@@ -5,12 +5,12 @@ all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 gallery.o: gallery.c ../showcase_common.h
 	kos-cc $(KOS_CFLAGS) -Wextra -Werror -c $< -o $@
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ $(OBJS)
 smoke: material-gallery-smoke.elf
 gallery-smoke.o: gallery.c ../showcase_common.h
 	kos-cc $(KOS_CFLAGS) -Wextra -Werror -DSHOWCASE_SMOKE -c $< -o $@
-material-gallery-smoke.elf: gallery-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+material-gallery-smoke.elf: gallery-smoke.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ $<
 run: $(TARGET)
 	$(KOS_LOADER) $(TARGET)

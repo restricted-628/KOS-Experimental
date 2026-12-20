@@ -3,7 +3,7 @@ all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 .PHONY: readback
 readback: sh4der-readback.elf
-sh4der-readback.elf: world.c $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+sh4der-readback.elf: world.c $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -DTEST_HOLLY_READBACK -o $@ world.c -lsh4der
 $(TARGET): world.o $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4der.a
 	kos-cc -o $@ world.o -lsh4der

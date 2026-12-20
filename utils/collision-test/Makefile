@@ -5,7 +5,7 @@ CPPFLAGS += -Iinclude -I../../kernel/arch/dreamcast/include
 LDLIBS += -lm
 
 TARGET = collision-test
-SOURCES = collision-test.c ../../kernel/arch/dreamcast/math/collision.c
+SOURCES = collision-test.c ../../addons/libPVR/src/collision.c
 
 .PHONY: all clean test
 

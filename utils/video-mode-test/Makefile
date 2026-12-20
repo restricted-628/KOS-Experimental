@@ -6,8 +6,8 @@ CC ?= cc
 CFLAGS ?= -O2
 include ../Makefile.host-test
 ROOT := ../..
-INCLUDES := -Iinclude -I$(ROOT)/kernel/arch/dreamcast/hardware
-SOURCE := $(ROOT)/kernel/arch/dreamcast/hardware/video_mode.c
+INCLUDES := -Iinclude -I$(ROOT)/kernel/arch/dreamcast/hardware/pvr
+SOURCE := $(ROOT)/kernel/arch/dreamcast/hardware/pvr/video_mode.c
 TARGET := video-mode-test
 
 .PHONY: all clean test

@@ -16,7 +16,7 @@ KOS_CFLAGS += -I$(KOS_BASE)/utils/pvr-chunk-cache-test
 KOS_CFLAGS += -I$(KOS_BASE)/utils/pvr-deform-test
 $(OBJS): $(KOS_BASE)/utils/pvr-deform-test/skin-fixtures.h
 $(OBJS): $(KOS_BASE)/utils/pvr-deform-test/skin-span-plan-fixtures.h
-$(OBJS): $(KOS_BASE)/kernel/arch/dreamcast/include/dc/pvr_skin_prepared.h
+$(OBJS): $(KOS_BASE)/addons/include/dc/pvr_skin_prepared.h
 $(OBJS): $(KOS_BASE)/utils/animation-test/matrix-fixtures.h
 $(OBJS): $(KOS_BASE)/utils/pvr-chunk-cache-test/toon-draw-fixtures.h
 $(OBJS): $(KOS_BASE)/utils/pvr-chunk-cache-test/wire-draw-fixtures.h
@@ -30,7 +30,7 @@ skin-bench.elf: skin-bench.o $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a \
                 $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libsh4zam.a
 	kos-cc -fno-lto -o $@ skin-bench.o
 
-skin-bench.o: skin-bench.c $(KOS_BASE)/kernel/arch/dreamcast/include/dc/pvr_skin_prepared.h
+skin-bench.o: skin-bench.c $(KOS_BASE)/addons/include/dc/pvr_skin_prepared.h
 	kos-cc -fno-fast-math -fno-lto -c $< -o $@
 
 # Experimental composition candidate stays outside libkallisti.

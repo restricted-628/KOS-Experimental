@@ -6,7 +6,7 @@ LDLIBS += -lm
 
 TARGET = pvr-lighting-test
 SOURCES = pvr-lighting-test.c \
-          ../../kernel/arch/dreamcast/hardware/pvr/pvr_lighting.c
+          ../../addons/libPVR/src/pvr_lighting.c
 
 .PHONY: all clean test
 
@@ -22,7 +22,7 @@ clean:
 	rm -f $(TARGET) prepared-bench
 
 # Opt-in complete-cost diagnostic; host timings are not Dreamcast timings.
-prepared-bench: prepared-bench.c ../../kernel/arch/dreamcast/hardware/pvr/pvr_lighting.c
+prepared-bench: prepared-bench.c ../../addons/libPVR/src/pvr_lighting.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) $^ $(LDLIBS) -o $@
 
 .PHONY: bench

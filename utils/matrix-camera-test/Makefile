@@ -8,7 +8,7 @@ CFLAGS ?= -O2
 include ../Makefile.host-test
 
 KOS_ROOT = ../..
-MATH_DIR = $(KOS_ROOT)/kernel/arch/dreamcast/math
+MATH_DIR = $(KOS_ROOT)/addons/libPVR/src
 INCLUDES = -Iinclude -I$(KOS_ROOT)/kernel/arch/dreamcast/include
 TARGET = matrix-camera-test
 SOURCES = matrix-camera-test.c $(MATH_DIR)/matrix_compose.c \

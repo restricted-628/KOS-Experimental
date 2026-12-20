@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Build-generated compact-model asset example
+# Build-generated Chunk model asset example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-asset.elf
@@ -39,7 +39,7 @@ $(GENERATED_MODEL): $(MODEL_ASSET) $(BIN2C)
 
 chunk-asset-model.o: $(GENERATED_MODEL)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a \
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a \
            $(KOS_BASE)/addons/lib/$(KOS_ARCH)/liblz4.a
 	kos-cc -o $(TARGET) $(OBJS) -llz4
 

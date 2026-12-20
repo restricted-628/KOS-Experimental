@@ -9,7 +9,7 @@ $(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
 
 HOST_CC ?= cc
 HOST_FLAGS ?= -O2
-PARTICLE = $(KOS_BASE)/kernel/arch/dreamcast/hardware/pvr/pvr_particle.c
+PARTICLE = $(KOS_BASE)/addons/libPVR/src/pvr_particle.c
 ifeq ($(shell uname -s),Darwin)
 HOST_GC_SECTIONS = -Wl,-dead_strip
 else

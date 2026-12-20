@@ -1052,6 +1052,7 @@ pvr_scene_begin_txr
 pvr_scene_begin_rtt
 pvr_scene_set_pixel_clip
 pvr_scene_get_pixel_clip
+pvr_list_current
 pvr_list_begin
 pvr_list_finish
 pvr_prim

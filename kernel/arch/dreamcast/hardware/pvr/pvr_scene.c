@@ -1147,6 +1147,10 @@ inline static bool pvr_list_uses_dma(pvr_list_t list) {
            current_build_buffer()->base[list];
 }
 
+pvr_list_t pvr_list_current(void) {
+    return pvr_state.scene_active ? pvr_state.list_reg_open : PVR_LIST_NONE;
+}
+
 /* Begin collecting data for the given list type. Lists do not have to be
    submitted in any particular order, but all types of a list must be
    submitted at once. If the given list has already been closed, then an

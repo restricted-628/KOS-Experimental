@@ -1,6 +1,6 @@
 # KallistiOS ##version##
 #
-# Authored compact-model opacity routing example
+# Authored Chunk model opacity routing example
 # Copyright (C) 2026 Joseph Black
 
 TARGET = chunk-opacity.elf
@@ -36,7 +36,7 @@ $(GENERATED_ASSET): $(MODEL_ASSET) $(BIN2C)
 
 chunk-opacity-asset.o: $(GENERATED_ASSET)
 
-$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+$(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $(TARGET) $(OBJS)
 
 run: $(TARGET)
