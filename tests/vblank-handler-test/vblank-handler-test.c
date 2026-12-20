@@ -91,6 +91,9 @@ static void self_removing_handler(uint32_t code, void *data) {
     (void)data;
     record(2);
     CHECK(vblank_handler_remove(self_handle) == 0);
+    /* The record is still linked during dispatch. */
+    errno = 0;
+    CHECK(vblank_handler_remove(self_handle) == -1 && errno == ENOENT);
 }
 
 static void default_handler(uint32_t code, void *data) {
@@ -182,6 +185,9 @@ static void test_priority_and_self_removal(void) {
     CHECK(free_count == frees_before + 1);
 
     CHECK(vblank_handler_remove(high) == 0);
+    /* The removed record has already been reclaimed. */
+    errno = 0;
+    CHECK(vblank_handler_remove(high) == -1 && errno == ENOENT);
     CHECK(vblank_handler_remove(default_id) == 0);
     CHECK(vblank_handler_remove(equal) == 0);
     CHECK(vblank_handler_remove(low) == 0);

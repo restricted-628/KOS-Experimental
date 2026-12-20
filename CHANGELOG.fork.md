@@ -8,6 +8,12 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — KallistiOS through `f93b5899`
+
+- Merge the upstream VBlank removal fix while retaining the fork's integer
+  handles and deferred reclamation. Test that removing the same handle twice
+  returns `ENOENT` both during dispatch and after reclamation.
+
 ## 2026-12-19 — Native Dreamcast examples
 
 - The default example build selects the SDK set. Use `gmake -C examples showcase`
