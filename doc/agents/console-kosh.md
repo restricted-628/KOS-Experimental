@@ -35,6 +35,10 @@ Track supported commands, input events, rendering and shutdown against concrete 
   valid through scene completion. Inspectors sample existing subsystems. Keep KUI and KOSH
   independently linkable with Conio. Only the optional `dc/kui_kosh.h`
   includes both interfaces.
+- [Timeline](../../addons/libKUI/README.md#timeline) reads a caller-owned
+  kernel trace. Check both `gmake KOS_TRACE=1` and the default build when
+  changing the scheduler or ASIC probes. Device commands are separately
+  registered through [KOSH debug](../../addons/libkosh/include/debug.h).
 - [Signal Lab](../../examples/dreamcast/conio/desktop/) owns input routing,
   the command bindings, scene/list boundaries and tracked finish.
 - Run `gmake -C tests/console-ui-test test` for host checks. Rebuild the

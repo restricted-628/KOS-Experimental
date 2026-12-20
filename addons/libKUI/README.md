@@ -62,8 +62,8 @@ window matching a title. `kui_window_state` changes its state from code.
    adjust values, Enter activates, and Escape closes a closable window.
    Call `kui_cancel` to release any drag when another input owner takes over.
 3. Submit `kui_draw(&ui, canvas)` in the [Conio canvas](../libconio/README.md#drawing-in-an-application-scene)
-   pass. Drawing reads the current values without dispatching application
-   code or advancing the simulation.
+   pass. Drawing reads the current values. A custom paint callback may submit
+   drawing commands. Keep simulation, input and window changes outside it.
 
 For a [Maple keyboard and mouse](../libconio/README.md#maple-keyboard-and-mouse),
 include `<conio/maple.h>` and poll Conio once per update. A standalone panel can use this loop with
@@ -115,6 +115,28 @@ create no extra context, worker or frame loop.
 | `KUI_PLOT` | Zero a `kui_plot_t` and append heights from 0 to 255 with `kui_plot_push`. Keeps 96 samples. |
 | `KUI_IMAGE` | A prepared [Conio image](../libconio/README.md#texture-previews). Set `fit` for aspect-preserving expansion. |
 | `KUI_TEXT` | Scrollable text rows. Use `kui_log_init` and `kui_log_printf` for a rolling log. |
+| `KUI_PANEL` | Parent for clipped children with optional flow, background `color` and scrolling. |
+| `KUI_CUSTOM` | Supply `paint(canvas, rect, data)`. The rectangle is absolute and the current clip includes all ancestors. |
+
+For a panel at index 0, set each child's `parent = 1`. Zero means the
+window. Parents must precede children. A path can contain eight controls
+including the leaf. Child rectangles use local coordinates. In `KUI_ROW`
+or `KUI_COLUMN` flow, each visible sibling adds its width or height and
+the panel's `gap`. Use a zero offset on that axis for regular spacing.
+Set `content_width` and `content_height` to the full logical size. The wheel
+scrolls vertically first, or horizontally when only width overflows.
+Keyboard focus scrolls into view. Code can set `scroll_x` and `scroll_y`.
+
+Set `anchors` to `KUI_ANCHOR_RIGHT` or `KUI_ANCHOR_BOTTOM` to move with an
+edge. Use `KUI_STRETCH_X` or `KUI_STRETCH_Y` to grow instead. Stretching
+on a flow axis or vertically stretching a list is unsupported. A nonzero
+`radio_group` makes checks mutually exclusive within their parent.
+For a bitmap button, set `image` with optional `text`. To change the
+pointer, call `kui_cursor` with an image, size and hotspot.
+
+For nested menus give `submenus` one entry per item. Use NULL for a leaf.
+Right, Enter or a click opens the child. Left or Escape returns one level.
+On a leaf activation dismiss the root to remove the entire chain.
 
 Set `font` on labels to `KUI_FONT_SMALL`, `KUI_FONT_NORMAL` or
 `KUI_FONT_LARGE` for 6×12, 8×16 or 12×24 cells. Use `hidden` to omit a
@@ -140,7 +162,21 @@ once with `kui_inspector_init(&panel, assets, count)`. Use `NULL, 0`
 without textures. Call `kui_inspector_show(&ui, &panel, KUI_TIMING)`
 on a display of at least 496×288, then `kui_inspector_update(&panel)`
 once per visible frame after input and before drawing. Use the list
-to switch pages. On Textures, select an asset by index.
+to switch pages. On Textures select an asset, mip level and palette bank.
+Zoom ranges from 1 to 16 times the fitted image. Large mip levels start
+at native size to avoid sampling the next smaller level. Pan values are percentages
+of the available movement. A value of 50 centers that axis. The optional
+`palette` field borrows 1024 ARGB8888 entries for the bank swatches. Supply
+`tiny_mip` for CPU previews below 8×8. Without it the panel still reports
+dimensions, encoded size and offset. The viewer never changes palette
+registers. Keep registered surfaces and their palettes valid through the
+last scene using them.
+
+Maple port zero samples the first device of each type. Ports 1–4 select
+A–D, with unit zero for the main device. Heap samples the allocator when
+visible. Checkpoint resets the graph and baseline. Hold freezes sampling.
+The peak is the largest observed usage since the checkpoint. A positive
+delta can include allocator overhead and allocations by other threads.
 
 The system page reads thread and floating-point status, frame counts
 and free VRAM. Timing graphs frame duration, with missing measurements
@@ -155,6 +191,28 @@ between samples. The panel holds no borrowed scheduler pointers.
 Markers reports the current KOS fiber and plots named, colored intervals
 supplied by `kui_inspector_mark`. Keep marker names alive until replaced.
 The inspector installs no scheduler, interrupt or exception handlers.
+
+## Timeline
+
+Build the SDK with `gmake KOS_TRACE=1` and relink the application for
+automatic events. A plain `gmake` restores the default kernel. Relink again
+to remove those probes. Both builds support explicit `kos_trace_mark(tag)`.
+The timeline records switches into threads and fibers, dispatched VBlank,
+Maple and PVR interrupts, and user tags. It enables no additional IRQ
+sources. Times are observation times in microseconds. A missing event
+does not establish that the device was idle. Fiber identities are opaque
+addresses that may be reused after retirement.
+
+Include [dc/kui_timeline.h](../include/dc/kui_timeline.h). Call
+`kos_trace_start(&trace, events, capacity)` with a private event array.
+One owner may record at a time. Then call `kui_timeline_init(&view, &trace)`
+and `kui_show(&ui, &view.window)`. The viewer snapshots up to 192 recent
+records, oldest first. Hold freezes the view while recording continues.
+Span sets the visible time interval. Events back selects an older event
+for the detail line. A new snapshot can be empty if the writer overtook
+the reader. Use a larger ring or reduce marker frequency in that case.
+Dismiss the window and call `kos_trace_stop(&trace)` before releasing
+storage. Closing the window alone keeps capture active.
 
 Run `gmake -C tests/console-ui-test test` on the host to check the editor,
 command context, focus, capture, scrollback and drawing calls. Use the

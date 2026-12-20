@@ -11,7 +11,7 @@ __BEGIN_DECLS
 
 typedef enum {
     KUI_LABEL, KUI_BUTTON, KUI_CHECK, KUI_SLIDER, KUI_SPIN, KUI_EDIT,
-    KUI_LIST, KUI_MENU, KUI_SWATCH, KUI_PROGRESS, KUI_SCROLL, KUI_IMAGE, KUI_TEXT, KUI_PLOT
+    KUI_LIST, KUI_MENU, KUI_SWATCH, KUI_PROGRESS, KUI_SCROLL, KUI_IMAGE, KUI_TEXT, KUI_PLOT, KUI_PANEL, KUI_CUSTOM
 } kui_kind_t;
 
 /* Fixed-size series. Zero-initialize. A nonzero color overrides the accent. */
@@ -29,6 +29,11 @@ typedef enum { KUI_FONT_NORMAL, KUI_FONT_SMALL, KUI_FONT_LARGE } kui_font_t;
    Keep strings, item arrays and editors alive while the window is shown.
    Slider, spin and progress use inclusive min/max. A list or menu has a
    zero-based value, count string entries and a first visible row. */
+enum { KUI_ANCHOR_RIGHT = 1, KUI_ANCHOR_BOTTOM = 2,
+       KUI_STRETCH_X = 4, KUI_STRETCH_Y = 8 };
+typedef enum { KUI_ABSOLUTE, KUI_ROW, KUI_COLUMN } kui_flow_t;
+struct kui_window;
+typedef void (*kui_paint_t)(conio_canvas_t *, conio_rect_t, void *);
 typedef struct kui_control {
     kui_kind_t kind;
     conio_rect_t rect;
@@ -45,6 +50,17 @@ typedef struct kui_control {
     bool hidden;
     kui_font_t font; /* Label cell size. */
     bool fit; /* Scale image to remaining client area, preserving aspect. */
+    /* Zero for the window, otherwise the index of an earlier panel plus one.
+       Panel children use local coordinates. Row/column flow adds the sizes
+       of preceding visible siblings and the configured gap. */
+    unsigned parent, anchors;
+    kui_flow_t flow;
+    uint16_t gap, content_width, content_height;
+    int scroll_x, scroll_y;
+    unsigned radio_group; /* Nonzero groups are exclusive within a panel. */
+    struct kui_window *const *submenus; /* KUI_MENU, count entries, NULL for leaves. */
+    kui_paint_t paint; /* KUI_CUSTOM, confined to the control clip. */
+    void *data;
 } kui_control_t;
 
 typedef enum { KUI_NORMAL, KUI_MINIMIZED, KUI_MAXIMIZED } kui_window_state_t;
@@ -60,6 +76,8 @@ typedef struct kui_window {
     bool resizable; /* Enables title buttons and the lower right grip. */
     kui_window_state_t state;
     conio_rect_t restore;
+    int design_width, design_height;
+    struct kui_window *menu_parent; /* Managed while a submenu is open. */
 } kui_window_t;
 
 typedef struct kui_context {
@@ -72,6 +90,8 @@ typedef struct kui_context {
     bool down, dragging, closing, scrolling, pointer_visible;
     bool resizing;
     int title_button;
+    const conio_image_t *cursor;
+    int cursor_width, cursor_height, hotspot_x, hotspot_y;
 } kui_context_t;
 
 typedef enum { KUI_NONE, KUI_CHANGE, KUI_ACTIVATE, KUI_CLOSED, KUI_RESIZED } kui_action_t;
@@ -98,6 +118,10 @@ conio_rect_t kui_client(const kui_window_t *window);
    scrolling up. Cancel capture when another input owner takes focus. */
 kui_event_t kui_pointer(kui_context_t *ui, int x, int y, bool down, int wheel);
 kui_event_t kui_key(kui_context_t *ui, int key);
+/* Borrow a prepared cursor until replaced and the final render retires.
+   Pass NULL to restore the built-in arrow. */
+int kui_cursor(kui_context_t *ui, const conio_image_t *image,
+               int width, int height, int hot_x, int hot_y);
 void kui_cancel(kui_context_t *ui);
 void kui_draw(const kui_context_t *ui, conio_canvas_t *canvas);
 

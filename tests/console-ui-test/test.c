@@ -2,13 +2,15 @@
 #include <dc/kui_kosh.h>
 #include <dc/kui_dialog.h>
 #include <assert.h>
+#include <dc/scif.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
 struct conio_canvas {
     int top, boxes, gradients;
-    unsigned icons;
+    unsigned icons, images;
+    conio_rect_t clip;
     char text[4096];
 };
 
@@ -34,10 +36,20 @@ void conio_icon(conio_canvas_t *c, int x, int y, uint32_t color, conio_icon_t ic
     c->icons |= 1u << icon;
 }
 
+conio_rect_t conio_get_clip(const conio_canvas_t *c) {
+    return c->clip.w ? c->clip : conio_canvas_bounds(c);
+}
+
+conio_rect_t conio_clip(conio_canvas_t *c, conio_rect_t r) {
+    conio_rect_t old = conio_get_clip(c);
+    c->clip = r;
+    return old;
+}
+
 void conio_image_draw(conio_canvas_t *c, conio_rect_t r, const conio_image_t *image,
                       bool preserve_aspect) {
     (void)preserve_aspect;
-    (void)c; (void)r; (void)image;
+    ++c->images; (void)r; (void)image;
 }
 
 void conio_text(conio_canvas_t *c, int x, int y, uint32_t argb,
@@ -298,7 +310,134 @@ static void receiver_test(void) {
     assert(!kosh_console_destroy(c));
 }
 
+static int room;
+static uint32_t sequence;
+
+int scif_get_status(scif_status_t *status) {
+    status->event_sequence = sequence;
+    return 0;
+}
+
+static const char *incoming;
+static char sent[64];
+static unsigned written;
+
+int scif_try_write(int byte) {
+    if(!room) { errno = EAGAIN; return -1; }
+    --room;
+    sent[written++] = byte;
+    return 1;
+}
+
+int scif_read_buffer_nonblock(uint8_t *buf, size_t size) {
+    assert(size == 1);
+    if(!*incoming) return 0;
+    *buf = *incoming++;
+    return 1;
+}
+
+static int detach(kosh_context_t *ctx, int argc, const char *const argv[], void *data) {
+    (void)ctx; (void)argc; (void)argv;
+    kosh_serial_attach(data,NULL,false);
+    return 0;
+}
+
+static void serial_test(void) {
+    kosh_console_t *c = kosh_console_create(40,5);
+    kosh_serial_t bridge;
+    assert(c && kosh_serial_poll(c) < 0 && errno == ENOTCONN);
+    assert(!kosh_command_register(kosh_console_context(c),"detach","",detach,c));
+    kosh_serial_attach(c,&bridge,false);
+    kosh_console_show(c,true);
+    incoming = "close\n";
+    kosh_console_printf(c,"ready\n");
+    room = 3;
+    assert(!kosh_serial_poll(c) && bridge.used == 3 && !strcmp(sent,"rea"));
+    room = 3;
+    assert(!kosh_serial_poll(c) && !bridge.used && !strcmp(sent,"ready\n"));
+    assert(kosh_console_open(c) && *incoming == 'c');
+    for(unsigned i=0; i<sizeof(bridge.tx)+7; ++i) kosh_console_output(c,"a",1);
+    assert(bridge.dropped == 7);
+    kosh_serial_attach(c,&bridge,true);
+    incoming = "clo";
+    assert(!kosh_serial_poll(c) && kosh_console_open(c));
+    ++sequence;
+    incoming = "se\n";
+    assert(kosh_serial_poll(c) < 0 && errno == EIO && kosh_console_open(c) && !bridge.duplex);
+    kosh_serial_attach(c,&bridge,true);
+    incoming = "close\r\ndetach\nhelp\n";
+    assert(kosh_serial_poll(c) == 2 && !kosh_console_open(c));
+    assert(!kosh_serial_attached(c) && !strcmp(incoming,"help\n"));
+    assert(!kosh_console_destroy(c));
+}
+
+static void painted(conio_canvas_t *c, conio_rect_t r, void *data) {
+    conio_rect_t clip = conio_get_clip(c);
+    assert(r.w == 120 && clip.w == 100 && clip.h == 20);
+    ++*(int *)data;
+}
+
+static void panels_test(void) {
+    kui_context_t ui;
+    conio_canvas_t canvas = {0};
+    int paints = 0;
+    const conio_image_t *image = (const void *)&canvas;
+    kui_control_t items[] = {
+        {KUI_PANEL,{10,10,100,60},.content_width=120,.content_height=100,.flow=KUI_COLUMN},
+        {KUI_CHECK,{0,0,98,20},.parent=1,.radio_group=1,.value=1},
+        {KUI_CHECK,{0,0,98,20},.parent=1,.radio_group=1},
+        {KUI_CUSTOM,{0,0,120,20},.parent=1,.paint=painted,.data=&paints},
+        {KUI_PANEL,{0,0,100,20},.parent=1,.flow=KUI_ROW,.gap=4},
+        {KUI_BUTTON,{0,0,40,20},.parent=5,.image=image},
+        {KUI_BUTTON,{0,0,40,20},.parent=5},
+        {KUI_BUTTON,{130,0,40,20},.anchors=KUI_ANCHOR_RIGHT}
+    };
+    kui_window_t w = {.title="Panel",.rect={0,0,180,138},.controls=items,.count=8,.resizable=true};
+    assert(!kui_init(&ui,640,480) && !kui_show(&ui,&w));
+    assert(click(&ui,12,60).action == KUI_CHANGE && !items[1].value && items[2].value);
+    assert(!click(&ui,12,100).control);
+    assert(kui_pointer(&ui,12,60,false,-1).control == items && items->scroll_y == 20);
+    assert(click(&ui,57,82).control == &items[6]);
+    items->scroll_y = 0;
+    w.focus = &items[2];
+    kui_key(&ui,CONIO_KEY_TAB);
+    assert(w.focus == &items[5] && items->scroll_y == 20);
+    items->disabled = true;
+    assert(!click(&ui,57,82).control);
+    items->disabled = false;
+    assert(!kui_cursor(&ui,image,12,16,2,3) && kui_cursor(&ui,image,12,16,12,3) < 0);
+    kui_draw(&ui,&canvas);
+    assert(paints == 1 && canvas.images == 2 && conio_get_clip(&canvas).w == 640);
+    assert(!kui_window_state(&ui,&w,KUI_MAXIMIZED));
+    assert(click(&ui,600,32).control == &items[7]);
+    kui_dismiss(&ui,&w);
+    items[1].parent = 2;
+    assert(kui_show(&ui,&w) < 0 && errno == EINVAL);
+}
+
+static void menu_test(void) {
+    kui_context_t ui;
+    const char *labels[] = {"Open"};
+    kui_control_t leaf = {KUI_MENU,{2,2,80,20},.items=labels,.count=1};
+    kui_window_t sub = {.title="Leaf",.controls=&leaf,.count=1,.rect={0,0,90,60},.modal=true};
+    kui_window_t *branches[] = {&sub};
+    kui_control_t root = leaf;
+    root.submenus = branches;
+    kui_window_t w = {.title="Menu",.controls=&root,.count=1,.rect={0,0,90,60},.modal=true};
+    assert(!kui_init(&ui,320,240) && !kui_show(&ui,&w));
+    kui_key(&ui,CONIO_KEY_RIGHT);
+    assert(kui_front(&ui) == &sub && sub.menu_parent == &w);
+    assert(kui_key(&ui,CONIO_KEY_LEFT).action == KUI_CLOSED && kui_front(&ui) == &w);
+    click(&ui,10,30);
+    assert(kui_key(&ui,CONIO_KEY_ENTER).control == &leaf);
+    kui_dismiss(&ui,&w);
+    assert(!ui.count && !sub.menu_parent);
+}
+
 int main(void) {
+    menu_test();
+    panels_test();
+    serial_test();
     controls_test();
     forms_test();
     receiver_test();

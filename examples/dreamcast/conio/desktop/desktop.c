@@ -6,6 +6,8 @@
 #include <dc/kui_kosh.h>
 #include <dc/kui_dialog.h>
 #include <dc/kui_inspector.h>
+#include <dc/kui_timeline.h>
+#include <kosh/debug.h>
 #include <conio/conio.h>
 #include <conio/maple.h>
 #include <dc/sh4zam.h>
@@ -63,10 +65,29 @@ static kui_inspector_t inspector;
 static kui_dialog_t dialog;
 static pvr_txr_surface_t surface;
 static conio_image_t image;
-static const kui_asset_t assets[] = {{"Phase grid", &image}};
+static pvr_txr_surface_t indexed;
+static conio_image_t indices;
+static uint32_t banks[1024];
+static const kui_asset_t assets[] = {{"Phase grid", &image},{"Index ramp", &indices}};
+static kosh_debug_t debug;
+static struct capture {
+    kos_trace_t trace;
+    kos_trace_event_t events[512];
+    kui_timeline_t view;
+} *capture;
+
+static const char *const pages[] = {"System","Timing","Textures","Maple","Markers","Threads","Heap"};
+static kui_control_t page_choice = {
+    KUI_MENU, {12,12,144,140}, .items=pages, .count=7
+};
+static kui_window_t page_menu = {
+    .title="Inspector", .rect={0,0,168,190}, .controls=&page_choice,
+    .count=1, .closable=true, .modal=true
+};
+static kui_window_t *const branches[] = {&page_menu,NULL,NULL,NULL};
 static const char *const tools[] = {"Inspector", "Edit ARGB", "Properties", "Reset..."};
 static kui_control_t choices = {
-    KUI_MENU, {12,12,168,80}, .items=tools, .count=4
+    KUI_MENU, {12,12,168,80}, .items=tools, .count=4, .submenus=branches
 };
 static kui_window_t menu = {
     .title="Tools", .rect={224,158,192,130}, .controls=&choices,
@@ -149,9 +170,42 @@ fail:
     }
 }
 
+static int stop_trace(void) {
+    if(!capture) return 0;
+    kui_dismiss(&ui,&capture->view.window);
+    if(kos_trace_stop(&capture->trace)) return -1;
+    free(capture);
+    capture = NULL;
+    return 0;
+}
+
+static int trace_command(const char *op) {
+    if(!strcmp(op,"off")) return stop_trace();
+    if(strcmp(op,"on") && strcmp(op,"show")) { errno = EINVAL; return -1; }
+    bool fresh = !capture;
+    if(fresh) {
+        if(strcmp(op,"on")) { errno = ENOENT; return -1; }
+        capture = calloc(1,sizeof(*capture));
+        if(!capture) return -1;
+        if(kos_trace_start(&capture->trace,capture->events,512)) {
+            free(capture);
+            capture = NULL;
+            return -1;
+        }
+        kui_timeline_init(&capture->view,&capture->trace);
+    }
+    if(kui_show(&ui,&capture->view.window)) {
+        if(fresh) stop_trace();
+        return -1;
+    }
+    kui_kosh_show(&ui,shell,false);
+    return 0;
+}
+
 static int command(kosh_context_t *ctx, int argc, const char *const argv[], void *data) {
     (void)ctx;
     (void)data;
+    if(!strcmp(argv[0],"trace") && argc == 2) return trace_command(argv[1]);
     if(!strcmp(argv[0], "workers") && argc == 2) {
         if(!strcmp(argv[1], "off")) return stop_workers();
         if(strcmp(argv[1], "on")) { errno = EINVAL; return -1; }
@@ -160,7 +214,7 @@ static int command(kosh_context_t *ctx, int argc, const char *const argv[], void
         return 0;
     }
     if(!strcmp(argv[0], "inspect") && argc <= 2) {
-        static const char *const pages[] = {"system","timing","textures","maple","markers","threads"};
+        static const char *const pages[] = {"system","timing","textures","maple","markers","threads","heap"};
         unsigned i = 0;
         if(argc == 2) while(i < sizeof(pages)/sizeof(pages[0]) && strcmp(pages[i], argv[1])) ++i;
         if(argc == 2 && !strcmp(argv[1], "fibers")) i = KUI_THREADS;
@@ -206,6 +260,10 @@ static void action(kui_event_t e) {
     }
     if(e.action != KUI_ACTIVATE) return;
     if(e.control == &motion[TOOLS]) kui_show(&ui, &menu);
+    if(e.control == &page_choice) {
+        kui_dismiss(&ui,&menu);
+        kui_inspector_show(&ui,&inspector,page_choice.value);
+    }
     if(e.control == &choices) {
         kui_dismiss(&ui, &menu);
         open_tool(choices.value);
@@ -336,16 +394,59 @@ static int frame(pvr_render_ticket_t *ticket) {
     return error ? -1 : 0;
 }
 
+/* A generated RGB565 mip chain. Keep the 4, 2 and 1 pixel levels in
+   main memory too, for inspecting levels smaller than a PVR texture. */
+static uint32_t tiny[3][16];
+
+static int tiny_preview(const kui_asset_t *asset, unsigned level, unsigned bank,
+                        uint32_t *pixels) {
+    if(asset != &assets[0] || bank || level < 4 || level > 6) return -1;
+    memcpy(pixels,tiny[level-4],sizeof(tiny[0]));
+    return 0;
+}
+
+static unsigned twiddle(unsigned x, unsigned y) {
+    unsigned index = 0;
+    for(unsigned i=0; i<6; ++i)
+        index |= (((x>>i)&1)*2+((y>>i)&1))<<(2*i);
+    return index;
+}
+
 static int prepare_preview(void) {
-    static uint16_t pixels[64*64] __attribute__((aligned(32)));
-    for(unsigned y = 0; y < 64; ++y)
-        for(unsigned x = 0; x < 64; ++x)
-            pixels[64*y+x] = ((x^y)&8 ? 0x4000 : 0x0800) | (x<<5) | (y>>1);
+    static uint16_t pixels[5504] __attribute__((aligned(32)));
+    static uint8_t ramp[64*64] __attribute__((aligned(32)));
     if(pvr_txr_surface_alloc(&surface,64,64,PVR_TXR_SURFACE_RGB565,
-                             PVR_TXR_SURFACE_LINEAR,false) ||
-       pvr_txr_surface_upload(&surface,pixels,sizeof(pixels),PVR_TXR_TRANSFER_SQ) ||
-       conio_image_init(&image,&surface,0)) return -1;
-    return kui_inspector_init(&inspector,assets,1);
+                             PVR_TXR_SURFACE_TWIDDLED,true) ||
+       surface.byte_size > sizeof(pixels)) return -1;
+    for(unsigned i=0; i<surface.mip_levels; ++i) {
+        pvr_txr_level_info_t level;
+        if(pvr_txr_surface_get_level(&surface,i,&level)) return -1;
+        for(unsigned y=0; y<level.height; ++y) {
+            for(unsigned x=0; x<level.width; ++x) {
+                unsigned r = ((x^y)&1 ? 6 : 1)+4*i;
+                unsigned g = x*64/level.width, b = y*32/level.height;
+                pixels[level.offset/2+twiddle(x,y)] = (r<<11)|(g<<5)|b;
+                if(i >= 4) tiny[i-4][y*level.width+x] = 0xff000000|(r<<19)|(g<<10)|(b<<3);
+                if(!i) ramp[twiddle(x,y)] = y/4*16+x/4;
+            }
+        }
+    }
+    for(unsigned i=0; i<1024; ++i) {
+        unsigned v = i&255;
+        banks[i] = 0xff000000 | (i<256 ? v*0x10101 : v<<((i/256-1)*8));
+    }
+    pvr_set_pal_format(PVR_PAL_ARGB8888);
+    if(pvr_set_pal_entries(0,banks,1024) ||
+       pvr_txr_surface_upload(&surface,pixels,surface.byte_size,PVR_TXR_TRANSFER_CPU) ||
+       conio_image_init(&image,&surface,0) ||
+       pvr_txr_surface_alloc(&indexed,64,64,PVR_TXR_SURFACE_PAL8BPP,PVR_TXR_SURFACE_TWIDDLED,false) ||
+       pvr_txr_surface_upload(&indexed,ramp,sizeof(ramp),PVR_TXR_TRANSFER_SQ) ||
+       conio_image_init(&indices,&indexed,0) ||
+       kui_inspector_init(&inspector,assets,2)) return -1;
+    inspector.palette = banks;
+    inspector.tiny_mip = tiny_preview;
+    motion[TOOLS].image = &image;
+    return 0;
 }
 
 int main(void) {
@@ -363,7 +464,8 @@ int main(void) {
     if(!canvas || !shell || prepare_preview() || kui_init(&ui, 640, 480) ||
        kui_show(&ui, &signal_window) || kui_show(&ui, &settings)) goto done;
     static const char *const commands[][2] = {
-        {"inspect","inspect [system|timing|textures|maple|threads|markers]"},
+        {"inspect","inspect [system|timing|textures|maple|threads|markers|heap]"},
+        {"trace","trace on|show|off   Timeline and capture"},
         {"workers","workers on|off   Start or stop two sample services"},
         {"speed", "speed 1..12"}, {"name", "name \"Channel 02\""},
         {"reset", "Reset signal"}, {"freeze", "Toggle hold"}, {"status", "Inspect signal"}
@@ -371,6 +473,7 @@ int main(void) {
     for(unsigned i = 0; i < sizeof(commands)/sizeof(*commands); ++i)
         if(kosh_command_register(kosh_console_context(shell), commands[i][0],
                                  commands[i][1], command, NULL)) goto done;
+    if(kosh_debug_attach(&debug,shell)) goto done;
     if(conio_output_bind(kosh_console_output, shell)) goto done;
     bound = true;
     conio_printf("Try speed 8, freeze or help. Pad X toggles hold.\n");
@@ -381,6 +484,12 @@ int main(void) {
         unsigned ms = now-then > 250 ? 250 : (unsigned)(now-then);
         then = now;
         kosh_console_update(shell, ms);
+        if(kosh_serial_attached(shell) && kosh_serial_poll(shell) < 0 &&
+           (errno == EIO || errno == ENODEV || errno == EBUSY)) {
+            kosh_serial_attach(shell,NULL,false);
+            kosh_console_printf(shell,"Serial port unavailable\n");
+        }
+        if(capture) kos_trace_mark(motion[SPEED].value);
         if(!motion[FREEZE].value) {
             phase += motion[SPEED].value*.001f*ms;
             if(phase > 6.2831853f) phase -= 6.2831853f;
@@ -393,11 +502,14 @@ int main(void) {
     }
     result = 0;
 done:
+    kosh_debug_detach(&debug);
+    if(stop_trace()) return 1;
     if(stop_workers()) return 1;
     if(bound && conio_output_unbind(kosh_console_output, shell)) return 1;
     if(shell && kosh_console_destroy(shell)) return 1;
     if(last.id && pvr_render_ticket_wait(&last, PVR_RENDER_STAGE_COMPLETE, 2000)) return 1;
     if(canvas && conio_canvas_destroy(canvas)) return 1;
+    if(indexed.vram) pvr_txr_surface_release(&indexed);
     if(surface.vram) pvr_txr_surface_release(&surface);
     if(pvr_shutdown()) return 1;
     return result;

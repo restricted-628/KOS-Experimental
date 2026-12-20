@@ -6,8 +6,9 @@ all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 -include desktop.d
 
-$(TARGET): $(OBJS) $(addprefix $(KOS_BASE)/addons/lib/dreamcast/,libKUI.a libkosh.a libconio.a)
-	kos-cc -o $@ $^
+UI_LIBS = $(addprefix $(KOS_BASE)/addons/lib/dreamcast/,libKUI.a libkosh.a libconio.a)
+$(TARGET): $(OBJS) $(UI_LIBS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
+	kos-cc -o $@ $(OBJS) $(UI_LIBS)
 
 run: $(TARGET)
 	$(KOS_LOADER) $(TARGET)

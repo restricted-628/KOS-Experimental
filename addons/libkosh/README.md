@@ -65,6 +65,40 @@ Other lines in the batch still run. Only supply trusted command input.
 The receiver shares console history and output and keeps its own line
 buffer. It never opens a device or changes the on-screen edit field.
 
+## Development commands
+
+Include [kosh/debug.h](include/debug.h) and pass a zeroed `kosh_debug_t`
+to `kosh_debug_attach(&debug, shell)` on the game thread. Use only in
+trusted development builds with Maple initialized. Detach on that same
+thread before destroying the console. The default registry omits these
+commands. Attaching alone changes no device or trap settings.
+
+| Command | Operation |
+| --- | --- |
+| `heap` or `heap dump` | Show allocator counters. Dump also sends allocator statistics to the system debug output, including outstanding blocks with a `KM_DBG` kernel. |
+| `device rumble A2` | Request one finite pulse from the specified vibration unit. |
+| `device lcd A1` or `device blank A1` | Replace the LCD with a checkerboard or blank it. No VMU filesystem access. |
+| `traps`, `traps set 0x08`, `traps restore` | Inspect flags and trap enables, set the current thread's mask, or restore the original mask. Enabling an exception can halt the game. |
+| `serial` | Report the current SCIF rate, queue and loss counts. |
+| `serial baud 115200` | Explicitly reconfigure an available port for 8-N-1 while detached. SCIF rejects conflicts with a serial loader or SPI. |
+| `serial tx`, `serial duplex`, `serial off` | Mirror output, additionally accept trusted input, or detach and drop queued bytes. |
+
+Device slots use ports A–D and units 0–5. Check the slot on the Maple
+page immediately before a test. A successful request records driver
+acceptance. Verify the visible or physical result on the device. Trap bits
+are 1 inexact, 2 underflow, 4 overflow, 8 divide by zero and 16 invalid.
+Mask zero disables all traps. Detaching restores the pre-command trap
+mask. It leaves the LCD contents and explicit SCIF configuration in place.
+
+Call `kosh_serial_poll(shell)` while `kosh_serial_attached(shell)` is
+non-NULL. Each call attempts up to 32 bytes per direction without waiting
+for FIFO space. Output beyond the 1024-byte queue is counted and dropped.
+If the driver reports a new transport fault during input, polling disables
+duplex before dispatching the line. Resynchronize the port before attaching
+again. Duplex gives a trusted attached host access to the registered
+commands. For mirroring alone, use `kosh_serial_attach(shell, &bridge, false)`
+from [console.h](include/console.h) without registering development commands.
+
 ## Command contexts
 
 The standalone shell and dropdown use the same [command parser](include/command.h).

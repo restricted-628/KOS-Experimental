@@ -35,6 +35,24 @@ typedef struct kosh_receiver {
 int kosh_console_feed(kosh_console_t *console, kosh_receiver_t *receiver,
                       const char *bytes, size_t length);
 
+/* Optional game-thread SCIF bridge. Supply exclusive, caller-owned storage
+   until detached with NULL. Attaching resets the queue and line receiver.
+   Configure the port separately. Duplex dispatches trusted commands only.
+   Never free the bridge or console inside a command callback. */
+typedef struct kosh_serial {
+    kosh_receiver_t input;
+    unsigned char tx[1024];
+    unsigned head, used, dropped;
+    bool duplex, sampled;
+    uint32_t sequence;
+} kosh_serial_t;
+
+void kosh_serial_attach(kosh_console_t *console, kosh_serial_t *bridge, bool duplex);
+kosh_serial_t *kosh_serial_attached(kosh_console_t *console);
+/* Attempt at most 32 bytes each way. Returns command count or -1 on error.
+   A full transmit FIFO defers the remaining bytes to the next poll. */
+int kosh_serial_poll(kosh_console_t *console);
+
 /* Byte sink for conio_output_bind(). Pass the console as data and
    explicitly unbind before destroying it. */
 void kosh_console_output(void *data, const char *text, size_t length);

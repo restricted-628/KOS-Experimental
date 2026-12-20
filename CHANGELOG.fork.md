@@ -8,6 +8,19 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — KUI developer tools and optional system tracing
+
+- Rebuild Conio, KUI, KOSH and their callers for the updated public
+  structures. Add nested menus, scrolling panels, custom drawing, bitmap
+  buttons, font sheets and cursors.
+- Inspect texture levels and palette banks, compare heap usage against
+  a checkpoint and select Maple slots in [Signal Lab](examples/dreamcast/conio/desktop/README.md).
+  Register [development commands](addons/libkosh/README.md#development-commands)
+  for serial I/O, peripheral tests and FPU trap controls.
+- Build with `gmake KOS_TRACE=1` and relink for automatic thread, fiber,
+  VBlank, Maple and PVR events. The [timeline](addons/libKUI/README.md#timeline)
+  also accepts application markers in the default build.
+
 ## 2026-12-20 — Kernel fiber adapters
 
 - Link deferred VBlank and Dreamcast direct-disc fiber operations from the

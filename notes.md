@@ -354,6 +354,12 @@ windows, controls and inspectors. Both use Conio for input and drawing.
 The application owns the frame loop and may use either library alone.
 See [Signal Lab](examples/dreamcast/conio/desktop/README.md).
 
+**Developer tools, 2026-12-20:** Applications own trace storage and
+capture lifetime. Automatic probes require `KOS_TRACE=1` and observe
+existing scheduling and IRQ dispatch without replacing callbacks.
+KOSH development commands require explicit registration. Serial input,
+device writes and FPU trap changes require separate actions.
+
 ## Graphics ownership and naming (2026-12-19)
 
 The Dreamcast PVR driver owns device state, TA submission, VRAM and

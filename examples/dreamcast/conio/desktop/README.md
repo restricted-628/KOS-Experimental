@@ -40,8 +40,23 @@ the pulse counts and `workers off` to join the executor. The demo starts
 with these services disabled.
 
 Try `inspect timing`, `inspect system`, `inspect textures`, `inspect maple`
-or `inspect markers`. The demo generates the RGB565 grid. The Markers
-plot includes frame waits and caps update intervals at 250 ms.
+or `inspect markers`. Under **Tools → Inspector** the same pages are
+available without typing. Choose texture 0 to explore seven RGB565 mip
+levels, or 1 for the four indexed palette banks. The Markers plot includes
+frame waits and caps update intervals at 250 ms. In `inspect heap`, take
+a checkpoint, run `workers on`, then return to the heap to see the delta.
+
+Use `trace on` to allocate the 512-event ring and open the timeline.
+The sample records the rate once per frame. Build KOS with
+`gmake KOS_TRACE=1` first for thread, fiber, VBlank, Maple and PVR events.
+Try `workers on`, then `trace show`. Hold freezes the view. Close hides it.
+`trace off` stops capture and releases the ring. See the
+[timeline guide](../../../../addons/libKUI/README.md#timeline).
+
+Signal Lab registers the [development commands](../../../../addons/libkosh/README.md#development-commands).
+Use `heap`, `serial` and `traps` for status. Device writes, serial input and
+trap changes require explicit commands. Only enable duplex on a trusted
+development connection.
 
 Choose a waveform and click **Color...** to open a modal picker. To get
 back to the original signal, select **Reset** or enter `reset` in KOSH.

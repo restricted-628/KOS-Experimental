@@ -10,6 +10,7 @@
 enum { LINES = 96, COLS = 96, HISTORY = 16, SLIDE_MS = 180 };
 struct kosh_console {
     kosh_context_t *context;
+    kosh_serial_t *serial;
     unsigned cols, rows, head, used, column, scroll;
     unsigned next, count, recalled, slide, blink;
     bool open, running;
@@ -31,10 +32,27 @@ static void advance(kosh_console_t *c) {
     if(c->scroll && c->scroll < limit(c)) ++c->scroll;
 }
 
+void kosh_serial_attach(kosh_console_t *c, kosh_serial_t *bridge, bool duplex) {
+    if(bridge) *bridge = (kosh_serial_t){.duplex=duplex};
+    c->serial = bridge;
+}
+
+kosh_serial_t *kosh_serial_attached(kosh_console_t *c) {
+    return c->serial;
+}
+
 void kosh_console_output(void *data, const char *s, size_t n) {
     kosh_console_t *c = data;
     while(n--) {
         unsigned char ch = *s++;
+        kosh_serial_t *b = c->serial;
+        if(b) {
+            if(b->used == sizeof(b->tx)) ++b->dropped;
+            else {
+                b->tx[(b->head+b->used)%sizeof(b->tx)] = ch;
+                ++b->used;
+            }
+        }
         if(ch == '\n') advance(c);
         else if(ch == '\r') c->column = 0;
         else {

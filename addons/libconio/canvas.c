@@ -29,7 +29,8 @@ int conio_translate_key(int raw, unsigned region) {
 struct conio_canvas {
     pvr_poly_hdr_t header;
     pvr_ptr_t atlas;
-    conio_rect_t bounds;
+    conio_rect_t bounds, clip;
+    const conio_image_t *font;
     float z;
     int error;
     pvr_render_id_t pending;
@@ -94,7 +95,7 @@ conio_canvas_t *conio_canvas_create(unsigned w, unsigned h) {
     if(pvr_get_pipeline_status(&status) < 0) return NULL;
     conio_canvas_t *c = aligned_alloc(32, (sizeof(*c)+31) & ~(size_t)31);
     if(!c) return NULL;
-    *c = (conio_canvas_t){.bounds = {0, 0, w, h}};
+    *c = (conio_canvas_t){.bounds = {0, 0, w, h}, .clip = {0, 0, w, h}};
     const size_t size = 128*128*sizeof(uint16_t);
     uint16_t *pixels = aligned_alloc(32, size);
     if(!pixels || !(c->atlas = pvr_mem_malloc(size))) {
@@ -155,6 +156,7 @@ int conio_canvas_begin(conio_canvas_t *c, float z) {
        !(status.enabled_lists & (1u << PVR_LIST_TR_POLY))) return fail(EPERM);
     for(c->slot = 0; c->slot < 4 && c->uses[c->slot].id; ++c->slot) {}
     if(c->slot == 4) return fail(EBUSY);
+    c->clip = c->bounds;
     c->z = z;
     c->error = 0;
     c->pending = status.scene_render_id;
@@ -180,14 +182,37 @@ conio_rect_t conio_canvas_bounds(const conio_canvas_t *c) {
     return c->bounds;
 }
 
+conio_rect_t conio_get_clip(const conio_canvas_t *c) {
+    return c->clip;
+}
+
+conio_rect_t conio_clip(conio_canvas_t *c, conio_rect_t r) {
+    conio_rect_t old = c->clip;
+    c->clip = (conio_rect_t){0};
+    if(r.w <= 0 || r.h <= 0 || r.x >= c->bounds.w || r.y >= c->bounds.h ||
+       r.x <= -r.w || r.y <= -r.h) return old;
+    if(r.x < 0) { r.w += r.x; r.x = 0; }
+    if(r.y < 0) { r.h += r.y; r.y = 0; }
+    if(r.w > c->bounds.w-r.x) r.w = c->bounds.w-r.x;
+    if(r.h > c->bounds.h-r.y) r.h = c->bounds.h-r.y;
+    c->clip = r;
+    return old;
+}
+
+void conio_canvas_font(conio_canvas_t *c, const conio_image_t *sheet) {
+    c->font = sheet;
+}
+
 /* Pixel-aligned rectangular clipping. A glyph's UV origin moves with its
    clipped edge so the first row can slide past the top of the display. */
 static void quad(conio_canvas_t *c, conio_rect_t r, uint32_t color, uint32_t lower, int ch) {
-    if(!c->pending || c->error || r.w <= 0 || r.h <= 0 ||
-       r.x >= c->bounds.w || r.y >= c->bounds.h || r.x <= -r.w || r.y <= -r.h) return;
-    int x = r.x < 0 ? 0 : r.x, y = r.y < 0 ? 0 : r.y;
-    int right = r.w > c->bounds.w-r.x ? c->bounds.w : r.x+r.w;
-    int bottom = r.h > c->bounds.h-r.y ? c->bounds.h : r.y+r.h;
+    conio_rect_t clip = c->clip;
+    int right = clip.x+clip.w, bottom = clip.y+clip.h;
+    if(!c->pending || c->error || r.w <= 0 || r.h <= 0 || !clip.w || !clip.h ||
+       r.x >= right || r.y >= bottom || r.x <= clip.x-r.w || r.y <= clip.y-r.h) return;
+    int x = r.x < clip.x ? clip.x : r.x, y = r.y < clip.y ? clip.y : r.y;
+    if(r.w < right-r.x) right = r.x+r.w;
+    if(r.h < bottom-r.y) bottom = r.y+r.h;
     float u = 127.5f/128, v = u, u2 = u, v2 = v;
     if(ch >= 128) {
         u = ((ch-128)*16 + x-r.x)/128.0f;
@@ -248,13 +273,37 @@ int conio_image_init(conio_image_t *image, const pvr_txr_surface_t *surface,
     ctx.gen.culling = PVR_CULLING_NONE;
     ctx.depth.comparison = PVR_DEPTHCMP_ALWAYS;
     ctx.depth.write = PVR_DEPTHWRITE_DISABLE;
+    ctx.txr.env = PVR_TXRENV_MODULATEALPHA;
     ctx.txr.mipmap = surface->mipmapped;
     pvr_poly_compile(&image->header, &ctx);
     image->width = surface->width;
     image->height = surface->height;
     image->bytes = surface->byte_size;
     image->format = format;
+    image->surface = *surface;
+    image->surface.owns_vram = false;
+    image->palette = palette;
     return 0;
+}
+
+int conio_image_view(conio_image_t *view, const conio_image_t *source,
+                     unsigned level, unsigned bank) {
+    if(!view || !source || view == source) return fail(EINVAL);
+    const pvr_txr_surface_t *s = &source->surface;
+    if(!level) return conio_image_init(view,s,bank);
+    pvr_txr_surface_t slice;
+    pvr_txr_level_info_t info;
+    if(pvr_txr_surface_get_level(s,level,&info)) return -1;
+    if(info.width < 8 || info.height < 8) return fail(ERANGE);
+    /* The smaller levels precede this one. Keep the original chain base,
+       including any shared VQ codebook, and reduce the top dimensions. */
+    int rc = s->codebook_size ?
+        pvr_txr_surface_bind_vq(&slice,s->vram,s->capacity,info.width,info.height,
+                                s->format,s->codebook_size/8,true) :
+        pvr_txr_surface_bind(&slice,s->vram,s->capacity,info.width,info.height,
+                             s->format,s->layout,true);
+    if(rc) return -1;
+    return conio_image_init(view,&slice,bank);
 }
 
 void conio_image_draw(conio_canvas_t *c, conio_rect_t r, const conio_image_t *image,
@@ -292,12 +341,19 @@ void conio_icon(conio_canvas_t *c, int x, int y, uint32_t color, conio_icon_t ic
 void conio_text_size(conio_canvas_t *c, int x, int y, uint32_t color,
                      const char *text, int columns, int width, int height) {
     if(width < 1 || height < 1 || width > 64 || height > 64) return;
+    if(!c->pending || c->error) return;
+    if(c->font && pvr_prim(&c->font->header, sizeof(c->font->header)) < 0) {
+        c->error = errno ? errno : EIO;
+        return;
+    }
     while(columns > 0 && x < c->bounds.w && *text) {
         int ch = (unsigned char)*text++;
         if(ch > 32 && ch <= 126) quad(c, (conio_rect_t){x, y, width, height}, color, color, ch);
         x += width;
         --columns;
     }
+    if(c->font && pvr_prim(&c->header, sizeof(c->header)) < 0)
+        c->error = errno ? errno : EIO;
 }
 
 void conio_text(conio_canvas_t *c, int x, int y, uint32_t color,

@@ -62,8 +62,15 @@ void conio_text_size(conio_canvas_t *canvas, int x, int y, uint32_t argb,
                      const char *text, int columns, int width, int height);
 void conio_text(conio_canvas_t *canvas, int x, int y, uint32_t argb,
                 const char *text, int columns);
+/* Set an absolute pixel clip and return the previous clip. The canvas
+   resets to full bounds on begin. Empty rectangles suppress all drawing. */
+conio_rect_t conio_clip(conio_canvas_t *canvas, conio_rect_t rect);
+conio_rect_t conio_get_clip(const conio_canvas_t *canvas);
 /* Draw a borrowed, prepared texture. See <conio/image.h>. */
 typedef struct conio_image conio_image_t;
+/* A borrowed 16-column by 8-row ASCII sheet. NULL restores the minifont.
+   The caller retains the sheet and VRAM through the last consuming ticket. */
+void conio_canvas_font(conio_canvas_t *canvas, const conio_image_t *sheet);
 void conio_image_draw(conio_canvas_t *canvas, conio_rect_t rect,
                       const conio_image_t *image, bool preserve_aspect);
 void conio_edit_draw(conio_canvas_t *canvas, int x, int y, uint32_t argb,

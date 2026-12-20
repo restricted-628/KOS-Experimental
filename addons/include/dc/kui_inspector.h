@@ -6,7 +6,7 @@
 __BEGIN_DECLS
 
 typedef enum {
-    KUI_SYSTEM, KUI_TIMING, KUI_TEXTURES, KUI_PERIPHERALS, KUI_MARKERS, KUI_THREADS
+    KUI_SYSTEM, KUI_TIMING, KUI_TEXTURES, KUI_PERIPHERALS, KUI_MARKERS, KUI_THREADS, KUI_HEAP
 } kui_page_t;
 
 typedef struct kui_asset {
@@ -16,7 +16,17 @@ typedef struct kui_asset {
 
 typedef struct kui_inspector {
     kui_window_t window;
-    kui_control_t controls[16];
+    kui_control_t controls[33];
+    conio_image_t view;
+    int last_asset;
+    /* Optional borrowed ARGB8888 mirror of the 1024 palette entries. */
+    const uint32_t *palette;
+    /* Optional app decoder for mips smaller than the PVR's 8x8 minimum.
+       Fill width*height ARGB8888 pixels in row order. Return zero on success. */
+    int (*tiny_mip)(const kui_asset_t *, unsigned level, unsigned bank, uint32_t *pixels);
+    kui_plot_t heap;
+    int baseline, peak;
+    bool have_baseline;
     char thread_text[5][41];
     const char *thread_lines[5];
     int thread_ids[5];

@@ -69,6 +69,17 @@ scene that used the image. Prepare a new image after relocating a texture.
 
 Use `conio_text_size` to scale the built-in font to custom cell dimensions.
 
+Use `conio_image_view(&view, &image, level, bank)` to prepare a borrowed
+view of an existing mip chain. The selected level becomes the top of
+the chain and must be at least 8×8. Smaller levels require a separate
+CPU preview. No texture data is copied. Use `conio_canvas_font(canvas, sheet)`
+for a borrowed 16-column, 8-row ASCII sheet. Pass NULL to restore the
+built-in font. The same texture lifetime rules apply to fonts and cursors.
+
+`conio_clip(canvas, rect)` replaces the absolute pixel clip and returns
+the previous rectangle. Save it and restore it after custom drawing.
+Clipping adjusts texture coordinates. Canvas begin resets to full bounds.
+
 ## Maple keyboard and mouse
 
 Include `<conio/maple.h>` and keep one zero-initialized `conio_maple_t`

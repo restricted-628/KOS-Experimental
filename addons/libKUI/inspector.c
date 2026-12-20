@@ -1,5 +1,6 @@
 /* KallistiOS: read-only diagnostics sampled from the application thread. */
 #include <dc/kui_inspector.h>
+#include "layout.h"
 #include <dc/maple.h>
 #include <dc/maple/controller.h>
 #include <dc/maple/mouse.h>
@@ -12,14 +13,19 @@
 #include <kos/version.h>
 #include <sys/fenv.h>
 #include <errno.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <string.h>
 
 enum {
     PAGES, ASSET, PREVIEW, CHART, HEADING, ROW,
-    THREADS = ROW+6, THREAD_PAGE, FIBER_PAGE, THREAD_LABEL, FIBER_LABEL
+    THREADS = ROW+6, THREAD_PAGE, FIBER_PAGE, THREAD_LABEL, FIBER_LABEL,
+    MIP, BANK, ZOOM, PAN_X, PAN_Y, ASSET_LABEL, MIP_LABEL, BANK_LABEL,
+    ZOOM_LABEL, X_LABEL, Y_LABEL, PORT, UNIT, PORT_LABEL, UNIT_LABEL, RESET, HOLD
 };
-static const char *const pages[] = {"System", "Frame time", "Textures", "Maple", "Markers", "Threads"};
+_Static_assert(HOLD+1 == sizeof(((kui_inspector_t *)0)->controls)/sizeof(kui_control_t),
+               "Inspector controls must match their backing storage");
+static const char *const pages[] = {"System", "Frame time", "Textures", "Maple", "Markers", "Threads", "Heap"};
 
 static uint8_t bar(unsigned usec) {
     return usec >= 33333 ? 255 : (uint8_t)((usec*255+33332)/33333);
@@ -29,6 +35,8 @@ void kui_inspector_mark(kui_inspector_t *p, const char *name, unsigned usec, uin
     p->marker = name;
     kui_plot_push(&p->markers, bar(usec), color);
 }
+
+static void paint_texture(conio_canvas_t *canvas, conio_rect_t r, void *data);
 
 int kui_inspector_init(kui_inspector_t *p, const kui_asset_t *assets, unsigned count) {
     if(!p || count > 32768 || (count && !assets)) {
@@ -43,14 +51,33 @@ int kui_inspector_init(kui_inspector_t *p, const kui_asset_t *assets, unsigned c
             return -1;
         }
     }
-    *p = (kui_inspector_t){.assets=assets, .count=count};
+    *p = (kui_inspector_t){.assets=assets, .count=count, .last_asset=-1};
     p->window = (kui_window_t){.title="KUI   /   Inspector", .closable=true,
         .resizable=true, .rect={72,90,496,288}, .controls=p->controls, .count=sizeof(p->controls)/sizeof(p->controls[0])};
-    p->controls[PAGES] = (kui_control_t){KUI_LIST,{12,12,122,120}, .items=pages,.count=6};
-    p->controls[ASSET] = (kui_control_t){KUI_SPIN,{12,144,122,26}, .hidden=true,
+    p->controls[PAGES] = (kui_control_t){KUI_LIST,{12,12,122,120}, .items=pages,.count=sizeof(pages)/sizeof(*pages)};
+    p->controls[ASSET] = (kui_control_t){KUI_SPIN,{62,138,72,24}, .hidden=true,
         .max=count > 1 ? (int)count-1 : 1, .disabled=count<2};
-    p->controls[PREVIEW] = (kui_control_t){KUI_IMAGE,{148,106,144,144},
+    p->controls[PREVIEW] = (kui_control_t){KUI_CUSTOM,{148,106,208,144},
+        .paint=paint_texture, .data=p, .anchors=KUI_STRETCH_X|KUI_STRETCH_Y,
         .hidden=true, .image=count ? assets[0].image : NULL};
+    static const char *const labels[] = {"Asset","Mip","Bank","Zoom","Pan X %","Pan Y %"};
+    for(int i=0; i<6; ++i) {
+        int x = i<4 ? 12 : 372;
+        int y = i<4 ? 138+29*i : 108+54*(i-4);
+        p->controls[ASSET_LABEL+i] = (kui_control_t){KUI_LABEL,{x,y,i<4 ? 48 : 100,22},
+            labels[i], .hidden=true, .anchors=i<4 ? 0 : KUI_ANCHOR_RIGHT};
+        if(i) p->controls[MIP+i-1] = (kui_control_t){KUI_SPIN,
+            {i<4 ? 62 : x,i<4 ? y : y+22,i<4 ? 72 : 100,24},.hidden=true,
+            .max=i<4 ? 1 : 100, .step=i<4 ? 1 : 5, .anchors=i<4 ? 0 : KUI_ANCHOR_RIGHT};
+    }
+    p->controls[ZOOM].value = p->controls[ZOOM].min = 1;
+    p->controls[ZOOM].max = 16;
+    p->controls[PORT] = (kui_control_t){KUI_SPIN,{12,164,122,24},.max=MAPLE_PORT_COUNT,.hidden=true};
+    p->controls[UNIT] = (kui_control_t){KUI_SPIN,{12,218,122,24},.max=MAPLE_UNIT_COUNT-1,.hidden=true};
+    p->controls[PORT_LABEL] = (kui_control_t){KUI_LABEL,{12,142,122,20},"Port (0 auto)",.hidden=true};
+    p->controls[UNIT_LABEL] = (kui_control_t){KUI_LABEL,{12,196,122,20},"Unit",.hidden=true};
+    p->controls[RESET] = (kui_control_t){KUI_CHECK,{12,150,122,24},"Checkpoint",.hidden=true};
+    p->controls[HOLD] = (kui_control_t){KUI_CHECK,{12,184,122,24},"Hold",.hidden=true};
     p->controls[CHART] = (kui_control_t){KUI_PLOT,{148,176,332,70},
         .hidden=true, .plot=&p->timing};
     p->controls[HEADING] = (kui_control_t){KUI_LABEL,{148,10,332,20},.color=0xff64eed1};
@@ -71,13 +98,14 @@ int kui_inspector_init(kui_inspector_t *p, const kui_asset_t *assets, unsigned c
 }
 
 int kui_inspector_show(kui_context_t *ui, kui_inspector_t *p, kui_page_t page) {
-    if((unsigned)page > KUI_THREADS) {
+    if((unsigned)page > KUI_HEAP) {
         errno = EINVAL;
         return -1;
     }
     if(kui_show(ui, &p->window)) return -1;
     if(p->window.state == KUI_MINIMIZED) kui_window_state(ui, &p->window, KUI_NORMAL);
     p->controls[PAGES].value = page;
+    p->controls[PAGES].first = page == KUI_HEAP ? 1 : 0;
     if(page == KUI_THREADS) {
         p->thread_page = p->selected_tid = 0;
         p->controls[THREAD_PAGE].value = 1;
@@ -88,11 +116,141 @@ int kui_inspector_show(kui_context_t *ui, kui_inspector_t *p, kui_page_t page) {
 
 #define LINE(i, ...) snprintf(p->text[i], sizeof(p->text[i]), __VA_ARGS__)
 
+static void texture_page(kui_inspector_t *p) {
+    kui_control_t *c = p->controls;
+    const kui_asset_t *asset = &p->assets[c[ASSET].value];
+    const conio_image_t *im = asset->image;
+    const pvr_txr_surface_t *s = &im->surface;
+    int banks = s->format == PVR_TXR_SURFACE_PAL4BPP ? 64 :
+                s->format == PVR_TXR_SURFACE_PAL8BPP ? 4 : 1;
+    if(p->last_asset != c[ASSET].value || c[MIP].value >= s->mip_levels ||
+       c[BANK].value >= banks) {
+        p->last_asset = c[ASSET].value;
+        c[MIP].value = 0;
+        c[BANK].value = im->palette < (unsigned)banks ? im->palette : 0;
+        c[ZOOM].value = 1;
+        c[PAN_X].value = c[PAN_Y].value = 50;
+    }
+    c[BANK].disabled = banks == 1;
+    c[BANK].max = banks == 1 ? 1 : banks-1;
+    c[MIP].disabled = s->mip_levels < 2;
+    c[MIP].max = s->mip_levels < 2 ? 1 : s->mip_levels-1;
+    c[PREVIEW].image = im;
+    pvr_txr_level_info_t level;
+    LINE(0, "%.40s", asset->name);
+    if(pvr_txr_surface_get_level(s,c[MIP].value,&level)) {
+        LINE(1, "Missing surface metadata");
+        c[PREVIEW].image = NULL;
+        return;
+    }
+    LINE(1, "%lu x %lu   %lu bytes   +%lu", (unsigned long)level.width,
+         (unsigned long)level.height, (unsigned long)level.byte_size, (unsigned long)level.offset);
+    LINE(2, "PVR %08lx    %u level%s", (unsigned long)im->format, s->mip_levels,
+         s->mip_levels == 1 ? "" : "s");
+    if(level.width < 8 || level.height < 8)
+        c[PREVIEW].image = NULL;
+    else if(c[MIP].value || (unsigned)c[BANK].value != im->palette)
+        c[PREVIEW].image = conio_image_view(&p->view,im,c[MIP].value,c[BANK].value) ?
+                           NULL : &p->view;
+}
+
+static void paint_texture(conio_canvas_t *canvas, conio_rect_t r, void *data) {
+    kui_inspector_t *p = data;
+    kui_control_t *c = p->controls;
+    const kui_asset_t *asset = &p->assets[c[ASSET].value];
+    const conio_image_t *im = c[PREVIEW].image;
+    unsigned bank = c[BANK].value;
+    conio_box(canvas,r,0xff102034);
+    if(p->palette && !c[BANK].disabled) {
+        int entries = c[BANK].max == 63 ? 16 : 256;
+        int cell = entries == 16 ? 10 : 3;
+        for(int i=0; i<entries; ++i)
+            conio_box(canvas,(conio_rect_t){r.x+i%16*cell,r.y+r.h-(entries/16-i/16)*cell,
+                      cell,cell},p->palette[bank*entries+i] | 0xff000000);
+        r.h -= entries/16*cell+4;
+        conio_clip(canvas,intersect(conio_get_clip(canvas),r));
+    }
+    int w = im ? im->width : 1, h = im ? im->height : 1;
+    int width = r.w*h < r.h*w ? r.w : r.h*w/h;
+    int height = r.w*h < r.h*w ? r.w*h/w : r.h;
+    /* A minified chain can sample a lower mip. Pan across the native
+       dimensions when the requested level is larger than its viewport. */
+    if(im && im->surface.mipmapped && (width < w || height < h)) {
+        width = w;
+        height = h;
+    }
+    width = (width ? width : 1)*c[ZOOM].value;
+    height = (height ? height : 1)*c[ZOOM].value;
+    int x = r.x+(r.w-width)*c[PAN_X].value/100;
+    int y = r.y+(r.h-height)*c[PAN_Y].value/100;
+    if(im) conio_image_draw(canvas,(conio_rect_t){x,y,width,height},im,false);
+    else {
+        uint32_t pixels[16];
+        unsigned side = asset->image->width >> c[MIP].value;
+        if(side && side <= 4 && p->tiny_mip &&
+           !p->tiny_mip(asset,c[MIP].value,bank,pixels)) {
+            for(int j=0; j<(int)side; ++j)
+                for(int i=0; i<(int)side; ++i)
+                    conio_box(canvas,(conio_rect_t){x+i*width/(int)side,y+j*height/(int)side,
+                        (width+side-1)/side,(height+side-1)/side},pixels[j*side+i]);
+        }
+        else conio_text(canvas,r.x+6,r.y+6,0xffe2eaff,"Metadata only",18);
+    }
+}
+
+static void heap_page(kui_inspector_t *p) {
+    if(p->controls[RESET].value) {
+        p->controls[RESET].value = p->controls[HOLD].value = 0;
+        p->have_baseline = false;
+        p->heap = (kui_plot_t){0};
+    }
+    if(p->have_baseline && p->controls[HOLD].value) return;
+    struct mallinfo info = mallinfo();
+    int used = info.uordblks;
+    if(!p->have_baseline) {
+        p->baseline = p->peak = used;
+        p->have_baseline = true;
+    }
+    if(used > p->peak) p->peak = used;
+    LINE(0,"In use      %d B",used);
+    LINE(1,"Free        %d B   %d chunks",info.fordblks,info.ordblks);
+    LINE(2,"Arena       %d B",info.arena);
+    LINE(3,"Peak seen   %d B",p->peak);
+    LINE(4,"Change      %+d B",used-p->baseline);
+    LINE(5,"Arena utilization");
+    kui_plot_push(&p->heap,info.arena ? (uint64_t)used*255/info.arena : 0,0);
+}
+
 static void peripherals(kui_inspector_t *p) {
     cont_snapshot_t pad;
     kbd_info_t kb;
     mouse_snapshot_t mouse;
     maple_device_t *d = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+    int port = p->controls[PORT].value;
+    int unit = p->controls[UNIT].value;
+    p->controls[UNIT].disabled = !port;
+    if(port) {
+        d = maple_enum_dev(port-1,unit);
+        if(!d) {
+            LINE(0, "%c%d   Empty slot", 'A'+port-1,unit);
+            return;
+        }
+        LINE(0, "%c%d   %.30s", 'A'+port-1,unit,d->info.product_name);
+        LINE(1, "Functions   %08lx", (unsigned long)d->info.functions);
+        if((d->info.functions & MAPLE_FUNC_CONTROLLER) && !cont_get_snapshot(d,&pad)) {
+            LINE(2, "Buttons %08lx    L %d R %d", (unsigned long)pad.state.buttons,
+                 pad.state.ltrig,pad.state.rtrig);
+            LINE(3, "Stick X %d Y %d",pad.state.joyx,pad.state.joyy);
+        }
+        if((d->info.functions & MAPLE_FUNC_KEYBOARD) && !kbd_get_info(d,&kb))
+            LINE(2, "Keyboard region %d",kb.region);
+        if((d->info.functions & MAPLE_FUNC_MOUSE) && !mouse_get_snapshot(d,&mouse))
+            LINE(2, "Mouse %02x   X %d Y %d Z %d", (unsigned)mouse.state.buttons,
+                 mouse.state.dx,mouse.state.dy,mouse.state.dz);
+        if(d->info.functions & MAPLE_FUNC_LCD) LINE(4, "LCD test available");
+        if(d->info.functions & MAPLE_FUNC_PURUPURU) LINE(5, "Rumble test available");
+        return;
+    }
     LINE(0, "Attached devices   %d", maple_enum_count());
     if(d && !cont_get_snapshot(d, &pad)) {
         LINE(1, "Pad   %08lx   L %3d   R %3d", (unsigned long)pad.state.buttons,
@@ -264,10 +422,16 @@ void kui_inspector_update(kui_inspector_t *p) {
     kui_page_t page = p->controls[PAGES].value;
     bool preview = page == KUI_TEXTURES && p->count;
     p->controls[ASSET].hidden = p->controls[PREVIEW].hidden = !preview;
-    p->controls[CHART].hidden = page != KUI_TIMING && page != KUI_MARKERS;
+    for(unsigned i=MIP; i<=Y_LABEL; ++i) p->controls[i].hidden = !preview;
+    for(unsigned i=PORT; i<=UNIT_LABEL; ++i) p->controls[i].hidden = page != KUI_PERIPHERALS;
+    p->controls[RESET].hidden = p->controls[HOLD].hidden = page != KUI_HEAP;
+    p->controls[CHART].hidden = page != KUI_TIMING && page != KUI_MARKERS && page != KUI_HEAP;
     p->controls[CHART].plot = page == KUI_TIMING ? &p->timing : &p->markers;
     p->controls[HEADING].text = pages[page];
-    for(int i = 0; i < 6; ++i) p->text[i][0] = 0;
+    if(page == KUI_HEAP) p->controls[CHART].plot = &p->heap;
+    else p->controls[HOLD].value = 0;
+    if(!p->controls[HOLD].value)
+        for(int i = 0; i < 6; ++i) p->text[i][0] = 0;
     bool threads = page == KUI_THREADS;
     p->controls[HEADING].hidden = threads;
     for(unsigned i = THREADS; i <= FIBER_LABEL; ++i) p->controls[i].hidden = !threads;
@@ -276,6 +440,9 @@ void kui_inspector_update(kui_inspector_t *p) {
         p->controls[ROW+i].color = threads && !i ? 0xff64eed1 : 0;
     }
     switch(page) {
+        case KUI_HEAP:
+            heap_page(p);
+            break;
         case KUI_THREADS:
             thread_page(p);
             break;
@@ -306,15 +473,7 @@ void kui_inspector_update(kui_inspector_t *p) {
             LINE(5, "0 - 33 ms       Amber over 17 ms");
             break;
         case KUI_TEXTURES:
-            if(preview) {
-                const kui_asset_t *asset = &p->assets[p->controls[ASSET].value];
-                const conio_image_t *im = asset->image;
-                p->controls[PREVIEW].image = im;
-                p->controls[PREVIEW].fit = true;
-                LINE(0, "%.40s", asset->name);
-                LINE(1, "%u x %u   %lu bytes", im->width, im->height, (unsigned long)im->bytes);
-                LINE(2, "PVR format   %08lx", (unsigned long)im->format);
-            }
+            if(preview) texture_page(p);
             else LINE(0, "No textures registered");
             break;
         case KUI_PERIPHERALS:
