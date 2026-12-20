@@ -1,6 +1,6 @@
 # KOS Experimental programmer’s manual
 
-Start with [your first build](manual/system.md#first-build) or choose a subsystem below. Each chapter describes how to set up a working example, which resources the caller owns and what to check when a call fails. The public headers define the exact arguments and return values for your checkout.
+Start with [your first build](manual/system.md#first-build) and the [eight starter examples](manual/system.md#working-with-examples), or choose a subsystem below. Each chapter describes how to set up a working example, which resources the caller owns and what to check when a call fails. The public headers define the exact arguments and return values for your checkout.
 
 ## System programming
 

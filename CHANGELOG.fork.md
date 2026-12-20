@@ -8,6 +8,17 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — Standalone SDK examples
+
+- Add a [starter set](doc/manual/system.md#working-with-examples) with a
+  live startup mask and a first frame using Maple, SH4ZAM and libPVR.
+- Separate examples that need ports from SDK builds and leave multi-image
+  packages to their dedicated build guides. Report failed builds through Make.
+- Fix example compile modes, link mixed C++ code with the C++ driver and
+  keep SH4ZAM templates outside the umbrella headers’ C linkage blocks.
+- Avoid concurrent cleanup of objects being linked and build the module
+  sample in the order required by its import library and ROM disk.
+
 ## 2026-12-19 — Programmer’s manual
 
 - Consolidate subsystem guides into the [manual](doc/README.md), with a

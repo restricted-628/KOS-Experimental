@@ -95,12 +95,14 @@ def main():
     examples = ROOT / 'examples/dreamcast'
     catalog = (examples / 'readme.md').read_text(encoding='utf-8')
     builds = subprocess.check_output(
-        ['git', 'ls-files', 'examples/dreamcast/*Makefile'], cwd=ROOT,
+        ['git', 'ls-files', '--cached', '--others', '--exclude-standard',
+         'examples/dreamcast/*Makefile'], cwd=ROOT,
         encoding='utf-8').splitlines()
+    entries = dict(re.findall(r'^ *- \[.*?\]\(([^)]+)/\)(.*)$', catalog, re.M))
     for name in builds:
         directory = (ROOT / name).parent.relative_to(examples)
-        if f'({directory}/)' not in catalog:
-            errors.append(f'Example missing from catalog: {directory}')
+        if ' — ' not in entries.get(str(directory), ''):
+            errors.append(f'Example missing a catalog description: {directory}')
     print(f'Checked {total} Markdown files, {len(chapters)} chapters and '
           f'{len(builds)} example directories')
 

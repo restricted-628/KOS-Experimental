@@ -1,218 +1,220 @@
 # Dreamcast example catalog
 
-Start with [Hello](hello/) and follow the [first build](../../doc/manual/system.md#first-build). Each link opens a source directory. For prerequisites, check its README and Makefile. Some examples need ports, an input image, a particular loader or physical hardware. Read storage examples before running them on media containing data.
+Build the [eight starter examples](../../doc/manual/system.md#working-with-examples) with `gmake -C examples starter` from the SDK root. Start with [Hello](hello/) for console output or [First frame](basic/first-frame/) for graphics. See [first build](../../doc/manual/system.md#first-build) for toolchain setup.
 
-Use the [programmer’s manual](../../doc/README.md) for API contracts. From the repository root, a typical target builds with `gmake -C examples/dreamcast/pvr/render_ticket`. Each application has its own ELF name.
+Use `gmake -C examples sdk` for the SDK set. **Ports** marks examples that need external libraries or tools. **Package** marks separate image builders. Run `gmake -s -C examples list` for the automatic sets. Each link opens a source directory. Read its prerequisites before running, particularly if it writes storage or needs physical hardware. See the [manual](../../doc/README.md) for API contracts.
 
 [Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Language runtimes](#language-runtimes)
 
 ## Getting started
 
-- [hello](hello/) — demonstrates printing text to the console
+- [hello](hello/) — Prints the startup mask and selected services
 - [2ndmix](2ndmix/) — The flagship KallistiOS demo. It is a remixed version of _Stars_, the first publicly available homebrew Dreamcast demo!
 - [basic](basic/)
   - [animation-playback](basic/animation-playback/) — Demonstrates opt-in, caller-owned clip playback and object/camera/light binding
-  - [asic-event-claim](basic/asic-event-claim/)
-  - [asserthnd](basic/asserthnd/)
-  - [breaking](basic/breaking/)
-  - [cache-safety](basic/cache-safety/)
-  - [cache-transition](basic/cache-transition/)
-  - [cache-whole](basic/cache-whole/)
+  - [asic-event-claim](basic/asic-event-claim/) — Claim an ASIC event with disc startup disabled
+  - [asserthnd](basic/asserthnd/) — Install a custom assertion handler and trigger it
+  - [breaking](basic/breaking/) — Set a breakpoint and inspect the saved program counter
+  - [cache-safety](basic/cache-safety/) — Check ranges for data and instruction cache maintenance
+  - [cache-transition](basic/cache-transition/) — Exercise cache transitions in normal cache mode
+  - [cache-whole](basic/cache-whole/) — Test whole-cache operations in normal cache mode
   - [camera-matrices](basic/camera-matrices/) — Demonstrates checked, caller-owned perspective and look-at matrix construction
   - [collision](basic/collision/) — Demonstrates checked, allocation-free ray, triangle, sphere, capsule, segment, plane, AABB, and OBB geometry
   - [dma](basic/dma/)
-    - [g2-state](basic/dma/g2-state/)
-    - [speedtest](basic/dma/speedtest/)
-  - [exec](basic/exec/)
-  - [expansion-probe](basic/expansion-probe/)
+    - [g2-state](basic/dma/g2-state/) — Trace a small G2 transfer using allocated sound RAM
+    - [speedtest](basic/dma/speedtest/) — Measure transfer throughput in MiB/s
+  - [exec](basic/exec/) — Load a second binary and transfer control to it
+  - [expansion-probe](basic/expansion-probe/) — Identify the expansion device and report its capabilities
+  - [first-frame](basic/first-frame/) — Draws a rotating wheel with SH4ZAM and libPVR, reads Maple input and waits for presentation
   - [fpu](basic/fpu/)
-    - [exc](basic/fpu/exc/)
-    - [fenv](basic/fpu/fenv/)
-  - [fs-lifetime](basic/fs-lifetime/)
-  - [gdb_breaking](basic/gdb_breaking/)
-  - [icache-iix](basic/icache-iix/)
-  - [independent-heap](basic/independent-heap/)
+    - [exc](basic/fpu/exc/) — Observe floating-point exceptions
+    - [fenv](basic/fpu/fenv/) — Inspect the floating-point environment
+  - [fs-lifetime](basic/fs-lifetime/) — Check file and mount lifetimes
+  - [gdb_breaking](basic/gdb_breaking/) — Initialize the GDB stub and stop at a breakpoint
+  - [icache-iix](basic/icache-iix/) — Exercise indexed instruction cache operations with IIX
+  - [independent-heap](basic/independent-heap/) — Allocate from two independent memory regions
   - [matrix_stack](basic/matrix_stack/) — Demonstrates bounded caller-owned transform hierarchy state
-  - [memtest32](basic/memtest32/)
+  - [memtest32](basic/memtest32/) — Report installed RAM and test extended memory
   - [mmu](basic/mmu/)
-    - [asid](basic/mmu/asid/)
-    - [demand-disc](basic/mmu/demand-disc/)
-    - [itlb-reset](basic/mmu/itlb-reset/)
-    - [mapping-safety](basic/mmu/mapping-safety/)
-    - [nullptr](basic/mmu/nullptr/)
-    - [oix-workspace](basic/mmu/oix-workspace/)
-    - [pvrmap](basic/mmu/pvrmap/)
-    - [resident-exec](basic/mmu/resident-exec/)
-    - [resident-fault](basic/mmu/resident-fault/)
-    - [resident-file](basic/mmu/resident-file/)
-    - [resident-pin](basic/mmu/resident-pin/)
-    - [resident-vm](basic/mmu/resident-vm/)
-    - [tlb-asid](basic/mmu/tlb-asid/)
-  - [overlay](basic/overlay/)
-  - [posix_resource](basic/posix_resource/)
-  - [rtc](basic/rtc/)
-  - [scif-status](basic/scif-status/)
-  - [sq-safety](basic/sq-safety/)
-  - [stackprotector](basic/stackprotector/)
-  - [stacktrace](basic/stacktrace/)
+    - [asid](basic/mmu/asid/) — Map one address to different buffers under two address-space identifiers
+    - [demand-disc](basic/mmu/demand-disc/) — Read a page from disc on its first fault
+    - [itlb-reset](basic/mmu/itlb-reset/) — Verify instruction TLB reset across valid-entry combinations
+    - [mapping-safety](basic/mmu/mapping-safety/) — Exercise checked page mapping and release
+    - [nullptr](basic/mmu/nullptr/) — Handle a deliberate bad pointer access
+    - [oix-workspace](basic/mmu/oix-workspace/) — Test the cache workspace under address translation
+    - [pvrmap](basic/mmu/pvrmap/) — Map graphics memory for CPU drawing
+    - [resident-exec](basic/mmu/resident-exec/) **Package** — Load and replace executable pages from a disc image
+    - [resident-fault](basic/mmu/resident-fault/) — Handle faults on a resident VM region
+    - [resident-file](basic/mmu/resident-file/) — Populate resident pages from a file on disc
+    - [resident-pin](basic/mmu/resident-pin/) — Check how pinning constrains page ownership
+    - [resident-vm](basic/mmu/resident-vm/) — Exercise resident virtual memory with fibers
+    - [tlb-asid](basic/mmu/tlb-asid/) — Test TLB operations on shared and private mappings
+  - [overlay](basic/overlay/) **Package** — Builds a resident program and P1 overlays
+  - [overlay-vm](basic/overlay-vm/) **Package** — Maps executable overlays through the VM owner
+  - [posix_resource](basic/posix_resource/) — Check POSIX priority handling
+  - [rtc](basic/rtc/) — Read the RTC counter and convert it to calendar time
+  - [scif-status](basic/scif-status/) — Report the serial port configuration
+  - [sq-safety](basic/sq-safety/) — Check store queue arguments and ranges
+  - [stackprotector](basic/stackprotector/) — Trigger stack corruption detection deliberately
+  - [stacktrace](basic/stacktrace/) — Capture a call stack
   - [threading](basic/threading/)
-    - [atomics](basic/threading/atomics/)
-    - [barrier](basic/threading/barrier/)
-    - [compiler_tls](basic/threading/compiler_tls/)
-    - [fiber](basic/threading/fiber/)
-    - [fiber-context-probe](basic/threading/fiber-context-probe/)
-    - [fiber-mmu-probe](basic/threading/fiber-mmu-probe/)
-    - [fiber-service-lifecycle](basic/threading/fiber-service-lifecycle/)
-    - [fiber-service-probe](basic/threading/fiber-service-probe/)
-    - [fiber-service-queue](basic/threading/fiber-service-queue/)
-    - [fiber-service-sync](basic/threading/fiber-service-sync/)
-    - [fiber-sync](basic/threading/fiber-sync/)
-    - [fiber-vblank](basic/threading/fiber-vblank/)
-    - [fiber-vblank-service](basic/threading/fiber-vblank-service/)
-    - [general](basic/threading/general/)
-    - [lz4-block-service](basic/threading/lz4-block-service/)
-    - [once](basic/threading/once/)
-    - [posix-clock](basic/threading/posix-clock/)
-    - [recursive_lock](basic/threading/recursive_lock/)
-    - [reentrant_mutex](basic/threading/reentrant_mutex/)
-    - [rwsem](basic/threading/rwsem/)
-    - [spinlock_test](basic/threading/spinlock_test/)
-    - [timer-event](basic/threading/timer-event/)
-    - [tls](basic/threading/tls/)
-    - [tmu1-channel](basic/threading/tmu1-channel/)
-    - [vblank-priority](basic/threading/vblank-priority/)
-    - [workqueue-safety](basic/threading/workqueue-safety/)
-  - [watchdog](basic/watchdog/)
+    - [atomics](basic/threading/atomics/) — Coordinate concurrent buffer updates with atomics
+    - [barrier](basic/threading/barrier/) — Compare thread progress before and after a barrier
+    - [compiler_tls](basic/threading/compiler_tls/) — Check initialized and zero-filled thread-local storage
+    - [fiber](basic/threading/fiber/) — Switch between cooperative fibers on caller-owned stacks
+    - [fiber-context-probe](basic/threading/fiber-context-probe/) — Run separate fiber context diagnostics
+    - [fiber-mmu-probe](basic/threading/fiber-mmu-probe/) — Exercise MMU and store queue state across fiber switches
+    - [fiber-service-lifecycle](basic/threading/fiber-service-lifecycle/) — Test queued work and executor startup failures
+    - [fiber-service-probe](basic/threading/fiber-service-probe/) — Trace service wakeups and shutdown
+    - [fiber-service-queue](basic/threading/fiber-service-queue/) — Tests a full mailbox, interrupt delivery, timeout and cancellation
+    - [fiber-service-sync](basic/threading/fiber-service-sync/) — Use events and mutexes inside a service executor
+    - [fiber-sync](basic/threading/fiber-sync/) — Synchronize cooperative fibers with events and FIFO mutexes
+    - [fiber-vblank](basic/threading/fiber-vblank/) — Check callback order and coalescing across vertical blanks
+    - [fiber-vblank-service](basic/threading/fiber-vblank-service/) — Run the VBlank ordering probe through a service executor
+    - [general](basic/threading/general/) — Start threads and observe their progress
+    - [lz4-block-service](basic/threading/lz4-block-service/) — Process LZ4 blocks through a fiber service
+    - [once](basic/threading/once/) — Coordinate one-time initialization from several threads
+    - [posix-clock](basic/threading/posix-clock/) — Check POSIX clocks without setting the RTC
+    - [recursive_lock](basic/threading/recursive_lock/) — Acquire and release a recursive lock repeatedly
+    - [reentrant_mutex](basic/threading/reentrant_mutex/) — Protect shared state with a reentrant mutex
+    - [rwsem](basic/threading/rwsem/) — Coordinate readers and writers with a semaphore
+    - [spinlock_test](basic/threading/spinlock_test/) — Test spinlock acquisition under contention
+    - [timer-event](basic/threading/timer-event/) — Check shared scheduling of timer events
+    - [tls](basic/threading/tls/) — Use thread-specific keys and destructors
+    - [tmu1-channel](basic/threading/tmu1-channel/) — Claim the high-resolution timer channel exclusively
+    - [vblank-priority](basic/threading/vblank-priority/) — Compare legacy and explicit-priority VBlank callbacks
+    - [workqueue-safety](basic/threading/workqueue-safety/) — Check cancellation of queued work
+  - [watchdog](basic/watchdog/) — Service the watchdog and observe timeout behavior
 - [dev](dev/)
-  - [devroot](dev/devroot/)
+  - [devroot](dev/devroot/) — Enumerate and rewind a device directory
   - [random](dev/random/) — Demonstrates generating random numbers using /dev/urandom
 - [cpp](cpp/)
   - [chrono_probe](cpp/chrono_probe/) — Checks C++ clock domains and sleep/yield against KOS, without external assets.
-  - [clock](cpp/clock/)
-  - [concurrency](cpp/concurrency/)
-  - [dcplib](cpp/dcplib/)
-  - [filesystem](cpp/filesystem/)
-  - [gltest](cpp/gltest/)
-  - [modplug_test](cpp/modplug_test/)
-  - [out_of_memory](cpp/out_of_memory/)
+  - [clock](cpp/clock/) **Ports** — Display a high-resolution clock
+  - [concurrency](cpp/concurrency/) — Exercise standard C++ threading and synchronization
+  - [dcplib](cpp/dcplib/) **Ports** — Press A to cycle through PLIB fonts
+  - [filesystem](cpp/filesystem/) — Check the C++ filesystem implementation
+  - [gltest](cpp/gltest/) **Ports** — Observe C++ object lifetimes in a GL demo
+  - [modplug_test](cpp/modplug_test/) **Ports** — Play tracker music with libmodplug
+  - [out_of_memory](cpp/out_of_memory/) — Exercise C++ allocation failure handling
 - [objc](objc/)
-  - [runtime](objc/runtime/)
-- [library](library/)
-  - [loadable-dependence](library/loadable-dependence/)
-  - [loadable-dependent](library/loadable-dependent/)
+  - [runtime](objc/runtime/) — Inspect Objective-C instance variables at runtime
+- [library](library/) — Build two modules and resolve their dependencies at load time
+  - [loadable-dependence](library/loadable-dependence/) — Provide symbols to the second module. Build through the parent library example
+  - [loadable-dependent](library/loadable-dependent/) — Consume symbols from the first module. Build through the parent library example
 - [libdream](libdream/)
-  - [320x240](libdream/320x240/)
-  - [640x480](libdream/640x480/)
-  - [cdfs](libdream/cdfs/)
-  - [keyboard](libdream/keyboard/)
-  - [lcd](libdream/lcd/)
-  - [mouse](libdream/mouse/)
-  - [rgb888](libdream/rgb888/)
-  - [spu](libdream/spu/)
-  - [ta](libdream/ta/)
-  - [vmu](libdream/vmu/)
+  - [320x240](libdream/320x240/) — Draw into a 320 × 240 framebuffer
+  - [640x480](libdream/640x480/) — Draw into a 640 × 480 framebuffer
+  - [cdfs](libdream/cdfs/) — List a disc directory
+  - [keyboard](libdream/keyboard/) — Read ordinary and special keys
+  - [lcd](libdream/lcd/) — Send an image to a VMU display
+  - [mouse](libdream/mouse/) — Read mouse input
+  - [rgb888](libdream/rgb888/) — Draw directly in RGB888 mode
+  - [spu](libdream/spu/) — Load a sound program and start the ARM
+  - [ta](libdream/ta/) — Submit geometry to the tile accelerator
+  - [vmu](libdream/vmu/) — Inspect VMU files and icon data
 - [profiling](profiling/)
-  - [gcov](profiling/gcov/)
-  - [gprof](profiling/gprof/)
+  - [gcov](profiling/gcov/) — Collect code coverage with gcov
+  - [gprof](profiling/gprof/) — Collect a call profile with gprof
 - [pthread](pthread/)
-  - [general](pthread/general/)
+  - [general](pthread/general/) — Start and coordinate POSIX threads
 - [conio](conio/)
-  - [adventure](conio/adventure/)
-  - [basic](conio/basic/)
-  - [conio_dbgio](conio/conio_dbgio/)
-  - [kosh](conio/kosh/)
-  - [wump](conio/wump/)
+  - [adventure](conio/adventure/) — Play a text adventure and save progress to a file
+  - [basic](conio/basic/) — Read a line of console input
+  - [conio_dbgio](conio/conio_dbgio/) — Route debug logging to the console
+  - [kosh](conio/kosh/) — Run an interactive command shell
+  - [wump](conio/wump/) — Play a text game using console commands
 
 ## Storage and hardware
 
 - [cdrom](cdrom/)
-  - [backend-defaults](cdrom/backend-defaults/)
-  - [bios-read-contract](cdrom/bios-read-contract/)
-  - [cdda-status](cdrom/cdda-status/)
-  - [convenience-routing](cdrom/convenience-routing/)
-  - [direct-aica](cdrom/direct-aica/)
-  - [direct-async](cdrom/direct-async/)
-  - [direct-cdda](cdrom/direct-cdda/)
-  - [direct-dma-chain](cdrom/direct-dma-chain/)
-  - [direct-gaps-stage](cdrom/direct-gaps-stage/)
-  - [direct-geometry](cdrom/direct-geometry/)
-  - [direct-iso9660](cdrom/direct-iso9660/)
-  - [direct-lifecycle](cdrom/direct-lifecycle/)
-  - [direct-raw-dma](cdrom/direct-raw-dma/)
-  - [direct-raw-pio](cdrom/direct-raw-pio/)
-  - [direct-read](cdrom/direct-read/)
-  - [direct-recovery](cdrom/direct-recovery/)
-  - [direct-status](cdrom/direct-status/)
-  - [fiber-disc-contract](cdrom/fiber-disc-contract/)
-  - [fiber-read](cdrom/fiber-read/)
-  - [fiber-vram](cdrom/fiber-vram/)
-  - [g1-command-ownership](cdrom/g1-command-ownership/)
-  - [media-recognition](cdrom/media-recognition/)
-  - [read-routing](cdrom/read-routing/)
-  - [request](cdrom/request/)
-  - [sector-range](cdrom/sector-range/)
-  - [stream](cdrom/stream/)
-  - [stream-bios](cdrom/stream-bios/)
+  - [backend-defaults](cdrom/backend-defaults/) — Checks default and BIOS routing using simulated media
+  - [bios-read-contract](cdrom/bios-read-contract/) — Check BIOS read wrappers and sector modes with simulated firmware
+  - [cdda-status](cdrom/cdda-status/) — Read typed audio playback status from a disc with audio tracks
+  - [convenience-routing](cdrom/convenience-routing/) — Check convenience calls without a disc
+  - [direct-aica](cdrom/direct-aica/) — Load disc data directly into AICA wave RAM
+  - [direct-async](cdrom/direct-async/) — Queue a sixteen-sector DMA read and track its completion
+  - [direct-cdda](cdrom/direct-cdda/) — Control CD audio and read subcode through the direct driver
+  - [direct-dma-chain](cdrom/direct-dma-chain/) — Check chained DMA requests with an instrumented driver
+  - [direct-gaps-stage](cdrom/direct-gaps-stage/) — Stage disc data through expansion memory on a GAPS adapter
+  - [direct-geometry](cdrom/direct-geometry/) — Read the table of contents and session geometry
+  - [direct-iso9660](cdrom/direct-iso9660/) — Select the direct backend before opening files under `/cd`
+  - [direct-lifecycle](cdrom/direct-lifecycle/) — Inspect state transitions in the direct driver
+  - [direct-raw-dma](cdrom/direct-raw-dma/) — Check raw DMA contracts using simulated registers
+  - [direct-raw-pio](cdrom/direct-raw-pio/) — Test raw programmed I/O using simulated registers
+  - [direct-read](cdrom/direct-read/) — Compare sector data from BIOS, direct PIO and direct DMA reads
+  - [direct-recovery](cdrom/direct-recovery/) — **Fault injection** — Force a DMA stop and a protection fault to test drive recovery
+  - [direct-status](cdrom/direct-status/) — Query drive status through direct programmed I/O
+  - [fiber-disc-contract](cdrom/fiber-disc-contract/) — Check the fiber adapter without a disc
+  - [fiber-read](cdrom/fiber-read/) — Use application fibers to wait for direct disc DMA
+  - [fiber-vram](cdrom/fiber-vram/) — Read a prepared RGB565 texture directly into VRAM
+  - [g1-command-ownership](cdrom/g1-command-ownership/) — Check G1 ownership around BIOS commands
+  - [media-recognition](cdrom/media-recognition/) — Read media recognition results from the Boot ROM
+  - [read-routing](cdrom/read-routing/) — Verify routing for generic sector reads and mode changes
+  - [request](cdrom/request/) — Track queued asynchronous disc requests
+  - [sector-range](cdrom/sector-range/) — Read through a bounded sector cursor
+  - [stream](cdrom/stream/) — Stream part of the final data track through direct staging
+  - [stream-bios](cdrom/stream-bios/) — Select BIOS streaming explicitly and compare PIO with DMA
 - [filesystem](filesystem/)
-  - [browse](filesystem/browse/)
-  - [iso9660-async](filesystem/iso9660-async/)
-  - [pty](filesystem/pty/)
+  - [browse](filesystem/browse/) — Navigate files and directories on a FAT volume
+  - [iso9660-async](filesystem/iso9660-async/) — Exercise asynchronous ISO9660 file operations
+  - [pty](filesystem/pty/) — Read a pseudo-terminal in nonblocking mode
   - [sd](filesystem/sd/)
-    - [ext2fs](filesystem/sd/ext2fs/)
-    - [mke2fs](filesystem/sd/mke2fs/)
-    - [speedtest](filesystem/sd/speedtest/)
+    - [ext2fs](filesystem/sd/ext2fs/) — **Writes SD** — Create or replace `/sd/hello.txt` on an ext2 volume
+    - [mke2fs](filesystem/sd/mke2fs/) — **Formats SD** — Create an ext2 filesystem. Use disposable media
+    - [speedtest](filesystem/sd/speedtest/) — Compare SD read rates with CRC checking enabled and disabled
 - [g1ata](g1ata/)
-  - [atatest](g1ata/atatest/)
+  - [atatest](g1ata/atatest/) — Compare PIO and DMA reads from an ATA partition
 - [flashrom](flashrom/)
-  - [read-only](flashrom/read-only/)
+  - [read-only](flashrom/read-only/) — Read flash configuration and play history
 - [vmu](vmu/)
-  - [vmu_beep](vmu/vmu_beep/)
+  - [vmu_beep](vmu/vmu_beep/) **Ports** — Start and stop the VMU buzzer
   - [vmu_clock](vmu/vmu_clock/) — Validates civil-time rules and coherent synchronous and asynchronous clock reads
-  - [vmu_game](vmu/vmu_game/)
+  - [vmu_game](vmu/vmu_game/) — **Writes VMU** — Install a game from the ROM disk
   - [vmu_lcd](vmu/vmu_lcd/) — Validates LCD descriptors, raw bitmap ordering, orientation, and asynchronous completion
-  - [vmu_pkg](vmu/vmu_pkg/)
-  - [vmufs-safety](vmu/vmufs-safety/)
+  - [vmu_pkg](vmu/vmu_pkg/) — **Writes VMU** — Store a packaged payload at `/vmu/a1/TESTFILE`
+  - [vmufs-safety](vmu/vmufs-safety/) — **Formats VMU** — Erase every file on the first attached card. Use an expendable card or image
 - [mie](mie/)
-  - [basic](mie/basic/)
+  - [basic](mie/basic/) — Poll MIE/JVS inputs, calibrate pedals and blink outputs
 
 ## Input and accessories
 
-- [maple](maple/)
+- [maple](maple/) — Identify attached Maple devices and list their functions
   - [controller-snapshot](maple/controller-snapshot/) — Validates coherent controller samples, transitions, capability decoding, and callbacks
   - [keyboard-snapshot](maple/keyboard-snapshot/) — Validates keyboard metadata, key state, and coherent snapshots
   - [lightgun-capture](maple/lightgun-capture/) — Demonstrates scheduled light-gun capture and coherent aim snapshots
   - [mouse-snapshot](maple/mouse-snapshot/) — Validates full mouse conditions, metadata, transitions, and coherent snapshots
-  - [sip-buffered](maple/sip-buffered/)
+  - [sip-buffered](maple/sip-buffered/) — Record buffered microphone samples
 - [keyboard](keyboard/)
-  - [keyrawtest](keyboard/keyrawtest/)
-  - [keytest](keyboard/keytest/)
+  - [keyrawtest](keyboard/keyrawtest/) — Read raw keys and inspect keyboard LEDs
+  - [keytest](keyboard/keytest/) — Check printable keyboard input
 - [lightgun](lightgun/)
-  - [basic](lightgun/basic/)
+  - [basic](lightgun/basic/) — Report light gun coordinates by port
 - [rumble](rumble/) — Validates typed vibration effects, device metadata, auto-stop, and asynchronous completion
 - [dreameye](dreameye/)
-  - [basic](dreameye/basic/)
-  - [sd](dreameye/sd/)
+  - [basic](dreameye/basic/) — **Writes host file** — Save the first camera image to `/pc/image.jpg`
+  - [sd](dreameye/sd/) — **Writes SD** — Copy stored camera images to an SD card
 
 ## Graphics and math
 
 - [video](video/)
-  - [bfont](video/bfont/)
-  - [bfont-glyph-query](video/bfont-glyph-query/)
+  - [bfont](video/bfont/) — Draw text with the built-in font
+  - [bfont-glyph-query](video/bfont-glyph-query/) — Check glyph queries against the Boot ROM
   - [framebuffer-query](video/framebuffer-query/) — Validates displayed, drawing, and indexed framebuffer surfaces
-  - [minifont](video/minifont/)
+  - [minifont](video/minifont/) — Render text with the small bitmap font
   - [mode-policy](video/mode-policy/) — Resolves cable-aware 50/60 Hz video modes without installing them
-  - [multibuffer](video/multibuffer/)
-  - [palmenu](video/palmenu/)
+  - [multibuffer](video/multibuffer/) — Rotate between display buffers
+  - [palmenu](video/palmenu/) — Offer a display mode choice on PAL consoles
   - [scanout-filter](video/scanout-filter/) — Validates physical scanout, display filters, and opt-in raster callbacks
-  - [screenshot](video/screenshot/)
+  - [screenshot](video/screenshot/) — **Writes host files** — Capture PPM frames through DC Tool
 - [pvr](pvr/)
   - [background_plane](pvr/background_plane/) — Replaces the solid background with checked per-scene RGB triangle geometry and verifies its configuration lifetime
-  - [bumpmap](pvr/bumpmap/)
+  - [bumpmap](pvr/bumpmap/) **Ports** — Draw a bump-mapped surface
   - [cell_asset](pvr/cell_asset/) — Compiles a declarative cell manifest into PCA1, then materializes, animates, priority-sorts, and routes one resolved cell sprite across opaque, punch-through, and translucent lists
-  - [cheap_shadow](pvr/cheap_shadow/)
+  - [cheap_shadow](pvr/cheap_shadow/) — Toggle cheap shadow rendering with A
   - [chunk_asset](pvr/chunk_asset/) — Generates a versioned Chunk model asset, cooperatively decodes LZ4 through an opt-in service, destroys that service, and renders through caller-owned deformation and residency
   - [chunk_asset_disc](pvr/chunk_asset_disc/) — Reads a Chunk model asset through direct GD-DMA and optionally a leased GAPS/G2 staging path, then verifies LZ4 decoding and reports separate transport and decode timings
-  - [chunk_grid](pvr/chunk_grid/)
+  - [chunk_grid](pvr/chunk_grid/) — Clip an imported Chunk grid in homogeneous coordinates
   - [chunk_joint_seam](pvr/chunk_joint_seam/) — Keeps two posed meshes joined at selected vertices while retaining each mesh's normals and UVs.
   - [chunk_opacity](pvr/chunk_opacity/) — Compiles one glTF mesh with opaque, masked, and blended materials, then routes its prepared strips to the matching PVR lists without duplicating model storage
   - [chunk_resources](pvr/chunk_resources/) — Binds a Chunk model to resident textures and checked materials before shading it
@@ -224,151 +226,151 @@ Use the [programmer’s manual](../../doc/README.md) for API contracts. From the
   - [chunk_volume_asset](pvr/chunk_volume_asset/) — Opens pointer-free PCM2 volume data, binds its indices to a model, and iterates collision metadata through the shared modifier-volume topology decoder
   - [chunk_wire](pvr/chunk_wire/) — Draws a prepared Chunk strip as full mesh, outside-boundary, or consecutive-path wireframe geometry using clipped constant-width screen-space quads
   - [clipping](pvr/clipping/) — Combines per-scene pixel bounds with a checked tile-granular user-clip command
-  - [fb_tex](pvr/fb_tex/)
+  - [fb_tex](pvr/fb_tex/) — Use a framebuffer as a texture
   - [geometry_contract](pvr/geometry_contract/) — Projects caller-owned geometry with bounded frustum clipping, checked material compilation, and established PVR list sinks
   - [hybrid_lists](pvr/hybrid_lists/) — Flushes a buffered translucent list beside direct opaque submission without replaying completed geometry
-  - [material_gallery](pvr/material_gallery/)
+  - [material_gallery](pvr/material_gallery/) — Compare material settings on procedural geometry
   - [material_recipes](pvr/material_recipes/) — Compiles ordered trilinear and bump headers, plus selectable lightmap/emissive layers, with optional numeric framebuffer and occlusion checks
   - [material_state](pvr/material_state/) — Exercises checked clamp, punch-through, palette, supersampling, and buffered-list controls
-  - [modifier_volume](pvr/modifier_volume/)
-  - [modifier_volume_tex](pvr/modifier_volume_tex/)
-  - [modifier_volume_zclip](pvr/modifier_volume_zclip/)
+  - [modifier_volume](pvr/modifier_volume/) — Toggle modifier volume rendering with A
+  - [modifier_volume_tex](pvr/modifier_volume_tex/) **Ports** — Apply modifier volumes to textured polygons
+  - [modifier_volume_zclip](pvr/modifier_volume_zclip/) **Ports** — Clip modifier geometry in depth
   - [multipass](pvr/multipass/) — Registers three direct geometry passes under one bounded hardware scene
-  - [multipass_apertures](pvr/multipass_apertures/)
+  - [multipass_apertures](pvr/multipass_apertures/) — Draw five apertures in one tile-major render
   - [multipass_depth](pvr/multipass_depth/) — Checks depth clear/preserve independently of retained color with direct, DMA and hybrid pixel tests
   - [multipass_dma](pvr/multipass_dma/) — Advances three independently buffered passes through DMA and registration interrupts
   - [multipass_hybrid](pvr/multipass_hybrid/) — Combines early list flushes with hardware continuation across three registration passes
   - [palette](pvr/palette/)
-    - [4bpp](pvr/palette/4bpp/)
-    - [8bpp](pvr/palette/8bpp/)
-    - [wormhole](pvr/palette/wormhole/)
-  - [parallax_showcase](pvr/parallax_showcase/)
+    - [4bpp](pvr/palette/4bpp/) — Generate a radial gradient using a 4-bit palette
+    - [8bpp](pvr/palette/8bpp/) — Generate a radial gradient using an 8-bit palette
+    - [wormhole](pvr/palette/wormhole/) — Animate a wormhole with a generated palette texture
+  - [parallax_showcase](pvr/parallax_showcase/) — Scroll layers of a harbor scene at different depths
   - [particles](pvr/particles/) — Simulates a caller-owned particle pool and emits hardware sprite cells plus colored polygon trails
   - [pipeline_status](pvr/pipeline_status/) — Checks coherent PVR state, persistent fault records, and bounded interrupt-context event handlers
-  - [plasma](pvr/plasma/)
+  - [plasma](pvr/plasma/) — Generate a plasma effect
   - [portal](pvr/portal/) — Composes a clipped second view with foreground occlusion, using separate disjoint-coverage and strict depth-clear routes
   - [proxy_shadow](pvr/proxy_shadow/) — Extrudes a closed directional shadow and compares the receiver mask through a near-plane crossing.
-  - [pvr_rtt_sized](pvr/pvr_rtt_sized/)
-  - [pvrline](pvr/pvrline/)
-  - [pvrmark](pvr/pvrmark/)
-  - [pvrmark_strips](pvr/pvrmark_strips/)
-  - [pvrmark_strips_direct](pvr/pvrmark_strips_direct/)
+  - [pvr_rtt_sized](pvr/pvr_rtt_sized/) **Ports** — Inspect stride and allocation size when rendering to a texture
+  - [pvrline](pvr/pvrline/) — Control line drawing with the directional pad
+  - [pvrmark](pvr/pvrmark/) — Measure frame rate as polygon count rises
+  - [pvrmark_strips](pvr/pvrmark_strips/) — Measure throughput with triangle strips
+  - [pvrmark_strips_direct](pvr/pvrmark_strips_direct/) — Benchmark direct submission of triangle strips
   - [rain_shelter](pvr/rain_shelter/) — Simulates wind-driven rain under a shelter and compares clear and fogged particle coverage.
   - [render_ticket](pvr/render_ticket/) — Tracks off-screen completion and displayed framebuffer completion with immutable render identities
-  - [sh4der_chunk](pvr/sh4der_chunk/)
-  - [sh4der_scene](pvr/sh4der_scene/)
-  - [sh4der_world](pvr/sh4der_world/)
+  - [sh4der_chunk](pvr/sh4der_chunk/) — Apply caller-owned SH4DER effects to Chunk geometry
+  - [sh4der_scene](pvr/sh4der_scene/) — Inspect scene effects and their state changes
+  - [sh4der_world](pvr/sh4der_world/) — Render world effects with SH4DER and track DMA ownership
   - [sprite_cells](pvr/sprite_cells/) — Samples independent caller-owned cell streams, composes and priority-sorts their state, and emits compact textured PVR sprite packets through SH4ZAM-backed target paths
-  - [strided_texture](pvr/strided_texture/)
-  - [techniques](pvr/techniques/)
-  - [texture_compaction](pvr/texture_compaction/)
-  - [texture_render](pvr/texture_render/)
+  - [strided_texture](pvr/strided_texture/) — Sample a texture using an explicit 640-pixel stride
+  - [techniques](pvr/techniques/) — Exercise secondary buffers and PVR techniques
+  - [texture_compaction](pvr/texture_compaction/) — Compact managed textures without an asset disc
+  - [texture_render](pvr/texture_render/) — Measure the frame rate of a texture rendering pass
   - [texture_reservation](pvr/texture_reservation/) — Packs multiple checked surfaces into one caller-owned contiguous VRAM reservation
   - [texture_residency](pvr/texture_residency/) — Cycles three textures through two pinned, generation-checked LRU slots using asynchronous DMA
   - [texture_surface](pvr/texture_surface/) — Validates caller-owned texture layouts, bounded uploads/readback, asynchronous DMA, render targets, and YUV conversion
   - [tilemap](pvr/tilemap/) — Compiles bounded rotated/scaled scrolling maps with atlas flips, viewport clipping, wrap/clamp policies and list routing
   - [vq_compact](pvr/vq_compact/) — Stores only the high VQ codebook entries used by a texture and compiles its adjusted sampling address
   - [vq_palette](pvr/vq_palette/) — Uses a VQ codebook as an independent per-texture 16-bit palette for a byte-indexed image
-  - [vq_shared](pvr/vq_shared/)
+  - [vq_shared](pvr/vq_shared/) — Share one 64-entry VQ codebook between two RGB565 textures
   - [yuv_converter](pvr/yuv_converter/)
-    - [YUV420](pvr/yuv_converter/YUV420/)
-    - [YUV422](pvr/yuv_converter/YUV422/)
+    - [YUV420](pvr/yuv_converter/YUV420/) — Feed planar YUV420 data to the converter
+    - [YUV422](pvr/yuv_converter/YUV422/) — Feed YUV422 data to the converter
 - [sh4zam](sh4zam/)
-  - [bruces_balls](sh4zam/bruces_balls/)
+  - [bruces_balls](sh4zam/bruces_balls/) — Track frame rate and triangle counts as the workload changes
   - [integration](sh4zam/integration/) — Verifies the bundled SH4ZAM 0.8 library, default link integration, alias-safe KOS math bridges, and bounded Chunk model emission
 - [gldc](gldc/)
-  - [2D_tex_quad](gldc/2D_tex_quad/)
+  - [2D_tex_quad](gldc/2D_tex_quad/) **Ports** — Load an image and draw a textured quad
   - [basic](gldc/basic/)
-    - [gl](gldc/basic/gl/)
-    - [vq](gldc/basic/vq/)
+    - [gl](gldc/basic/gl/) **Ports** — Render a scene through GLdc
+    - [vq](gldc/basic/vq/) **Ports** — Load a VQ texture through GLdc
   - [benchmarks](gldc/benchmarks/)
-    - [quadmark](gldc/benchmarks/quadmark/)
-    - [trimark](gldc/benchmarks/trimark/)
-    - [tristripmark](gldc/benchmarks/tristripmark/)
+    - [quadmark](gldc/benchmarks/quadmark/) **Ports** — Benchmark quads
+    - [trimark](gldc/benchmarks/trimark/) **Ports** — Benchmark independent triangles
+    - [tristripmark](gldc/benchmarks/tristripmark/) **Ports** — Benchmark triangle strips
   - [nehe](gldc/nehe/)
-    - [nehe02](gldc/nehe/nehe02/)
-    - [nehe05](gldc/nehe/nehe05/)
-    - [nehe06](gldc/nehe/nehe06/)
-    - [nehe08](gldc/nehe/nehe08/)
-    - [nehe09](gldc/nehe/nehe09/)
-    - [nehe16](gldc/nehe/nehe16/)
-    - [nehe26](gldc/nehe/nehe26/)
+    - [nehe02](gldc/nehe/nehe02/) **Ports** — Draw a triangle and a quad
+    - [nehe05](gldc/nehe/nehe05/) **Ports** — Rotate colored geometry
+    - [nehe06](gldc/nehe/nehe06/) **Ports** — Rotate a textured object
+    - [nehe08](gldc/nehe/nehe08/) **Ports** — Combine blending with lighting
+    - [nehe09](gldc/nehe/nehe09/) **Ports** — Animate a field of stars
+    - [nehe16](gldc/nehe/nehe16/) **Ports** — Toggle PVR table fog with X and select the fog mode with Y
+    - [nehe26](gldc/nehe/nehe26/) **Ports** — View a loaded model as a point cloud
 - [parallax](parallax/)
-  - [bubbles](parallax/bubbles/)
-  - [delay_cube](parallax/delay_cube/)
-  - [font](parallax/font/)
-  - [raster_melt](parallax/raster_melt/)
-  - [rotocube](parallax/rotocube/)
-  - [serpent_dma](parallax/serpent_dma/)
-  - [sinus](parallax/sinus/)
-- [png](png/) — Demonstrates the use of PNG textures, gzip decompression, and drawing text
+  - [bubbles](parallax/bubbles/) **Ports** — Press A to switch sphere types
+  - [delay_cube](parallax/delay_cube/) **Ports** — Measure the frame rate of the delayed cube effect
+  - [font](parallax/font/) **Ports** — Draw text using Parallax fonts
+  - [raster_melt](parallax/raster_melt/) **Ports** — Distort an image with a raster effect
+  - [rotocube](parallax/rotocube/) **Ports** — Animate a rotating cube
+  - [serpent_dma](parallax/serpent_dma/) **Ports** — Submit a segmented mesh with DMA
+  - [sinus](parallax/sinus/) **Ports** — Animate sine-wave bars
+- [png](png/) **Ports** — Demonstrates the use of PNG textures, gzip decompression, and drawing text
 - [raylib](raylib/)
-  - [raytris](raylib/raytris/)
-  - [texture2d](raylib/texture2d/)
+  - [raytris](raylib/raytris/) **Ports** — Play a block-stacking puzzle
+  - [texture2d](raylib/texture2d/) **Ports** — Load and draw a 2D texture
 - [sdl](sdl/)
-  - [sound](sdl/sound/)
+  - [sound](sdl/sound/) **Ports** — Check SDL audio playback
 - [tsunami](tsunami/)
-  - [banner](tsunami/banner/)
-  - [font](tsunami/font/)
-  - [genmenu](tsunami/genmenu/)
+  - [banner](tsunami/banner/) **Ports** — Animate a banner
+  - [font](tsunami/font/) **Ports** — Draw text with Tsunami
+  - [genmenu](tsunami/genmenu/) **Ports** — Handle selection in a generated menu
 
 ## Audio
 
 - [sound](sound/)
-  - [adx-fiber](sound/adx-fiber/)
+  - [adx-fiber](sound/adx-fiber/) — Exercise ADX decoding with fibers and the startup MMU
   - [cdda](sound/cdda/)
-    - [basic_cdda](sound/cdda/basic_cdda/)
-  - [channel-observation](sound/channel-observation/)
+    - [basic_cdda](sound/cdda/basic_cdda/) — Adjust CD audio channels independently
+  - [channel-observation](sound/channel-observation/) — Read channel observations from compatible firmware
   - [channel-sync](sound/channel-sync/) — Starts AICA channels 31 and 32 together through checked envelope-aware configurations and one synchronized 64-channel key-on, then verifies coherent firmware snapshots
   - [dsp-control](sound/dsp-control/) — Validates checked DSP program geometry, coherent state, effect-return control, and bounded clearing without requiring authored effect content
-  - [ghettoplay-vorbis](sound/ghettoplay-vorbis/)
-  - [hello-adx](sound/hello-adx/) — (requires the legacy kos-ports libADX, not KOSdec)
-  - [hello-mp3](sound/hello-mp3/)
-  - [hello-ogg](sound/hello-ogg/)
-  - [hello-opus](sound/hello-opus/)
-  - [multi-stream](sound/multi-stream/)
-  - [music-layers](sound/music-layers/)
-  - [music-live](sound/music-live/)
-  - [port-completion](sound/port-completion/)
-  - [port-playback](sound/port-playback/)
-  - [port-reservation](sound/port-reservation/)
-  - [retained-gain](sound/retained-gain/)
-  - [retained-mono-gain](sound/retained-mono-gain/)
-  - [retained-pcm](sound/retained-pcm/)
-  - [retained-start-tl](sound/retained-start-tl/)
-  - [sequence-live](sound/sequence-live/)
-  - [sequence-resources](sound/sequence-resources/)
-  - [sfx](sound/sfx/)
-  - [sfxbuf](sound/sfxbuf/)
-  - [spu-lifetime](sound/spu-lifetime/)
+  - [ghettoplay-vorbis](sound/ghettoplay-vorbis/) **Ports** — Browse and play Vorbis files
+  - [hello-adx](sound/hello-adx/) **Ports** — Supply `romdisk/test.adx` and the legacy libADX port
+  - [hello-mp3](sound/hello-mp3/) **Ports** — Supply `romdisk/test.mp3` before building
+  - [hello-ogg](sound/hello-ogg/) **Ports** — Supply `romdisk/test.ogg` before building
+  - [hello-opus](sound/hello-opus/) **Ports** — Supply `romdisk/test.opus` before building
+  - [multi-stream](sound/multi-stream/) **Ports** — Mix simultaneous streams and adjust their levels
+  - [music-layers](sound/music-layers/) — Play a resident MIDI fixture with four bank layers
+  - [music-live](sound/music-live/) — Exercise live MIDI controls on experimental firmware
+  - [port-completion](sound/port-completion/) — Observe completion of the current port playback
+  - [port-playback](sound/port-playback/) — Start, update, stop and detach playback
+  - [port-reservation](sound/port-reservation/) — Reserve mono and paired ports alongside legacy channels
+  - [retained-gain](sound/retained-gain/) — Check gain changes during retained playback
+  - [retained-mono-gain](sound/retained-mono-gain/) — Inspect gain changes on a retained mono voice
+  - [retained-pcm](sound/retained-pcm/) — Exercise the lifetime of retained PCM samples
+  - [retained-start-tl](sound/retained-start-tl/) — Check initial attenuation on retained voices
+  - [sequence-live](sound/sequence-live/) — Control a resident sequence during playback
+  - [sequence-resources](sound/sequence-resources/) — Publish sequence resources to the sound firmware
+  - [sfx](sound/sfx/) — Play sound effects
+  - [sfxbuf](sound/sfxbuf/) — Load complete WAV files into bounded buffers
+  - [spu-lifetime](sound/spu-lifetime/) — Check SPU DMA worker and callback lifetimes
   - [spu-transfer](sound/spu-transfer/) — Validates queued DMA and exact-byte PIO sound-RAM upload and readback requests
-  - [stereo-sq](sound/stereo-sq/)
+  - [stereo-sq](sound/stereo-sq/) — **Writes AICA RAM** — Test stereo PCM16 transfers to two scratch ranges
   - [stream-service](sound/stream-service/) — Runs checked stream polling on one optional thread with caller-owned stack storage and bounded ownership teardown
   - [stream-status](sound/stream-status/) — Exercises checked streaming, silence-padded short reads, live controls, progress, underrun accounting, and bounded teardown without external assets
-  - [stream_lr_test](sound/stream_lr_test/)
+  - [stream_lr_test](sound/stream_lr_test/) — Check left and right channel routing
 
 ## Network
 
 - [network](network/)
-  - [basic](network/basic/)
-  - [dns-client](network/dns-client/)
-  - [httpd](network/httpd/)
-  - [isp-settings](network/isp-settings/)
-  - [lftpd](network/lftpd/)
-  - [ntp](network/ntp/)
-  - [ping](network/ping/)
-  - [ping6](network/ping6/)
-  - [speedtest](network/speedtest/)
-  - [udpecho6](network/udpecho6/)
+  - [basic](network/basic/) — Report IPv4 and UDP statistics
+  - [dns-client](network/dns-client/) — Resolve a host name to IPv4
+  - [httpd](network/httpd/) — Serve HTTP requests from the console
+  - [isp-settings](network/isp-settings/) — Read saved network settings
+  - [lftpd](network/lftpd/) **Ports** — Run an FTP server using the lftpd port
+  - [ntp](network/ntp/) — **Sets the clock** — Update the console RTC from an NTP reply
+  - [ping](network/ping/) — Send IPv4 echo requests
+  - [ping6](network/ping6/) — Acquire an IPv6 prefix and send echo requests
+  - [speedtest](network/speedtest/) — Measure socket throughput
+  - [udpecho6](network/udpecho6/) — Echo IPv6 datagrams
 - [modem](modem/)
-  - [basic](modem/basic/)
-  - [ppp](modem/ppp/)
+  - [basic](modem/basic/) — Connect two modems and exchange data
+  - [ppp](modem/ppp/) — Dial a PPP connection through the modem
 
 ## Language runtimes
 
 - [lua](lua/)
-  - [basic](lua/basic/)
-- [micropython](micropython/) — Demonstrates basic usage of the MicroPython kos-port
+  - [basic](lua/basic/) **Ports** — Run a Lua script
+- [micropython](micropython/) **Ports** — Demonstrates basic usage of the MicroPython kos-port
 - [mruby](mruby/) — (requires the host `mrbc` compiler on `PATH` and the matching Dreamcast mruby port)
-  - [dreampresent](mruby/dreampresent/)
-  - [mrbtris](mruby/mrbtris/)
+  - [dreampresent](mruby/dreampresent/) **Ports** — Present slides with mruby
+  - [mrbtris](mruby/mrbtris/) **Ports** — Run a block-stacking game written in Ruby

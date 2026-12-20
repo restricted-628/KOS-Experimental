@@ -6,37 +6,47 @@
 # Copyright (C) 2024 Paul Cercueil
 #
 
-# Get a list of the sub-directories that contain a Makefile
-get_subdirs=$(foreach each,$(wildcard $(1)/*),$(if $(wildcard $(each)/Makefile),$(each),) $(call get_subdirs,$(each)))
+# Package builders need new output directories. The library sample builds
+# its own two modules in dependency order.
+ROOT := $(KOS_ARCH)
+ifeq ($(ROOT),)
+$(error Source the KOS environment before building examples)
+endif
+get_subdirs = $(foreach d,$(wildcard $(1)/*),$(if $(wildcard $(d)/Makefile),$(d)) $(call get_subdirs,$(d)))
+DIRS := $(filter-out $(ROOT)/library/% $(ROOT)/basic/overlay \
+        $(ROOT)/basic/mmu/resident-exec,$(call get_subdirs,$(ROOT)))
 
-DIRS := $(call get_subdirs, $(shell pwd)/$(KOS_ARCH))
+# These consumers require libraries or tools outside this SDK.
+EXTERNAL := cpp/clock cpp/dcplib cpp/gltest cpp/modplug_test gldc/% \
+            lua/% micropython mruby/% network/lftpd parallax/% png \
+            pvr/bumpmap pvr/modifier_volume_tex pvr/modifier_volume_zclip \
+            pvr/pvr_rtt_sized raylib/% sdl/% sound/ghettoplay-vorbis \
+            sound/hello-adx sound/hello-mp3 sound/hello-ogg sound/hello-opus \
+            sound/multi-stream tsunami/% vmu/vmu_beep
+PORTS := $(filter $(addprefix $(ROOT)/,$(EXTERNAL)),$(DIRS))
+SDK := $(filter-out $(PORTS),$(DIRS))
+STARTER := $(addprefix $(ROOT)/,hello basic/first-frame \
+           basic/threading/fiber-service-queue cdrom/backend-defaults \
+           maple/controller-snapshot pvr/render_ticket pvr/chunk_asset \
+           sound/stream-status)
 
-.PHONY: all $(DIRS)
+.PHONY: all sdk ports starter list clean dist $(DIRS)
 
-all: $(DIRS)
-	@error_count=$$(cat error_count.txt 2>/dev/null || echo 0); \
-	if [ -f errors.txt ]; then \
-		echo "\n-------------------------------------------------"; \
-		echo "$$error_count error(s) occurred during the build process:"; \
-		cat errors.txt; \
-	fi; \
-	rm -f errors.txt error_count.txt; \
-	exit $$error_count
+all: sdk ports
+sdk: $(SDK)
+ports: $(PORTS)
+starter: $(STARTER)
 
+list:
+	@printf 'sdk %s\n' $(SDK)
+	@printf 'ports %s\n' $(PORTS)
+
+# Propagate failures through make, including parallel builds. Use -k to
+# continue after a failure without sharing an error counter between jobs.
 $(DIRS):
-	@$(MAKE) -C $@ all_$(KOS_SUBARCH) ; \
-	rv=$$? ; \
-	if [ "$$rv" -ne 0 ]; then \
-		echo "$(subst $(shell pwd)/,,$@): Build failed with return code $$rv" >> errors.txt; \
-		echo $$(($$(cat error_count.txt 2>/dev/null || echo 0) + 1)) > error_count.txt; \
-	fi
+	$(MAKE) -C $@ all_$(KOS_SUBARCH)
 
-clean:
+clean dist:
 	@for dir in $(DIRS); do \
-		$(MAKE) -C $$dir clean; \
-	done
-
-dist:
-	@for dir in $(DIRS); do \
-		$(MAKE) -C $$dir dist; \
+		$(MAKE) -C $$dir $@; \
 	done

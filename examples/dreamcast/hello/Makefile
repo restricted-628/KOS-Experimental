@@ -14,8 +14,8 @@ OBJS = hello.o
 # Its contents are accessible via the "/rd/" virtual directory at runtime.
 #KOS_ROMDISK_DIR = romdisk
 
-# Main rule which forces our ELF binary to be built
-all: rm-elf $(TARGET)
+.PHONY: all clean rm-elf run dist
+all: $(TARGET)
 
 # Include the common KOS Makefile rules and configuration
 include $(KOS_BASE)/Makefile.rules

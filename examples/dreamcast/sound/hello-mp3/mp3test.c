@@ -3,12 +3,8 @@
  * mp3test.c
  * (c)2001 Thorsten Titze
  *
- * This small program demonstrates the usage of the liboggvorbisplay library
- * to playback audio data encoded with the Vorbis codec.
- *
- * NOTE:
- * You have to put an Ogg File into the RAM Disk which should be called
- * "test.ogg". Or you change the filename in this sourcecode
+ * Place an MP3 at romdisk/test.mp3 before building. The ROM disk
+ * exposes it at /rd/test.mp3 for mp3_start().
  */
 
 /* Modified to be an MP3 sample by Megan Potter */
