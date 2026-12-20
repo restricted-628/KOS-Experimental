@@ -1,4 +1,4 @@
-# Compact-model pipeline example material.
+# Chunk model pipeline example material.
 newmtl checker
 Kd 1 0.75 0.5
 Ka 0.1 0.1 0.1

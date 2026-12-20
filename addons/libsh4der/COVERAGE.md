@@ -7,13 +7,13 @@ Availability of a math header alone does not establish renderer integration.
 | Capability | Native integration | Remaining work |
 | --- | --- | --- |
 | Transfer batches | KOS async uploads, paired glow publication, heap relocation tracking, full RTT capture and RAM sampling after complete TMMP scenes | Console byte comparisons and scheduling cost |
-| Short strips | Ordinary Compact cache to RAM with per-corner UV/color and near clipping | Compare with standard draw on hardware |
-| Runtime PAL4 | Linear indices to a twiddled Compact image, KOS surface upload | Run the native DMA/readback test |
-| Core, blade, holo | CPU archive; reusable `sh4der_kos_vertex`; native sparse Compact/posed consumer | Hardware visibility/performance |
+| Short strips | Ordinary Chunk cache to RAM with per-corner UV/color and near clipping | Compare with standard draw on hardware |
+| Runtime PAL4 | Linear indices to a twiddled Chunk image, KOS surface upload | Run the native DMA/readback test |
+| Core, blade, holo | CPU archive; reusable `sh4der_kos_vertex`; native sparse Chunk/posed consumer | Hardware visibility/performance |
 | Bloom | Caller geometry builder, projection/sink and native additive consumer | Hardware visibility/performance |
-| Static AO | Reproducible host crease bake and indexed retained-light sidecar in native Compact consumer | Hardware visibility/performance |
+| Static AO | Reproducible host crease bake and indexed retained-light sidecar in native Chunk consumer | Hardware visibility/performance |
 | Screen cavity | Caller scratch/map from retained grid, multiply image and native consumer | Hardware visibility/performance |
-| SH4DOW limbs | Prepared columns in native Compact skin poses, real first-bone exclusion and shared space | Hardware visibility/performance |
+| SH4DOW limbs | Prepared columns in native Chunk skin poses, real first-bone exclusion and shared space | Hardware visibility/performance |
 | SH4DOW feet | Host-cooked alpha mask, posed receiver geometry, depth-tested textured native consumer | Hardware visibility/performance |
 | Look/grade | Cached dynamic grade, prepared histogram/exposure with exact frame metadata; native consumer | Hardware visibility/performance |
 | Frame sampling | Admitted RGB565 linear/stride surface, sparse grid read, exact metadata history and integrated native effect consumers | Hardware visibility/performance |
@@ -26,9 +26,9 @@ Availability of a math header alone does not establish renderer integration.
 | Torch | Prepared cone mesh and fog reach curve, caller-owned fog-table application; native consumer | Hardware visibility/performance |
 | CA | Prepared viewport and three complete channel packets over admitted image; native stride consumer | Hardware visibility/performance |
 | Shafts | Prepared light-distance field, caller shade map/history, multiply mesh and native retained-source consumer | Hardware visibility/performance |
-| Prepared UV warp | Caller-owned RG table and scroll; Compact vertex callback, composable before holo/blade | Hardware visuals/performance |
-| Planar reflections | KOS RGB565 target, exact producer ID, flat/curved sample preparation and depth-tested Compact material; two-pass readback for flat receiver | Hardware visibility/performance |
-| Water, transmission and SH4DOW heightfield | Model-indexed wave displacement, normals and crest/solid transmission; terrain visibility converted to Compact retained-light bytes | Hardware visibility/performance |
+| Prepared UV warp | Caller-owned RG table and scroll; Chunk vertex callback, composable before holo/blade | Hardware visuals/performance |
+| Planar reflections | KOS RGB565 target, exact producer ID, flat/curved sample preparation and depth-tested Chunk material; two-pass readback for flat receiver | Hardware visibility/performance |
+| Water, transmission and SH4DOW heightfield | Model-indexed wave displacement, normals and crest/solid transmission; terrain visibility converted to Chunk retained-light bytes | Hardware visibility/performance |
 | Water strip guard | Opt-in projected-row adapter cuts slivers into two-sided KOS strips; native world example submits the resulting packets | Physical water visual/timing check |
 | Sparks and ground-light pools | Native quad and fan-to-strip builders, SH4ZAM billboard model transform, caller-owned KOS sink | Hardware visibility/performance |
 
@@ -38,16 +38,16 @@ headers and vertices, retain producers and readers before resource reuse, and
 avoid hidden state. Ordinary ordered GPU passes do not imply CPU waits between
 every pass. Host tests, SH-4 links, emulation and hardware remain distinct.
 
-The Compact helpers also support six-plane sphere rejection, perspective
+The Chunk helpers also support six-plane sphere rejection, perspective
 subdivision and near-plane clipping with an exact-contact fallback.
 The routed lighting example uses a closed projected light shaft. Its OPB
 observer reports initial and advanced cursor counts separately. Always
 inspect rendered output, since the counters alone cannot verify coverage.
 
-## World effects in Compact
+## World effects in Chunk
 
 Use `<sh4der_kos_world.h>`. The [two-pass example](../../examples/dreamcast/pvr/sh4der_world/world.c)
-draws a light pool and spark into a 64×64 texture, then draws a Compact model
+draws a light pool and spark into a 64×64 texture, then draws a Chunk model
 sampling it into a *different* texture. Its result is checked by readback and
 reported on the console, not by displaying an upstream demo.
 
@@ -63,7 +63,7 @@ reported on the console, not by displaying an upstream demo.
 3. Prepare flat samples for points in the mirror plane, or curved samples from
    world positions and unit normals after posing. Place results at the original
    Compact indices. The vertex callback reads those samples without disturbing
-   Compact's projection matrix. The capture uses the mirrored camera; the
+   Chunk's projection matrix. The capture uses the mirrored camera; the
    main pass uses the scene camera. For large oblique flat faces, tessellate
    the receiver if needed: the PVR interpolates UVs perspectively. The public
    `sh4der_pl4nar_tri_split` helper is a mesh-preparation tool, not an automatic
@@ -79,10 +79,10 @@ solid transmission, prepare RGB with `sh4der_sss_rgb` and leave displacement
 zero. The callback adds RGB to the current material without changing alpha;
 start with a base color that leaves room for the addition. Static heightfields
 can be cooked offline: remap the grid's retained-light bytes to the model's
-indices (including holes) and bind them as ordinary Compact AO. No per-strip
+indices (including holes) and bind them as ordinary Chunk AO. No per-strip
 wave evaluation, terrain sweep or render-target allocation is required.
 
-## Compact binding and composition
+## Chunk binding and composition
 
 Include `<sh4der_kos.h>`, link `-lsh4der`, and bind sidecars with
 `sh4der_kos_bind` against an already admitted model view. Binding uses the
@@ -135,7 +135,7 @@ All packets disable fog/depth writes and use depth ALWAYS. Submit complete
 packets through one current or explicit buffered TR route. With autosort, reserve
 increasing reciprocal depths in front of scene content; with manual sorting,
 submit in array order. The builder rejects indistinguishable float depths.
-Constant authored grades can be built once, as in the Compact example. Adaptive
+Constant authored grades can be built once, as in the Chunk example. Adaptive
 exposure uses the retained frame and exact metadata through sh4der_kos_look.h.
 
 ## Retained frame sampling
@@ -313,7 +313,7 @@ performance claim follows from them.
 or when shape changes, using the pinned CPU mesh implementation. Current output
 only repacks18 band-side colors and emits306 vertices, with separate MULTIPLY
 and BOOST headers from the cached overlay. Daylight can retain the boost while
-setting carve to zero. Public near_at composes with Compact's base_prepare hook.
+setting carve to zero. Public near_at composes with Chunk's base_prepare hook.
 
 The fog plan copies129 baseline entries and prepares their reach curve once.
 Per-frame reach produces a caller-owned table. The renderer applies far depth,
@@ -378,9 +378,9 @@ cue, not depth/normal SSAO. Bind/upload through image APIs, retain readers and
 submit its MULTIPLY packet through the same TR sink. Native tests check an
 original black/white boundary, neutral image and all three upload routes.
 
-## Compact pose and receiver consumers
+## Chunk pose and receiver consumers
 
-`utils/sh4der-compact-test/native.c` uses actual sparse indices4..7, reversed
+`utils/sh4der-chunk-effects-test/native.c` uses actual sparse indices4..7, reversed
 strip input and repeated references. Skin sources/influences are admitted once;
 changed palettes are prepared once per pose. `base_prepare` reads the admitted
 pose index directly, applies lighting/near-torch, then the adapter composes
@@ -395,16 +395,16 @@ and refreshes its receiver plane before cone construction. It retains ordinary
 receiver depth testing and disables shadow depth writes. Tests cover a near
 occluder, height rejection and moved foot. The final render retires both RTT
 producer and mask reader before release. Generate the mask on the host with
-`sh4der-compact-test --cook-foot`; host tests byte-compare the checked-in header.
+`sh4der-chunk-effects-test --cook-foot`; host tests byte-compare the checked-in header.
 
 These native fixtures use original geometry/data and the pinned dependencies.
 Rebuild the addon and consumers together after changes to public PVR context
 layout or strip defaults; old ELF evidence does not validate a different base.
 No upstream competing GPU lifecycle backend is linked.
 
-The scene adapter connects palette lighting and PSM visibility to Compact's
+The scene adapter connects palette lighting and PSM visibility to Chunk's
 model-indexed vertex callback. Impact quads use the caller's KOS geometry sink
 with SQ record packing. The scene example shares the shaken camera with
-view culling, Compact projection and particles, and samples a generation-pinned
+view culling, Chunk projection and particles, and samples a generation-pinned
 atlas. Its RTT checks cover shadow, impact and shake changes and the entire
 image after relocation.

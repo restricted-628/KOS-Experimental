@@ -2,9 +2,9 @@
 
 ## Graphics archive check (2026-12-12)
 
-After building the kernel and SH4DER with the Dreamcast environment active,
+After building the kernel, libPVR and SH4DER with the Dreamcast environment active,
 run `python3 utils/check-pvr-math.py`. It compares undefined references in
-the shipped PVR (including Compact Chunk), supporting graphics math and
+the shipped PVR (including Chunk), supporting graphics math and
 fork-owned SH4DER objects against the toolchain's libm exports. It checks
 direct dependencies, not transitive calls, inlined code or execution time.
 
@@ -12,7 +12,7 @@ At [SH4ZAM 0.11.0](https://sh4zam.com/) the [scalar API](https://sh4zam.com/api/
 does not promise libm special-value handling. Keep `<math.h>` for `isfinite`
 and perform validation before finite-only extrema. The [vector API](https://sh4zam.com/api/vector/)
 now supplies the shared sprite/cell/particle basis check and the three
-particle projection rows. Compact point transforms use the same matrix API
+particle projection rows. Chunk point transforms use the same matrix API
 on host and SH-4. The pin uses FMAC for ordinary squared magnitudes and
 FIPR for the batched projection; no global arithmetic switch is required.
 
@@ -55,7 +55,7 @@ checks cover coordinates and packets, not retail hardware or frame time.
 At SH4ZAM `2d32eebb` and SH4DER `32912914`, the world-effect adapter uses
 SH4ZAM's Y-billboard rotation and supplies the model translation itself.
 Mirrored camera setup and batches use XMTRX, then return its previous contents;
-the Compact strip callback only reads prepared samples. Spark projection
+the Chunk strip callback only reads prepared samples. Spark projection
 reuses one reciprocal depth per corner for its area test, screen XY and PVR Z.
 Wave and transmission preparation use the pinned math backend at pose/update
 time. See the [coverage record](../addons/libsh4der/COVERAGE.md) for ownership
@@ -105,7 +105,7 @@ removing those checks requires a separately defined trusted/batched path.
 
 ## Skinning follow-up
 
-The fixed-four and variable-span Compact skin APIs delegate to
+The fixed-four and variable-span Chunk skin APIs delegate to
 `pvr_skin_apply()` and `pvr_skin_apply_spans()` in `pvr_deform.c`. Their common
 accumulator already used SH4ZAM's one-off point/normal transforms on Dreamcast;
 this was not a remaining scalar KOS transform on the target. The duplicate
@@ -124,7 +124,7 @@ rejected calls. Absolute tolerances are `2e-5` on host and `3e-4` on SH-4;
 these fixtures do not establish a universal numerical error bound.
 
 On 2026-09-19 the deformation suite passed GCC 14 GNU17/strict C23, Apple
-Clang strict C2x, and Clang ASan/UBSan. Compact skin, shape, and scene-integration
+Clang strict C2x, and Clang ASan/UBSan. Chunk skin, shape, and scene-integration
 host suites passed GCC 14. The incremental KOS build and force-built integration
 example passed SH-4 GCC 16.2.0; the full integration fixture passed Flycast
 interpreter and dynarec, including the new skin/XMTRX checks. No new upstream
@@ -177,7 +177,7 @@ matrices, insufficient or overlapping storage and invalid descriptors without
 publication. Every target case checks XMTRX preservation.
 
 On 2026-09-19 the deformation suite passed GCC 14 GNU17/strict C23, Apple
-Clang strict C2x, and Clang ASan/UBSan. Compact skin, shape and scene integration
+Clang strict C2x, and Clang ASan/UBSan. Chunk skin, shape and scene integration
 host suites passed GCC 14. The KOS build, exported symbols, integration and
 updated `chunk_skin` example built with SH-4 GCC 16.2.0; the public header also
 passed a target C++ syntax check. The full integration fixture passed Flycast
@@ -220,7 +220,7 @@ that an active weight rounded to zero retains overflow rejection. Target
 preparation and application checks preserve all XMTRX lanes.
 
 On 2026-09-19 the expanded deformation suite passed GCC 14 GNU17/strict C23,
-Apple Clang strict C2x and Clang ASan/UBSan. Existing Compact skin and shape
+Apple Clang strict C2x and Clang ASan/UBSan. Existing Chunk skin and shape
 host regressions also passed GCC 14. SH-4 GCC 16.2.0 built KOS, both
 new exports and both examples, and accepted the public header in C++. The full
 integration fixture passed Flycast interpreter/dynarec; the 120-frame skin
@@ -266,7 +266,7 @@ Positive weights rounded to zero retain checked overflow rejection; target
 calls preserve XMTRX.
 
 On 2026-09-20 the expanded deformation suite passed GCC 14 GNU17/strict C23,
-Apple Clang strict C2x and Clang ASan/UBSan. Compact skin and shape host
+Apple Clang strict C2x and Clang ASan/UBSan. Chunk skin and shape host
 regressions also passed GCC 14. The scene host golden and failure-cleanup
 suite passed GCC 14 using the new path. SH-4 GCC 16.2.0 built KOS,
 all three exports and both examples; the header also passed a target C++ syntax
@@ -301,7 +301,7 @@ The target callback checks a distinct 16-value XMTRX sentinel after each call.
 
 On 2026-09-19, the animation suite passed GCC 14 GNU17/strict C23, Apple Clang
 16 strict C2x, and Clang GNU17 with AddressSanitizer/UndefinedBehaviorSanitizer.
-The affected Compact-model, Compact-animation, and scene-integration host
+The affected Chunk model, Chunk-animation, and scene-integration host
 suites also passed with GCC 14. The KOS/addon build and target integration
 example built successfully with SH-4 GCC 16.2.0.
 
@@ -386,7 +386,7 @@ possible asset, rendering policy, or physical-console behavior.
 
 The 2026-09-20 audit searches C/C++ examples, including the SH4ZAM integration
 fixtures, for checked, indexed-stream, cached-draw, and skinning calls. It does
-not convert unrelated legacy KOS examples into Compact-model consumers.
+not convert unrelated legacy KOS examples into Chunk model consumers.
 
 | Consumer | Repeated work and intentional exceptions |
 | --- | --- |
@@ -399,7 +399,7 @@ not convert unrelated legacy KOS examples into Compact-model consumers.
 | `sh4zam/integration` and `skin-bench` | Checked/admitted two-volume, modifier, ordinary and skinning lanes are explicit differential/benchmark coverage; retain both sides. |
 
 `material_recipes` prepares a small application-owned recipe fixture directly;
-it is not a Compact model-stream draw consumer. No example was found repeatedly
+it is not a Chunk model-stream draw consumer. No example was found repeatedly
 using an unprepared skin path outside the intentional benchmark lane. The two
 remaining ordinary stream consumers above now allocate cache storage once and
 release it after rendering, without new production APIs, per-frame allocations,
@@ -413,7 +413,7 @@ Against master `e5d1c417` plus this consumer/documentation closeout:
 - `sh utils/run-host-tests.sh c23 gcc-14`: **64/64 PASS**, using strict C23
   and `-pedantic`. These are two full complementary compiler/language lanes,
   not a claim that all four compiler/language combinations were rerun here.
-- Compact resource-binding and cache suites also passed Clang ASan/UBSan.
+- Chunk resource-binding and cache suites also passed Clang ASan/UBSan.
 - The root KOS build, both changed examples, and SH4ZAM integration targets
   built with SH-4 GCC 16.2. No new public API or export was needed. All 25
   audited prepared-draw/skin/cached-binding symbols matched the implementation

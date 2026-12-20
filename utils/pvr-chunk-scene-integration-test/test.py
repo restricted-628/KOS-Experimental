@@ -60,7 +60,7 @@ def main():
         corrupted[skins[1]] ^= 1
         damaged.write_bytes(corrupted)
         run(executable, damaged, False, "skin")
-    print("compact scene integration and failure cleanup tests passed")
+    print("Chunk scene integration and failure cleanup tests passed")
 
 
 if __name__ == "__main__":

@@ -441,7 +441,7 @@ static void reject_limit(const pvr_chunk_asset_section_t *section,
 static void limits_test(LZ4F_blockSizeID_t id, size_t block_bytes, bool linked) {
     pvr_chunk_asset_section_t section = profile_fixture(id, linked);
     pvr_chunk_asset_lz4_requirements_t requirements;
-    pvr_chunk_asset_lz4_limits_t compact = PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS;
+    pvr_chunk_asset_lz4_limits_t compact = PVR_CHUNK_ASSET_LZ4_LIMITS;
     pvr_chunk_asset_lz4_limits_t limits = {0};
     pvr_chunk_asset_lz4_state_t *state;
     test_alloc_calls = 0;
@@ -549,7 +549,7 @@ static void requirements_error_test(void) {
     bad.stored_bytes = header;
     assert(pvr_chunk_asset_lz4_get_requirements(&bad, NULL, &requirements) == 0);
     assert(requirements.stored_bytes == header);
-    limits = (pvr_chunk_asset_lz4_limits_t)PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS;
+    limits = (pvr_chunk_asset_lz4_limits_t)PVR_CHUNK_ASSET_LZ4_LIMITS;
     pvr_chunk_asset_lz4_state_t *state = pvr_chunk_asset_lz4_state_create_with_limits(
         &bad, output + 1, 100, NULL, &limits);
     assert(state);

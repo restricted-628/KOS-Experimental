@@ -770,8 +770,8 @@ out:
     vid_clear(result ? 64 : 0, result ? 0 : 64, 0);
     bfont_draw_str(vram_s + vid_mode->width * BFONT_HEIGHT,
                    vid_mode->width, 1,
-                   result ? "RESULT: FAIL (compact scene)" :
-                            "RESULT: PASS (compact scene)");
+                   result ? "RESULT: FAIL (Chunk scene)" :
+                            "RESULT: PASS (Chunk scene)");
 #endif
     printf("KOSSCENE result=%s errno=%d\n", result ? "FAIL" : "PASS",
            result ? error : 0);

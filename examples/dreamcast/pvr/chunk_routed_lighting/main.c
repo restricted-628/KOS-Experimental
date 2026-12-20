@@ -1,4 +1,4 @@
-/* Two independently lit material volumes on one cached Compact receiver. */
+/* Two independently lit material volumes on one cached Chunk receiver. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,7 +237,7 @@ int main(void) {
             CHECK(packets[j].oargb1 == cases[i].offset1);
         }
     }
-    puts("COMPACT ROUTED LIGHTING NATIVE PACKETS PASS");
+    puts("CHUNK ROUTED LIGHTING NATIVE PACKETS PASS");
     fflush(stdout);
 
     bool images_ok = true;
@@ -250,7 +250,7 @@ int main(void) {
     memcpy(compact_image, pixels, sizeof(pixels));
 
     /* Hand-authored golden for the three-light case, independently of the
-       Compact cache, SH4ZAM callback and geometry sink. */
+       Chunk cache, SH4ZAM callback and geometry sink. */
     alignas(32) pvr_vertex_tpcm_t direct[RECEIVER_VERTICES];
     for(unsigned j = 0; j < RECEIVER_VERTICES; ++j) {
         const float u = (float)(j >> 1), v = (float)(1u - (j & 1u));
@@ -265,7 +265,7 @@ int main(void) {
     if(!check_image("direct", 3, 0x8200, 0x8010))
         images_ok = false;
     if(memcmp(compact_image, pixels, sizeof(pixels)) != 0) {
-        puts("Direct and Compact three-light frames differ");
+        puts("Direct and Chunk three-light frames differ");
         images_ok = false;
     }
     /* Mirrored U selects the dark half on both sides. Using the other
@@ -300,7 +300,7 @@ int main(void) {
            (unsigned long)opb.at_start, (unsigned long)opb.after_submission);
     pvr_shutdown();
     CHECK(images_ok);
-    puts("COMPACT ROUTED LIGHTING RTT PASS");
+    puts("CHUNK ROUTED LIGHTING RTT PASS");
     fflush(stdout);
     for(;;)
         thd_sleep(1000);

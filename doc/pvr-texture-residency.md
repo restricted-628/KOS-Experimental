@@ -61,7 +61,7 @@ and pin counts are available through `pvr_txr_residency_get_status()`.
 ## Integration
 
 Every resident slot is an ordinary checked surface. While its handle remains
-pinned it can be used with normal polygon contexts, compact-model texture
+pinned it can be used with normal polygon contexts, Chunk model texture
 binding tables, compact VQ sampling addresses, synchronous transfers, or the
 existing interrupt-driven asynchronous DMA requests.
 

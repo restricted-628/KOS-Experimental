@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Interactive renderer for the optional Compact animation showcase.
+   Interactive renderer for the optional Chunk animation showcase.
    Included after the shared scene loader and pose sampler.
    Copyright (C) 2026 Joseph Black
 */
@@ -45,7 +45,7 @@ static void showcase_hud(void) {
              showcase_bend ? "ON" : "OFF", showcase_morph ? "ON" : "OFF",
              showcase_wire ? "WIRE" : "LIT", showcase_paused ? "HOLD" : "PLAY");
     const char *lines[8] = {
-        "COMPACT / IN MOTION",
+        "CHUNK / IN MOTION",
         "Shared rig. Two deformation paths.",
         "01 / SKELETAL", "02 / SKIN + MORPH",
         "578 vertices / 2 joints per model",

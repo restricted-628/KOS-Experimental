@@ -5,7 +5,7 @@ TARGET = libsh4der.a
 
 OBJS = .build/sh4der_core.o .build/sh4der_blade.o \
        .build/sh4der_holo.o .build/sh4der_bloom.o \
-       .build/sh4dow_dc.o .build/sh4dow_foot.o .build/compact.o .build/geometry.o .build/screen.o .build/frame.o .build/glow.o .build/image.o .build/focus.o .build/warp.o .build/ca.o .build/shafts.o .build/overlay.o .build/lens.o .build/visor.o .build/torch.o .build/torch_cpu.o .build/trail.o .build/look.o .build/ao.o
+       .build/sh4dow_dc.o .build/sh4dow_foot.o .build/chunk_binding.o .build/geometry.o .build/screen.o .build/frame.o .build/glow.o .build/image.o .build/focus.o .build/warp.o .build/ca.o .build/shafts.o .build/overlay.o .build/lens.o .build/visor.o .build/torch.o .build/torch_cpu.o .build/trail.o .build/look.o .build/ao.o
 
 ifeq ($(wildcard upstream/include/sh4der_core.h),)
 ifneq ($(MAKECMDGOALS),clean)
@@ -48,7 +48,7 @@ $(OBJS): Makefile $(wildcard upstream/include/*.h)
 	@mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) -MD -MP -c $< -o $@
 
-.build/compact.o: kos/compact.c ../include/sh4der_kos.h
+.build/chunk_binding.o: kos/chunk_binding.c ../include/sh4der_kos.h
 	@mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) -MD -MP -c $< -o $@
 

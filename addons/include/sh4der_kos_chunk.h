@@ -10,7 +10,7 @@
 
 __BEGIN_DECLS
 
-/** Prepare a runtime, linear PAL4 image for a Compact texture binding.
+/** Prepare a runtime, linear PAL4 image for a Chunk texture binding.
     Source rows are tightly packed, even X in the low nibble. Width and height
     are powers of two, 8..1024. Supply disjoint RAM and a 32-byte aligned
     destination. The returned image borrows that destination. Existing PTX1
@@ -20,7 +20,7 @@ int sh4der_kos_chunk_pal4(pvr_chunk_texture_image_t *image, uint16_t id,
                           const void *src, size_t bytes,
                           void *dst, size_t capacity);
 
-/** Split one projected Compact triangle in winding order, after clipping.
+/** Split one projected Chunk triangle in winding order, after clipping.
     n = 1..16. Output contains 3*n*n vertices as independent triangles.
     Pass disjoint storage for the corners, output and 9*n*n scratch floats.
     UV and both packed colors are perspective-correct. A strip caller must
@@ -28,7 +28,7 @@ int sh4der_kos_chunk_pal4(pvr_chunk_texture_image_t *image, uint16_t id,
 int sh4der_kos_chunk_split(const pvr_vertex_t corners[3], unsigned n,
     float *scratch, size_t floats, pvr_vertex_t *out, size_t capacity);
 
-/** Cull world-space Compact bounds against a rigid +Z view. Each record
+/** Cull world-space Chunk bounds against a rigid +Z view. Each record
     starts with four floats (x,y,z,nonnegative radius). The byte stride
     must be a multiple of four. One output byte per sphere, zero if visible,
     otherwise a mask of rejecting planes. Restores XMTRX. */

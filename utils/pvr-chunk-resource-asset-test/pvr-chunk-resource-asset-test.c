@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact resource-section contract tests.
+   Host-side Chunk resource-section contract tests.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -122,6 +122,6 @@ int main(void) {
     assert(errno == EILSEQ);
     assert(!memcmp(&view, &unchanged, sizeof(view)));
 
-    puts("PVR compact resource-section tests passed");
+    puts("PVR Chunk resource-section tests passed");
     return 0;
 }

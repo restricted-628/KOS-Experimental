@@ -5,7 +5,7 @@
 #include <dc/pvr_chunk_render.h>
 #include <sh4der/sh4der_uvwarp.h>
 
-/* Compact prepare_vertex callback, also usable as sh4der_kos_effect_t's
+/* Chunk prepare_vertex callback, also usable as sh4der_kos_effect_t's
    base_prepare. Prepare the scroll once per frame with sh4der_uvwarp_prepare.
    Select this callback only after prepare succeeds. Its table must remain
    readable (2*w*h bytes) for the draw. The owner admits

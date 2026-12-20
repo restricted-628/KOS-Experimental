@@ -164,10 +164,10 @@ contracts and required setup.
     resolved cell sprite across opaque, punch-through, and translucent lists
   - cheap_shadow
   - [**chunk_spotlight**](pvr/chunk_spotlight/): Moves a prepared cone light across a host-cooked room and checks its falloff in RGB565.
-  - [**chunk_asset**](pvr/chunk_asset/): Generates a versioned compact-model
+  - [**chunk_asset**](pvr/chunk_asset/): Generates a versioned Chunk model
     asset, cooperatively decodes LZ4 through an opt-in service, destroys that
     service, and renders through caller-owned deformation and residency
-  - [**chunk_asset_disc**](pvr/chunk_asset_disc/): Reads a compact-model asset
+  - [**chunk_asset_disc**](pvr/chunk_asset_disc/): Reads a Chunk model asset
     through direct GD-DMA and optionally a leased GAPS/G2 staging path, then
     verifies LZ4 decoding and reports separate transport and decode timings
   - [**chunk_opacity**](pvr/chunk_opacity/): Compiles one glTF mesh with
@@ -190,7 +190,7 @@ contracts and required setup.
   - [**chunk_volume_asset**](pvr/chunk_volume_asset/): Opens pointer-free PCM2
     volume data, binds its indices to a model, and iterates collision metadata
     through the shared modifier-volume topology decoder
-  - [**chunk_toon**](pvr/chunk_toon/): Subdivides a prepared compact model at
+  - [**chunk_toon**](pvr/chunk_toon/): Subdivides a prepared Chunk model at
     a moving scalar shade threshold, preserving attributes and strip winding
     without per-frame allocation
   - [**chunk_wire**](pvr/chunk_wire/): Draws a prepared compact strip as full
@@ -265,7 +265,7 @@ contracts and required setup.
   - bruces_balls
   - [**integration**](sh4zam/integration/): Verifies the bundled SH4ZAM 0.8
     library, default link integration, alias-safe KOS math bridges, and bounded
-    compact-model emission
+    Chunk model emission
 - sdl
   - sound
 - sound

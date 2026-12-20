@@ -1,4 +1,4 @@
-/* Build the fixed two-volume receiver with the production Compact codec. */
+/* Build the fixed two-volume receiver with the production Chunk codec. */
 #include <dc/pvr_chunk_cache_asset.h>
 #include <stdio.h>
 #include <stdlib.h>

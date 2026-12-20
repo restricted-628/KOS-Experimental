@@ -37,7 +37,7 @@ barriers are not math overhead and are not removed by this change.
 
 Public input, capacity, finite-value, overflow, and alias contracts remain.
 The unchecked composition bridge avoids repeating pointer/alignment checks
-inside already-validated traversals. Immutable/prepared Compact paths retain
+inside already-validated traversals. Immutable/prepared Chunk paths retain
 their existing admission model. Transactional builders still need their
 preflight passes where later invalid input must leave caller output unchanged;
 this change does not claim every checked API has become an unchecked hot loop.
@@ -79,9 +79,9 @@ a claim that either has already been measured on our renderer.
 
 ## Specular switch validation
 
-- Lighting and Compact binding regressions pass with GCC 14 GNU17/C23 and
+- Lighting and Chunk binding regressions pass with GCC 14 GNU17/C23 and
   Clang AddressSanitizer/UndefinedBehaviorSanitizer.
-- Six downstream suites pass with GCC GNU17: Compact binding, prepared cache,
+- Six downstream suites pass with GCC GNU17: Chunk binding, prepared cache,
   scene integration, skin planning, affine skeletons, and fixed-four scenes.
 - The full GCC 16.2 SH-4 build and SH4ZAM integration-example link pass; the
   lighting unit also compiles with `-Werror` and has no unresolved `powf` call.
@@ -109,7 +109,7 @@ These are software checks, not physical-console appearance or speed tests.
   `fipr`, or `frsqrt` calls. Camera descriptor-builder calls remain intentional.
 - Isolated MMU-capable Flycast, 16 MiB: the rebuilt integration test passed
   in both interpreter and dynarec modes, covering XMTRX preservation,
-  composition aliasing, skinning, admitted Compact/wire/modifier/two-volume/
+  composition aliasing, skinning, admitted Chunk/wire/modifier/two-volume/
   toon draws, and thread FPU state. Toon and skin demos passed in dynarec mode.
 - The lighting regression executable, linked against the new SH-4 library,
   passed in both interpreter and dynarec modes, including the specular test.

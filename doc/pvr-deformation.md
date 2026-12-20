@@ -73,7 +73,7 @@ and preserve valid-prefix failure reporting. Output must not overlap the
 prepared descriptor or joint array. Exact canonical in-place vertex processing
 remains supported. Preparation and application both preserve XMTRX.
 
-Compact skins can pass their canonical source arrays through
+Chunk skins can pass their canonical source arrays through
 `pvr_deform_stream_t` and `pvr_skin_stream_t` (or `pvr_skin_span_stream_t` for
 general skins). The `chunk_skin` example demonstrates this after sampling each
 pose. No model format or existing `pvr_chunk_skin_apply()` contract changes.

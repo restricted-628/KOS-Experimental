@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Build-generated compact-model resource-binding example.
+   Build-generated Chunk model resource-binding example.
    Copyright (C) 2026 Joseph Black
 */
 

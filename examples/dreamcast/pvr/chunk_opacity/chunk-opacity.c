@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Authored compact-model opacity routing example.
+   Authored Chunk model opacity routing example.
    Copyright (C) 2026 Joseph Black
 */
 

@@ -5,24 +5,24 @@ routing aid, not permission for broad changes. Owning lane: **Graphics**.
 
 ## Scope and entry points
 
-Compact models/scenes, transforms, culling, collision, deformation, skeleton/skin/morph, lighting, materials and toon/wire paths.
+Chunk models/scenes, transforms, culling, collision, deformation, skeleton/skin/morph, lighting, materials and toon/wire paths.
 
-- `kernel/arch/dreamcast/math`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_model.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_scene.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_render.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skeleton_affine.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_skin.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_lighting.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_material.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_toon.c`
+- [libPVR](../../addons/libPVR/README.md) owns Chunk, animation, camera, composition, matrix stacks and collision. Platform math remains in `kernel/arch/dreamcast/math`.
+- `addons/libPVR/src/pvr_chunk_model.c`
+- `addons/libPVR/src/pvr_chunk_scene.c`
+- `addons/libPVR/src/pvr_chunk_render.c`
+- `addons/libPVR/src/pvr_chunk_skeleton_affine.c`
+- `addons/libPVR/src/pvr_chunk_skin.c`
+- `addons/libPVR/src/pvr_lighting.c`
+- `addons/libPVR/src/pvr_material.c`
+- `addons/libPVR/src/pvr_toon.c`
 - `addons/libsh4der` — pinned CPU effects; see its README for linked/held APIs,
   custom licenses and renderer ownership. No standalone vendor GPU backend.
 - `addons/include/sh4der_kos_world.h`, `examples/dreamcast/pvr/sh4der_world` —
-  Compact reflection capture/reader, prepared surface lighting, pool and spark
+  Chunk reflection capture/reader, prepared surface lighting, pool and spark
   packets. Check the two-pass serial readback, not just the producer image.
-- `addons/include/sh4der_kos.h`, `addons/libsh4der/kos/compact.c` — reusable
-  admitted sidecars and Compact effect/AO/limb-shadow composition; full capability
+- `addons/include/sh4der_kos.h`, `addons/libsh4der/kos/chunk_binding.c` — reusable
+  admitted sidecars and Chunk effect/AO/limb-shadow composition; full capability
   status and remaining screen adapters are in `addons/libsh4der/COVERAGE.md`.
 - `addons/include/sh4der_kos_geometry.h`, `addons/libsh4der/kos/geometry.c` —
   caller-owned bloom, foot receiver quads and host/load alpha-mask baking.
@@ -59,7 +59,7 @@ Compact models/scenes, transforms, culling, collision, deformation, skeleton/ski
 - `addons/include/sh4der_kos_visor.h`, `addons/libsh4der/kos/visor.c` —
   prepared mode resources, thermal mapping and cached-header layers/vignette;
   `utils/sh4der-lens-test` includes host and native visor mode tests.
-- `examples/dreamcast/pvr/sh4der_compact`
+- `examples/dreamcast/pvr/sh4der_chunk`
 
 Relevant existing documentation (dated claims must be rechecked):
 
@@ -103,7 +103,7 @@ Host test directories with inspected Makefile targets:
 - `utils/pvr-lighting-test` — candidate `make -C utils/pvr-lighting-test test` in an assigned checkout.
 - `utils/pvr-material-test` — candidate `make -C utils/pvr-material-test test` in an assigned checkout.
 - `utils/pvr-toon-test` — candidate `make -C utils/pvr-toon-test test` in an assigned checkout.
-- `utils/sh4der-compact-test` — Compact callback/index and bloom projection checks;
+- `utils/sh4der-chunk-effects-test` — Chunk callback/index and bloom projection checks;
   `python3 utils/check-sh4der-source.py` checks the dependency pin and provenance.
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
@@ -149,7 +149,7 @@ existing image MULTIPLY route; it is not depth/normal SSAO. Reproducible host
 sidecar bake and native consumer live in `utils/sh4der-ao-test`.
 
 SH4DER full capability mapping is in `addons/libsh4der/COVERAGE.md`. Native
-Compact consumer covers sparse/reversed/repeated indices, prepared skin poses,
+Chunk consumer covers sparse/reversed/repeated indices, prepared skin poses,
 AO/torch/effect composition and bone-excluded limb shadows. Textured feet use
 host-cooked masks and receiver depth testing. Preserve producer/reader retirement
 and rebuild all context users together after PVR ABI changes. Physical hardware

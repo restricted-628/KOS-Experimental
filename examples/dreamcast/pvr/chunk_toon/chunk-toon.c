@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Topology-aware compact-model band-shading example.
+   Topology-aware Chunk model band-shading example.
    Copyright (C) 2026 Joseph Black
 */
 

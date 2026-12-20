@@ -1,6 +1,6 @@
-# Compact-model texture resources
+# Chunk model texture resources
 
-This example exercises the complete compact-model content and rendering path.
+This example exercises the complete Chunk model content and rendering path.
 Its Makefile converts a triangulated OBJ plus an explicitly selected material
 library into one generated C translation unit. Conversion resolves material
 name `checker` to texture identifier 7, emits persistent color/specular state,
@@ -12,11 +12,11 @@ At runtime, the application opens that immutable generated model, builds its
 one-page caller-owned direct vertex index, and binds texture identifier 7 to
 one fixed VRAM residency slot without creating a global asset registry. It
 reserves identifier 7, uploads and publishes its surface, then prepares a
-caller-owned compact-model residency adapter before list emission.
+caller-owned Chunk model residency adapter before list emission.
 It also queries and allocates an ordinary draw cache, decodes the immutable
 model once, and admits that cache with `pvr_chunk_model_cache_draw_prepare()`.
 
-For every strip, the established compact renderer:
+For every strip, the established Chunk renderer:
 
 1. reads retained packets, per-corner normals, and persistent material state;
 2. resolves texture identifier 7 through the pre-acquired resident set;

@@ -1,7 +1,7 @@
-# Compact-model opacity routing
+# Chunk model opacity routing
 
 This example compiles one glTF mesh containing opaque, masked, and blended
-materials into one compact model. The runtime admits and prepares that model
+materials into one Chunk model. The runtime admits and prepares that model
 once, builds an ordinary decoded cache, and admits it with
 `pvr_chunk_model_cache_draw_prepare()`. Each frame uses the cached
 material-binding filter to submit one strip to each corresponding PVR polygon

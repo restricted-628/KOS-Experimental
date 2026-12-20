@@ -32,7 +32,7 @@ Coverage:
 - Header requirements match actual upstream scratch requests for all four
   advertised block sizes, in both independent and linked modes.
 - One-byte-below limits reject before scratch allocation; exact limits pass.
-  The Compact profile rejects linked/oversized blocks, while NULL/zero caps
+  The Chunk profile rejects linked/oversized blocks, while NULL/zero caps
   and legacy entry points retain general frame compatibility.
 - Header query failures leave results untouched, distinguish ENOMEM from
   malformed headers, and leak nothing. State and job rejection leave output
@@ -52,7 +52,7 @@ Coverage:
 - Truncated sources use allocations ending exactly at the advertised input
   end. Output has prefix/suffix canaries, with its suffix also poisoned under
   ASan. The valid-frame sweep independently varies both buffer offsets 0-31;
-  zero-length Compact sections are rejected and one- through eight-byte
+  zero-length Chunk sections are rejected and one- through eight-byte
   outputs exercise small tails.
 - Dictionary ID checks are separate from content checks. A fixture first
   proves that it references dictionary bytes. With no frame content checksum,

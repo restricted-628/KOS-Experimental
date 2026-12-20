@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Compact volume-section example.
+   Chunk volume-section example.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
        pvr_chunk_volume_section_validate_model(
            &section, &model_view) < 0 ||
        pvr_chunk_volume_section_iterator_init(&iterator, &section) < 0) {
-        perror("compact volume admission");
+        perror("Chunk volume admission");
         return 1;
     }
 
@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
                triangle.user_words[2]);
     }
     if(rv < 0) {
-        perror("compact volume iteration");
+        perror("Chunk volume iteration");
         return 1;
     }
     return 0;

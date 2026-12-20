@@ -1,4 +1,4 @@
-# Compact draw-cache regression
+# Chunk draw-cache regression
 
 `make test` exercises the actual model, renderer, cache, cooked-cache,
 toon/wire and clipping code against host geometry sinks. The shared host-test

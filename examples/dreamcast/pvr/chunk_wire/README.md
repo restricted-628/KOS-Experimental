@@ -1,4 +1,4 @@
-# Prepared compact-model wireframe
+# Prepared Chunk model wireframe
 
 This example builds a four-reference triangle-strip cache and draws its
 wireframe through constant-width screen-space quads. It cycles among the full

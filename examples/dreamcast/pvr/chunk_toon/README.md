@@ -1,4 +1,4 @@
-# Compact-model surface showcase
+# Chunk model surface showcase
 
 `make` builds `chunk-toon.elf`, an interactive side-by-side showcase. Load the
 ELF in Flycast or with the usual Dreamcast loader. It runs until Start is
@@ -10,7 +10,7 @@ rendering calls as well as their results.
 In toon mode, the left panel uses two bands. The right panel selects two through five
 bands. Both use the same model, pose, light, palette, equation and outline width
 so the effect of adding thresholds is visible directly. Shading boundaries
-split triangle interiors through the real prepared Compact toon emitter, not
+split triangle interiors through the real prepared Chunk toon emitter, not
 a texture lookup or a mock renderer.
 
 | Control | Action |
@@ -36,7 +36,7 @@ points share the same viewer and can cycle through all five styles:
 | Wireframe | All triangle edges | Diffuse surface with depth-tested edges |
 | Outlined | Diffuse only | Same diffuse surface + expanded-shell outline |
 
-Smooth shading uses the existing Compact render-policy binding, the extended
+Smooth shading uses the existing Chunk render-policy binding, the extended
 vertex-lighting API, and PVR Gouraud interpolation. Specular is vertex-based
 Blinn-Phong using SH4ZAM's approximate `shz_powf`, not a per-pixel shader or a
 libm accuracy comparison. Both panels share material color and lighting. A
@@ -87,7 +87,7 @@ the original green PASS screen. Its smaller test case is described below.
 
 ## Original triangle fixture
 
-This example builds an ordinary compact-model draw cache and admits it once
+This example builds an ordinary Chunk model draw cache and admits it once
 with `pvr_chunk_model_cache_draw_prepare()`. Each frame uses
 `pvr_chunk_model_cache_draw_emit_toon()` and
 `pvr_chunk_model_cache_draw_emit_outline()` without rescanning immutable cache

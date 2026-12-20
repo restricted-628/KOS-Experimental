@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact scene hierarchy tests.
+   Host-side Chunk scene hierarchy tests.
    Copyright (C) 2026 Joseph Black
 */
 

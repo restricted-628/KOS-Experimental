@@ -1,4 +1,4 @@
-/* Independent double-precision oracle for the Compact cone-light callback. */
+/* Independent double-precision oracle for the Chunk cone-light callback. */
 #undef NDEBUG
 #include <assert.h>
 #include <errno.h>
@@ -78,6 +78,6 @@ int main(void) {
     bad = light; bad.rgb = 0x1000000; reject(&plan, bad);
     assert(sh4der_kos_spotlight_prepare(NULL, &light) == -1 && errno == EINVAL);
     assert(sh4der_kos_spotlight_prepare(&plan, NULL) == -1 && errno == EINVAL);
-    puts("COMPACT SPOTLIGHT ORACLE PASS");
+    puts("CHUNK SPOTLIGHT ORACLE PASS");
     return 0;
 }

@@ -1,8 +1,8 @@
-# Independent Compact UV source sections
+# Independent Chunk UV source sections
 
 PUV1 stores independent per-reference UV coordinates and associations with PML1
 material-layer entries. It complements the existing caller-owned runtime UV
-source and ordinary prepared-cache paths; it does not change Compact model
+source and ordinary prepared-cache paths; it does not change Chunk model
 streams, PML1 bytes, or cache packet layouts.
 
 One source describes every ordinary source-strip reference of one ordered

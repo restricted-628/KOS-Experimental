@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Interactive Compact-model surface shading showcase.
+   Interactive Chunk model surface shading showcase.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -231,7 +231,7 @@ static void update_hud(const settings_t *settings) {
     memset(hud_pixels, 0, sizeof(hud_pixels));
     snprintf(line, sizeof(line), "%s / SURFACE LAB", style_names[settings->style]);
     hud_line(0, line);
-    hud_line(1, "COMPACT GEOMETRY  +  SH4ZAM");
+    hud_line(1, "CHUNK GEOMETRY  +  SH4ZAM");
     hud_line(2, reference_names[settings->style]);
     if(settings->style == STYLE_TOON)
         snprintf(line, sizeof(line), "LIVE / %u BANDS", settings->bands);

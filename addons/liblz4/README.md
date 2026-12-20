@@ -14,7 +14,7 @@ the same files under `upstream/lib`. The public LZ4 block, high-compression,
 Frame and xxHash header paths in `addons/include` link to the pinned headers.
 
 `<kos/pvr_chunk_asset_lz4.h>` supplies the optional LZ4 Frame decoder callback
-for versioned compact-model assets. It accepts one exact frame, checks its
+for versioned Chunk model assets. It accepts one exact frame, checks its
 declared content size and dictionary identifier, leaves frame checksums on,
 rejects trailing bytes, and exposes a manually stepped decoder with a caller-
 selected output budget. Dictionaries remain caller-owned and optional.
@@ -35,12 +35,12 @@ block requirement before allocating scratch. `EFBIG` means a header exceeds
 the selected policy; `EILSEQ` remains a malformed/inconsistent-header error.
 No prior query is required: each constructor checks the header itself.
 
-For converter-produced Compact assets, use this initializer (also used by
+For converter-produced Chunk assets, use this initializer (also used by
 the `pvr/chunk_asset` example):
 
 ```c
 const pvr_chunk_asset_lz4_limits_t limits =
-    PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS;
+    PVR_CHUNK_ASSET_LZ4_LIMITS;
 /* 64 KiB blocks, independent only, at most 131076 bytes of frame scratch. */
 ```
 

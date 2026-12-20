@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact model-table tests.
+   Host-side Chunk model-table tests.
    Copyright (C) 2026 Joseph Black
 */
 

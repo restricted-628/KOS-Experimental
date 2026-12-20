@@ -1,8 +1,8 @@
-# Caller-owned Compact effects
+# Caller-owned Chunk effects
 
 Build KOS/addons, then `make` here with the KOS environment sourced.
 This ten-second example feeds SH4DER-PVR's prepared blade and hologram colors
-through the existing Compact renderer and its geometry sink. Geometric bloom
+through the existing Chunk renderer and its geometry sink. Geometric bloom
 uses caller-owned arrays. The application alone owns scenes, lists and headers;
 there are no vendor framebuffer/RTT calls. The two passes deliberately replace
 base colors for additive emission, leaving UV and offset color untouched.

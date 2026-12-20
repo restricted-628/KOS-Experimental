@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Position-only seams between separately skinned Compact models.
+   Position-only seams between separately skinned Chunk models.
    Copyright (C) 2026 Joseph Black
 */
 

@@ -1,6 +1,6 @@
-# Compact routed lighting
+# Chunk routed lighting
 
-This example renders a textured Compact receiver with separate directional
+This example renders a textured Chunk receiver with separate directional
 lighting on either side of a modifier volume. Its packed two-volume vertices
 carry two base colors and two offset colors. The modifier switches between
 the outside and inside material state without drawing the receiver twice.
@@ -25,14 +25,14 @@ striped texture with mirrored U and checks inherited and overridden ambient.
 Each draw starts with a magenta target. The guest waits for its render ticket,
 checks the RGB565 colors on both sides of the modifier boundary and compares
 the entire three-light frame with the direct submission. Success prints
-`COMPACT ROUTED LIGHTING RTT PASS` to the serial console. The host test
+`CHUNK ROUTED LIGHTING RTT PASS` to the serial console. The host test
 checks signed accumulation, thin surfaces, both vertex layouts, preservation of
 UVs and alpha, and rejection of an invalid update.
 
 ## Drawing with this policy
 
 - Author the two-volume strip, its independent UVs, and its material masks
-  on the development machine. The build runs the Compact planner and PCC1
+  on the development machine. The build runs the Chunk planner and PCC1
   serializer on the host. The Dreamcast opens the resulting section,
   materializes native storage and admits it once for repeated draws.
 - Call `sh4der_kos_routed_lighting_prepare()` when a light or the material routing changes.
@@ -54,4 +54,4 @@ UVs and alpha, and rejection of an invalid update.
   through render completion.
 
 The example links the optional SH4DER addon. Its prepared lighting callback
-uses the existing Compact renderer and packet formats.
+uses the existing Chunk renderer and packet formats.

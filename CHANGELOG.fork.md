@@ -8,6 +8,16 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — libPVR and Chunk
+
+- Move 50 high-level graphics units to `libPVR.a`. Dreamcast link groups
+  include it by default. Re-source the environment and rebuild the kernel
+  and addons together. Public `<dc/...>` includes remain valid.
+- Expose `pvr_list_current()` so the Chunk and geometry paths can check
+  list state without depending on private driver structures.
+- Use Chunk for the model family. Retain the binary asset formats and
+  existing API, including the original LZ4 limits macro as an alias.
+
 ## 2026-12-19 — KallistiOS through `4ed1b9e4`
 
 - Merge upstream `59e69be3..4ed1b9e4` into the fork based on `40d28c8d`.

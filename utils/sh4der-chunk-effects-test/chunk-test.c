@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Copyright (C) 2026 Joseph Black. Compact cache to RAM and PAL4 upload. */
+   Copyright (C) 2026 Joseph Black. Chunk cache to RAM and PAL4 upload. */
 #ifdef __DREAMCAST__
 #include <kos.h>
 #include <sh4der_kos_transfer.h>
@@ -160,6 +160,6 @@ int main(void) {
     xyz[0].z = xyz[1].z = 0;
     assert(sh4der_kos_chunk_capture(&draw, 0, &camera, xyz, 3, &scratch, out, 12) == 0);
     pal4();
-    puts("Compact short strips, clipping and PAL4 PASS");
+    puts("Chunk short strips, clipping and PAL4 PASS");
     return 0;
 }

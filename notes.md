@@ -181,7 +181,7 @@ Anchor: `doc/pvr-lighting.md`, `dc/pvr_lighting.h` prepared API family.
 **SH4DER-PVR integration, 2026-11-11:** The owner requests a pinned dependency
 feeding the fork renderer, not a competing standalone renderer. The first slice
 links only CPU core/blade/holo/bloom and bundled SH4DOW computations, with
-caller-owned Compact callbacks and geometry output. Keep upstream unmodified,
+caller-owned Chunk callbacks and geometry output. Keep upstream unmodified,
 preserve both custom licenses/credits, and do not inherit global fast-math.
 Framebuffer feedback, RTT/history ownership and native vendor emitters are held
 for separate caller-owned adaptation. Header availability is not proof that all
@@ -324,6 +324,14 @@ fork, not submodules or separate library forks. Preserve upstream revision
 provenance and licenses; do not describe a source import as a history merge.
 Anchors: `doc/agents/console-kosh.md`, `addons/libkosh/README.md` and
 `addons/libconio/README.md`.
+
+## Graphics ownership and naming (2026-12-19)
+
+The Dreamcast PVR driver owns device state, TA submission, VRAM and
+transfer lifetimes. [libPVR](addons/libPVR/README.md) owns higher-level
+graphics and the Chunk model pipeline. Use Chunk for the model family.
+Keep existing `pvr_chunk_*` names, asset signatures and serialized layouts.
+Compact VQ and compact skin palettes describe storage formats.
 
 ## D16 — Host preparation and non-repeated graphics admission
 
@@ -835,29 +843,29 @@ source directory. Keep the native KOS render path, strip default of six,
 ordinary floating-point flags and exclusive fiber providers unchanged.
 
 **Owner direction, 2026-11-13:** Fully integrate the pinned SH4DER and bundled
-SH4DOW capabilities with the fork and Compact chunk models. KOS remains the sole
+SH4DOW capabilities with the fork and Chunk models. KOS remains the sole
 PVR scene/submission/resource owner; adapting effects does not authorize linking
 the vendor's competing renderer or changing dependency pins. Reusable adapters
 and complete capability coverage are required, not only example callbacks.
 Full integration is in progress, not established by the earlier CPU-only addon.
 
 **November 20 implementation update:** The capability inventory at SH4DER
-`32912914` now includes Compact world materials and retained planar reflections
+`32912914` now includes Chunk world materials and retained planar reflections
 alongside the earlier screen and pose effects. See `addons/libsh4der/COVERAGE.md`
 for the binding sequence and evidence limits. The renderer ownership rule and
 six-entry strip partition default are unchanged.
 
 **Accepted cone spotlight:** The optional SH4DER addon uses the ordinary
-Compact prepare callback for one caller-owned light. Resolved positions,
+Chunk prepare callback for one caller-owned light. Resolved positions,
 normals and the lamp share a coordinate space before projection. Existing
 point and directional light layouts and the core draw path stay unchanged.
 
 **Accepted two-volume adapter:** The optional SH4DER addon owns lighting
-policy; Compact retains projection and submission. Prepare a caller-owned
+policy; Chunk retains projection and submission. Prepare a caller-owned
 plan for the admitted vertex format and pass it to the existing two-volume
 callback. Offset routes require textured packets. No new scene or cache ABI.
 
-**Accepted Compact slice:** `sh4der_kos_bind` admits indexed sidecar extent once;
+**Accepted Chunk slice:** `sh4der_kos_bind` admits indexed sidecar extent once;
 `sh4der_kos_vertex` composes blade/holo, AO and prepared limb shadows with an
 optional existing lighting callback. The caller retains model/frame/storage
 lifetimes and same-space shadow inputs. This adds no global renderer ownership,
@@ -867,12 +875,12 @@ items, not implicit features of this first adapter.
 
 **Implemented default, 2026-11-13:** Polygon commands select the maximum internal
 strip partition length of six, encoded as three in bits19:18. This applies to
-ordinary and two-volume polygon compilation, including Compact. It does not cap
+ordinary and two-volume polygon compilation, including Chunk. It does not cap
 submitted strip vertex counts or change sprite/modifier-volume commands. The
 legacy `auto_strip_len` field name remains, with corrected Group_En semantics.
 Source/SDK evidence, host tests and SH-4 links support this bounded change.
 Follow-up Flycast interpreter/dynarec tests pass the native packet regression
-and Compact example through checked render completion/shutdown. Physical
+and Chunk example through checked render completion/shutdown. Physical
 hardware behavior and performance remain unverified.
 
 **Upstream reconciliation, 2026-11-13:** Merge KOS through `6b1248c4d` and retain
@@ -893,7 +901,7 @@ and render-ticket ownership remain authoritative. The native RTT fixture passes
 both Flycast modes with explicit RTT readback; hardware visibility remains open.
 
 **Accepted adapter completion, 2026-11-13:** The pinned capability inventory now
-has KOS-native adapters and Compact/posed-skin/textured-foot consumers. Prepared
+has KOS-native adapters and Chunk/posed-skin/textured-foot consumers. Prepared
 headers, masks, meshes and immutable bindings keep admission outside hot loops.
 Retained-frame effects use caller-owned surfaces and exact generation/render
 identities; history metadata does not pin resources or retire GPU readers.

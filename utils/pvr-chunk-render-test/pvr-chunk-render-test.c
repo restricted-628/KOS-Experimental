@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model renderer tests.
+   Host-side Chunk model renderer tests.
    Copyright (C) 2026 Joseph Black
 */
 

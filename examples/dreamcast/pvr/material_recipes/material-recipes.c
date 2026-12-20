@@ -260,7 +260,7 @@ int main(void) {
         }
 #endif
         /* Compare actual TA packets, not struct padding or test doubles. The
-           explicit context reference bypasses Compact resource resolution. */
+           explicit context reference bypasses Chunk resource resolution. */
         assert(recipes[i].pass_count == reference.pass_count);
         assert(recipes[i].requires_presort == reference.requires_presort);
         for(size_t j = 0; j < reference.pass_count; ++j) {

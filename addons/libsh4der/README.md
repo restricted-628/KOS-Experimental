@@ -20,7 +20,7 @@ header alive while drawing. `<ksma_mesh_lit.h>` and `<ksma_mesh_lit2.h>`
 provide lit submission. `<ksma_light2_pass.h>` can update vertex colours in
 place. For two-bone seams use `<ksma_seam.h>` or `<ksma_seam_pair.h>`.
 Nonempty seam and light passes overwrite XMTRX. Reload the draw matrix
-before submitting a mesh. These helpers are opt-in. Compact keeps its
+before submitting a mesh. These helpers are opt-in. Chunk keeps its
 existing clipping and submission paths.
 
 Use `<ksma_mesh_ram.h>` or `<ksma_mesh_ram_lit.h>` for caller-owned RAM
@@ -48,7 +48,7 @@ allocate VRAM, sample the scanout buffer, change fog or manage render targets.
 Applications explicitly link `-lsh4der`; KOS already supplies SH4ZAM.
 There is no new global fast-math policy.
 
-### Compact cache and textures
+### Chunk cache and textures
 
 Use `sh4der_kos_chunk_cull` to reject batches of world-space spheres before
 capture. The view looks along positive Z. For large projected faces,
@@ -72,7 +72,7 @@ Keep the palette separate. Upload the returned image with
 `pvr_chunk_texture_image_upload` or use a matching KOS asynchronous
 surface request. Keep RAM until transfer retirement and the surface
 through the last render ticket. Do not twiddle cooked PTX1 data again.
-The [test](../../utils/sh4der-compact-test/chunk-test.c) shows both
+The [test](../../utils/sh4der-chunk-effects-test/chunk-test.c) shows both
 adapters and a Dreamcast-only DMA upload and readback.
 
 The standalone SH4DER queue uses Holly PVR-DMA, not KOS's channel-2
@@ -137,7 +137,7 @@ for the two-pass atlas check and `make readback` in
 
 ### Material lighting and effects
 
-For independently lit Compact material volumes, include
+For independently lit Chunk material volumes, include
 `<sh4der_kos_routed_lighting.h>` and link `-lsh4der`. Prepare a caller-owned
 plan when the light set or material routing changes. Each mask bit selects
 one of up to three directional lights. For textured packets, each volume
@@ -149,20 +149,20 @@ their alpha bytes. A zero mask gives black unless the caller supplies ambient.
 The optional ambient pair can be inherited or explicitly overridden inside.
 
 The reusable `<sh4der_kos.h>` adapter binds model-indexed sidecars once and
-composes blade/holo, AO and posed limb shadows through Compact's existing
+composes blade/holo, AO and posed limb shadows through Chunk's existing
 callback. See [coverage and contracts](COVERAGE.md) for exact available features
 and validation limits. For a prepared UV warp, use
-`<sh4der_kos_uvwarp.h>` directly as the Compact vertex callback or chain it
+`<sh4der_kos_uvwarp.h>` directly as the Chunk vertex callback or chain it
 before an existing color effect. Install it only after prepare succeeds.
 For reflections, water, transmission, heightfield shadows, light pools and
-sparks use `<sh4der_kos_world.h>`. The [Compact world example](../../examples/dreamcast/pvr/sh4der_world/)
+sparks use `<sh4der_kos_world.h>`. The [Chunk world example](../../examples/dreamcast/pvr/sh4der_world/)
 shows the KOS passes and their resource lifetimes. With the fork environment
 sourced, build `addons/libsh4der` and then the example with make.
 For a projected water grid, `<sh4der_kos_geometry.h>` provides
 `sh4der_kos_water_strip()` to split strips around near-zero-area triangles.
 Supply clipped/projected rows and scratch,
 and submit the returned packets with culling disabled. The world example
-uses it on displaced Compact vertices before a KOS-owned render.
+uses it on displaced Chunk vertices before a KOS-owned render.
 The upstream planar, spark, bolt, mote and PVRX submission or device backends
 are not linked. Use the fork's PVR interfaces for scene and device ownership.
 
@@ -179,7 +179,7 @@ The archive builds upstream `sh4der_core`, `sh4der_blade`, `sh4der_holo`,
 Use headers such as `<sh4der/sh4der_blade.h>` and `<sh4dow_dc.h>`.
 
 - Blade/beam energy and hologram vertex colors: prepare once per instance/frame,
-  then feed colors through Compact's existing `prepare_vertex` callback.
+  then feed colors through Chunk's existing `prepare_vertex` callback.
 - Geometric bloom: caller-owned positions, intensities and triangle indices;
   route through KOS geometry projection, clipping and submission.
 - Limb self-shadow and foot-cone geometry: caller supplies posed limbs, collision
@@ -209,7 +209,7 @@ cuts, resize and PVR restart. Fog and global texture stride remain caller-owned.
 
 Host-bake static weights, crease AO, masks, LUTs and fixed geometry. Native
 checks under `utils/sh4der-*-test` cover original retained RTT fixtures and
-Compact poses; normal/sanitizer host checks, SH-4 links and emulator readback
+Chunk poses; normal/sanitizer host checks, SH-4 links and emulator readback
 are separate from physical-hardware visibility and performance qualification.
 Glow feedback is an estimate after bilinear filtering/quantization/clipping;
 use pre-effect capture for exact source data. See COVERAGE.md for contracts.
@@ -228,7 +228,7 @@ Falco Girgis and contributors (SH4ZAM, MIT), and Jilted Valkyrie
 ([KOSMOS Maths, MIT](upstream/third_party/kosmaths/LICENSE)). This
 adapter does not relicense any dependency under KOS's license.
 
-## Cone spotlight for an ordinary Compact cache
+## Cone spotlight for an ordinary Chunk cache
 
 Include `<sh4der_kos_spotlight.h>` and link the optional addon with `-lsh4der`.
 Prepare the lamp when its pose, color, cone or attenuation changes. Supply the
@@ -237,12 +237,12 @@ Distance and angular falloff modulate authored base RGB. The callback uses the
 resolved position and normal in the light's space, and preserves all other
 packet fields. See the [moving room example](../../examples/dreamcast/pvr/chunk_spotlight/).
 
-## Shadowed Compact receivers and impact particles
+## Shadowed Chunk receivers and impact particles
 
 Use `<sh4der_kos_scene.h>` for palette-lit receivers, impact particles and camera shake.
 Prepare receiver RGB once per changed light, pose or shadow map using world-space positions.
 Bake fixed colours, bounds and the impact atlas on the host when the asset is static.
-The Compact vertex callback replaces base RGB and preserves authored alpha, offset colour and UVs.
+The Chunk vertex callback replaces base RGB and preserves authored alpha, offset colour and UVs.
 Build the culling planes from the same camera used for the draw. Apply impact shake to a fresh
 camera copy each frame so translation and roll do not accumulate.
 

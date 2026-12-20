@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Compact-model asset container example.
+   Chunk model asset container example.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -107,12 +107,12 @@ static _Noreturn void display_result(int result, int error) {
 
     if(result == 0) {
         vid_clear(0, 64, 0);
-        strcpy(message, "RESULT: PASS (complete compact asset)");
+        strcpy(message, "RESULT: PASS (complete Chunk asset)");
     }
     else {
         vid_clear(64, 0, 0);
         snprintf(message, sizeof(message),
-                 "RESULT: FAIL (complete compact asset, errno=%d)", error);
+                 "RESULT: FAIL (complete Chunk asset, errno=%d)", error);
     }
 
     bfont_draw_str(vram_s + vid_mode->width * BFONT_HEIGHT +
@@ -520,7 +520,7 @@ int main(void) {
     pvr_chunk_asset_lz4_job_t *job = NULL;
     pvr_chunk_asset_lz4_job_status_t status;
     const pvr_chunk_asset_lz4_limits_t decode_limits =
-        PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS;
+        PVR_CHUNK_ASSET_LZ4_LIMITS;
     fiber_service_executor_t *executor = NULL;
     decoded_section_t decoded;
     void *workspace = NULL;

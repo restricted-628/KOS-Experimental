@@ -553,7 +553,7 @@ int main(int argc, char **argv) {
     if(memcmp(&observed, &source, sizeof(observed)))
         FAIL("rejected geometry XMTRX restoration");
 
-    /* Compact models remain caller-owned. The bounded bridge resolves their
+    /* Chunk models remain caller-owned. The bounded bridge resolves their
        strips into canonical geometry, uses the same SH4ZAM projection path,
        and publishes only through an explicit sink. */
     geometry_stream.vertices = geometry_input;
@@ -569,12 +569,12 @@ int main(int argc, char **argv) {
        compact_output[2].x != 0.0f || compact_output[2].y != 1.0f ||
        compact_output[0].argb != UINT32_C(0xff208040) ||
        compact_output[2].flags != PVR_CMD_VERTEX_EOL) {
-        FAIL("compact model emission");
+        FAIL("Chunk model emission");
     }
 
     shz_xmtrx_store_4x4(&observed);
     if(memcmp(&observed, &source, sizeof(observed)))
-        FAIL("compact model XMTRX restoration");
+        FAIL("Chunk model XMTRX restoration");
 
     {
         pvr_chunk_vertex_index_entry_t indices[256];
@@ -595,10 +595,10 @@ int main(int argc, char **argv) {
                compact_workspace, 3, NULL, NULL, NULL, NULL, NULL, &result) < 0 ||
            result.emitted_vertices != 3 || result.emitted_strips != 1 ||
            memcmp(expected, compact_output, sizeof(expected)))
-            FAIL("admitted compact draw equivalence");
+            FAIL("admitted Chunk draw equivalence");
         shz_xmtrx_store_4x4(&observed);
         if(memcmp(&observed, &source, sizeof(observed)))
-            FAIL("admitted compact draw XMTRX");
+            FAIL("admitted Chunk draw XMTRX");
         for(unsigned rejection = 0; rejection < 2; ++rejection) {
             if(rejection)
                 established[3][3] = 0.0f;
@@ -616,7 +616,7 @@ int main(int argc, char **argv) {
                 FAIL("admitted rejected draw XMTRX");
         }
         shz_kos_matrix_export(&established, &identity);
-        puts("Admitted Compact draw, rejection, XMTRX: PASS");
+        puts("Admitted Chunk draw, rejection, XMTRX: PASS");
         if(!wire_draw_fixtures(&cache) || !wire_long_draw_fixtures())
             FAIL("admitted wire cache");
         puts("Admitted wire policies, clipping, rejection, XMTRX: PASS");

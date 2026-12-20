@@ -1,4 +1,4 @@
-# Compact scene integration test
+# Chunk scene integration test
 
 Builds the real `chunk_scene` example's admission, pose, and prepared-emission
 checks for the host with only hardware entry points replaced by aborting

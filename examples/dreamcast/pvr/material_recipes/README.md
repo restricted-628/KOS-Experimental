@@ -21,7 +21,7 @@ make LAYERS=1 VERIFY_PIXELS=1
 make run
 ```
 
-This mode uses the same Compact table/resolver and geometry. Identifier 19
+This mode uses the same Chunk table/resolver and geometry. Identifier 19
 selects an ARGB4444 layer with RGB (6/15,5/15,4/15) and alpha 1/15. Layer alpha
 must be ignored: the lightmap uses vertex alpha 255 and the emission uses
 vertex alpha zero. Both use unlit white vertex RGB and zero offset color.
@@ -38,7 +38,7 @@ remain white in that path. The separate `LAYERS=1 AUTOSORT_DIAGNOSTIC=1`
 Vulkan per-pixel diagnostic passes all seven samples; it does not establish
 general ordering or physical hardware behavior.
 
-The application binds the color surface to Compact texture identifier 7 and
+The application binds the color surface to Chunk texture identifier 7 and
 the bump surface to identifier 19. It resolves their contexts through
 `pvr_chunk_material_resolve_context()` and feeds those into the existing
 recipe compilers. Before rendering, all four recipes' TA headers, roles and

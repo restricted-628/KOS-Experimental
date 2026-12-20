@@ -7,12 +7,12 @@ routing aid, not permission for broad changes. Owning lane: **Graphics**.
 
 Cell sprites/assets, tilemaps, sprite geometry, particles and their showcase consumers.
 
-- `kernel/arch/dreamcast/hardware/pvr/pvr_cell.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_cell_asset.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_tilemap.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_particle.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_sprite_geometry.c`
-- `kernel/arch/dreamcast/include/dc/pvr_cell.h`
+- `addons/libPVR/src/pvr_cell.c`
+- `addons/libPVR/src/pvr_cell_asset.c`
+- `addons/libPVR/src/pvr_tilemap.c`
+- `addons/libPVR/src/pvr_particle.c`
+- `addons/libPVR/src/pvr_sprite_geometry.c`
+- `addons/include/dc/pvr_cell.h`
 
 Relevant existing documentation (dated claims must be rechecked):
 

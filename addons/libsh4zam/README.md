@@ -20,7 +20,7 @@ rotation extraction and memory copies. The archive needs both the C and
 assembly units named `shz_mem_sh4`.
 
 The update from `f3c3c017` shipped fused quaternion and axis-angle transforms
-and XMTRX initializers. Compact skeletons use `shz_xmtrx_init_trs_quat`
+and XMTRX initializers. Chunk skeletons use `shz_xmtrx_init_trs_quat`
 for an unparented node and `shz_xmtrx_trs_quat` to compose with a parent.
 The pose builder restores the caller's XMTRX after the walk.
 
@@ -269,7 +269,7 @@ The entire KOS target build was forced with SH-4 GCC 16.2.0 to rebuild inline
 header consumers as well as the addon archive. Header/library version checks
 and the complete SH4ZAM integration fixture passed in Flycast interpreter and
 dynarec modes, including the new release-specific memory/scale/screen probes.
-The rendered toon/outline and Compact scene examples passed in dynarec mode.
+The rendered toon/outline and Chunk scene examples passed in dynarec mode.
 Portable animation tests passed GCC 14 GNU17 and strict C23, Apple Clang strict
 C2x, and Clang ASan/UBSan; host scene and converter regressions also passed.
 The fast-math diagnostic failed on that original release; the subsequent

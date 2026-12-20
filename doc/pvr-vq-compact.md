@@ -51,7 +51,7 @@ for an independent DMA range even though a complete transfer is aligned; CPU
 range transfers remain available for those segments.
 
 Compact surfaces can be placed in a contiguous texture reservation and used
-through compact-model texture bindings. The reservation owns only stored
+through Chunk model texture bindings. The reservation owns only stored
 bytes, while material resolution automatically selects the adjusted sampling
 address.
 

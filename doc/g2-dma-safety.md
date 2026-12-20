@@ -143,7 +143,7 @@ every external G2 device variant.
 The SPU request worker retains a request and its borrowed buffer when a stop
 has not been acknowledged; it retries or observes natural completion. The
 original cancellation/deadline result is preserved on late completion. The
-synchronous Compact GAPS reader drains active G2 DMA before returning its
+synchronous Chunk GAPS reader drains active G2 DMA before returning its
 destination buffer on a timeout. Thus these deadlines are not a guarantee of
 immediate return from an unresponsive engine: memory safety requires quiescence.
 Bridge/network staging ownership policy remains in the direct-access series.

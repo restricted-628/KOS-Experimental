@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model shape binding tests.
+   Host-side Chunk model shape binding tests.
    Copyright (C) 2026 Joseph Black
 */
 

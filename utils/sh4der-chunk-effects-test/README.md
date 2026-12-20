@@ -1,4 +1,4 @@
-# SH4DER Compact and SH4DOW integration regression
+# SH4DER Chunk and SH4DOW integration regression
 
 `make test` exercises indexed callbacks, repeated/reversed strips, capacity
 failures, rebind, AO/color/shadow composition, XMTRX preservation, bloom and foot
@@ -9,7 +9,7 @@ they share SH4ZAM host object paths.
 With KOS environment, `make dreamcast` builds two native fixtures.
 `native.c` uses sparse model indices4..7 and actual prepared root/child skin
 palettes, posed limb space, self exclusion and moved poses. Host-cooked AO,
-near torch, blade/holo composition and geometric bloom use the same Compact
+near torch, blade/holo composition and geometric bloom use the same Chunk
 callback/geometry sink. All fixed binding/weight work is done before rendering.
 
 `foot-native.c` uploads the host-cooked ARGB4444 mask, constructs current posed
@@ -26,7 +26,7 @@ PCM and TPCM packets. It covers disjoint and overlapping masks, signed light
 gain, thin surfaces, sparse active lanes, ambient inheritance and failed-plan
 replacement. The Dreamcast build links the same test with the addon archive.
 
-`make spotlight-test` checks the ordinary Compact spotlight against a
+`make spotlight-test` checks the ordinary Chunk spotlight against a
 double-precision cone and attenuation reference, including the apex, range,
 backface, tint and packet preservation. `make dreamcast` also links the
 same fixture as `spotlight-oracle.elf`.

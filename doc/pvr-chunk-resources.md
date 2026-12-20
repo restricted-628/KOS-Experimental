@@ -1,6 +1,6 @@
-# Compact-model texture and material binding
+# Chunk model texture and material binding
 
-Compact polygon streams store small texture identifiers rather than VRAM
+Chunk polygon streams store small texture identifiers rather than VRAM
 addresses. The resource-binding layer resolves those identifiers into existing
 checked PVR texture surfaces while keeping the namespace, allocation, and
 lifetime policy in application-owned memory.
@@ -22,7 +22,7 @@ Table admission checks:
   0-63 for 4-bit palettes.
 
 The view borrows both the entries and their surfaces. They must remain
-immutable while a compact-model emission uses the view. Releasing or rebinding
+immutable while a Chunk model emission uses the view. Releasing or rebinding
 a surface first invalidates the application contract; KOS does not retain the
 surface or hide a reference-counted texture manager.
 
@@ -50,7 +50,7 @@ section continue to use model scanning and pay no manifest storage or work.
 ## Material resolution
 
 `pvr_chunk_material_resolve()` copies an application-supplied polygon context,
-applies the compact draw state, and publishes an ordinary checked
+applies the Chunk draw state, and publishes an ordinary checked
 `pvr_material_t`. The base context continues to define policy that model data
 does not own, including the target list, depth comparison and writes, clipping,
 fog, texture environment, and color clamping.

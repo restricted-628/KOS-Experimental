@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact PVR model validation tests.
+   Host-side Chunk model validation tests.
    Copyright (C) 2026 Joseph Black
 */
 

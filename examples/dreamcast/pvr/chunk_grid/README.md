@@ -3,7 +3,7 @@
 `chunk-grid.elf` complements `chunk_scene/chunk-workload.elf`: instead of
 repeating two tiny meshes, it loads one independently authored 32-by-16-cell
 grid with 561 shared positions and 1,024 triangles. The build-time Python
-generator emits OBJ faces in explicit triangle-strip order. The Compact
+generator emits OBJ faces in explicit triangle-strip order. The Chunk
 converter's `--join-strips` option produces 16 strips of 66 vertices; no
 proprietary model or implementation is used. The embedded PCM2 asset is raw
 and CRC-checked during loading. No input file I/O is timed on Dreamcast.

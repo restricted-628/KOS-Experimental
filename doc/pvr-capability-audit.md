@@ -176,7 +176,7 @@ The graphics-wide pass rebuilt KOS and its addons with SH-4 GCC 16.2 and
 compiled every added graphics example end to end. The final Makefile audit
 also clean-built and repeat-built all 27 added PVR examples with parallel Make,
 proving that cleanup cannot race a completed ELF. The unified GNU17 host sweep
-passes all 52 discovered suites. Graphics suites covering compact models,
+passes all 52 discovered suites. Graphics suites covering Chunk models,
 conversion, geometry, materials, deformation, texture layout and residency,
 animation, matrices, collision, and the composed multi-model scene also pass
 their applicable strict-C23 and sanitizer lanes.
@@ -312,7 +312,7 @@ Physical completion visibility and page-flip timing remain hardware-day items.
   expose their required index base, and keep their owned storage address
   distinct from the earlier address encoded in a texture header;
 - allocated, caller-bound, and reserved compact surfaces validate both their
-  exact stored range and the adjusted sampling address, while compact-model
+  exact stored range and the adjusted sampling address, while Chunk model
   material binding resolves the latter automatically;
 - a checked codebook builder repeats each 16-bit color across one complete VQ
   entry, allowing a two-times-larger hardware surface to consume a logical

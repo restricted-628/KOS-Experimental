@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact volume-section tests.
+   Host-side Chunk volume-section tests.
    Copyright (C) 2026 Joseph Black
 */
 

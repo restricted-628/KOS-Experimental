@@ -26,19 +26,19 @@ workloads.
 | Family | Current state | Native KOS direction |
 | --- | --- | --- |
 | Matrix register operations | Fast load, store, multiply, transform, translation, rotation, scaling, perspective, and look-at helpers | Keep the register API small; eliminate shared scratch state and provide explicit caller-owned save/restore. |
-| Transform hierarchy | Bounded caller-owned matrix stack plus parent-before-child compact-model traversal | Preserve explicit overflow and underflow reporting, allocation-free storage, and caller-owned hierarchy policy. |
+| Transform hierarchy | Bounded caller-owned matrix stack plus parent-before-child Chunk model traversal | Preserve explicit overflow and underflow reporting, allocation-free storage, and caller-owned hierarchy policy. |
 | Camera state | Established immediate operations, checked perspective/look-at builders, and caller-owned animated camera poses | Keep camera and clock ownership in the application while sharing the established matrix contract. |
 | Frustum and visibility | Caller-owned screen/W frusta provide bounded AABB classification and triangle clipping | Leave spatial partitioning, occlusion policy, and retained object state to applications. |
 | Mesh submission | Checked strided projection into canonical vertices, homogeneous triangle/segment clipping, constant-width line expansion, and caller-owned memory, current-list, or explicit buffered-list sinks | Build mesh traversal over this contract without taking scene or resource ownership. |
 | Materials | Checked immutable packets compile existing PVR contexts into polygon, sprite, and two-volume headers | Keep texture allocation and scene ownership in their established PVR APIs. |
-| Object hierarchy | Parent-before-child compact-model traversal composes static matrices or sampled caller-owned TRS poses with bounded workspace and callbacks; explicit node policy supports component suppression, hidden nodes, and noncontiguous descendant pruning; checked PCH1 version 2 sections bind stable model ordinals into that same evaluator | Keep scene policy and model lifetime outside the traversal core. |
-| Lighting | Checked inverse-transpose normals, signed directional/point diffuse lights, offset-color specular, distance-cue alpha, deterministic ARGB packing, compact render-policy presets, allocation-free binary or multiband cel partitioning, and a prepared-cache topology-aware band emitter are available | Keep light ownership, custom shading, profiles, and scene state outside the PVR driver. |
+| Object hierarchy | Parent-before-child Chunk model traversal composes static matrices or sampled caller-owned TRS poses with bounded workspace and callbacks; explicit node policy supports component suppression, hidden nodes, and noncontiguous descendant pruning; checked PCH1 version 2 sections bind stable model ordinals into that same evaluator | Keep scene policy and model lifetime outside the traversal core. |
+| Lighting | Checked inverse-transpose normals, signed directional/point diffuse lights, offset-color specular, distance-cue alpha, deterministic ARGB packing, Chunk render-policy presets, allocation-free binary or multiband cel partitioning, and a prepared-cache topology-aware band emitter are available | Keep light ownership, custom shading, profiles, and scene state outside the PVR driver. |
 | Keyframe animation | Validated immutable tracks, clips, blended TRS poses, and explicit one-shot/loop/ping-pong cursors bind to object hierarchies, cameras, lights, visibility, events, and morph targets; checked PCM2 transform and instance-specific morph-weight sections materialize into the same caller-owned runtime | Keep system clocks, event meaning, and scene ownership in the application. |
-| Skinning and morphing | Bounded additive morphing and indexed linear-blend skinning operate over caller-owned streams and palettes; explicit compact-model skin and sparse shape bindings build reusable dense sources, bind scalar weight tracks, and expose indexed completed poses; checked PCM2 general-skin, inverse-bind skeleton, and sparse morph sections preserve arbitrary influences and finite target deltas while materializing into the same runtime types | Keep pose evaluation, playback clocks, output storage, and blend policy outside the deformation kernels. |
+| Skinning and morphing | Bounded additive morphing and indexed linear-blend skinning operate over caller-owned streams and palettes; explicit Chunk model skin and sparse shape bindings build reusable dense sources, bind scalar weight tracks, and expose indexed completed poses; checked PCM2 general-skin, inverse-bind skeleton, and sparse morph sections preserve arbitrary influences and finite target deltas while materializing into the same runtime types | Keep pose evaluation, playback clocks, output storage, and blend policy outside the deformation kernels. |
 | Sprite cells | Checked caller-owned 2D/3D cell compilation, UV regions, pivot, generic whole-motion binding, signed priority, flips, visibility compaction, multiple independently timed step streams and bounded events, material routing metadata, per-corner color, compact hardware sprites, colored strips, projection, and existing sprite sinks/materials | Core runtime complete; texture, material, scene, list, authoring, event meaning, and clock ownership remain explicit. |
 | Particles | Deterministic caller-owned pools, spawn/step, sprite-cell extraction, colored/textured billboards, and camera-facing trails | Complete; no allocator, worker, clock, random source, material, scene, or list ownership. |
 | Collision | Checked rays, triangles, planes, segments, spheres, capsules, AABBs, OBBs, closest-point queries, overlap tests, and bounds are available | Keep broad-phase policy, retained worlds, object ownership, and response outside the math layer. |
-| Asset formats and resource binding | Bounded compact streams plus admitted caller-owned texture tables or pre-acquired fixed-slot residency sets resolve model identifiers into checked PVR surfaces and materials; versioned split-stream containers support checked raw or optional LZ4 Frame storage, direct-disc input, ordinal-addressable multi-model stream pairs, exact per-model bounds and typed optional-section ordinals, and pointer-free resource manifests, hierarchy, variable-influence skin, inverse-bind skeleton, sparse morph, transform animation, instance morph-weight animation, collision-volume, and cooked-cache sections; one coherent allocation-free scene loader cross-validates the model table and hierarchy, materializes every model into a combined caller-owned decode span, and binds contiguous model views to nodes; prepared plans provide sparse constant-time vertex lookup; ordinary, two-volume, and modifier draw caches retain decoded state or expanded topology, PVR-native packets, canonical deformation inputs, source indices, reference-pose strip bounds, and bounded modifier user words without retaining either compact stream; current-pose AABB and conservative-sphere calculation makes whole-model culling safe after deformation; host tools convert explicit triangulated OBJ or bounded glTF 2.0/GLB scenes, multi-mesh hierarchy and instancing, materials, authored per-model general-N skin and morph data, STEP/LINEAR/CUBICSPLINE TRS and morph-weight animation, prepared caches, and compiler-ready or container output | Core conversion, deterministic material-color conversion, order-preserving strip joining, multi-material texture partitioning, runtime binding, build-time admission, source/object embedding, optional storage compression, multi-model emission with per-model deformation metadata, coherent target-side scene binding, all three cached PVR layout paths, portable cache serialization/materialization, current-pose model bounds, and optional pre-deformation strip filtering are complete without a global namespace or second renderer; texture-image conversion, opacity/list policy, global topology reordering, and content authoring remain separate policy. |
+| Asset formats and resource binding | Bounded Chunk streams plus admitted caller-owned texture tables or pre-acquired fixed-slot residency sets resolve model identifiers into checked PVR surfaces and materials; versioned split-stream containers support checked raw or optional LZ4 Frame storage, direct-disc input, ordinal-addressable multi-model stream pairs, exact per-model bounds and typed optional-section ordinals, and pointer-free resource manifests, hierarchy, variable-influence skin, inverse-bind skeleton, sparse morph, transform animation, instance morph-weight animation, collision-volume, and cooked-cache sections; one coherent allocation-free scene loader cross-validates the model table and hierarchy, materializes every model into a combined caller-owned decode span, and binds contiguous model views to nodes; prepared plans provide sparse constant-time vertex lookup; ordinary, two-volume, and modifier draw caches retain decoded state or expanded topology, PVR-native packets, canonical deformation inputs, source indices, reference-pose strip bounds, and bounded modifier user words without retaining either Chunk stream; current-pose AABB and conservative-sphere calculation makes whole-model culling safe after deformation; host tools convert explicit triangulated OBJ or bounded glTF 2.0/GLB scenes, multi-mesh hierarchy and instancing, materials, authored per-model general-N skin and morph data, STEP/LINEAR/CUBICSPLINE TRS and morph-weight animation, prepared caches, and compiler-ready or container output | Core conversion, deterministic material-color conversion, order-preserving strip joining, multi-material texture partitioning, runtime binding, build-time admission, source/object embedding, optional storage compression, multi-model emission with per-model deformation metadata, coherent target-side scene binding, all three cached PVR layout paths, portable cache serialization/materialization, current-pose model bounds, and optional pre-deformation strip filtering are complete without a global namespace or second renderer; texture-image conversion, opacity/list policy, global topology reordering, and content authoring remain separate policy. |
 
 The current host closure also compiles base-color images, opacity/list routing,
 triangle-strip and triangle-fan topology, material-selected UV sets, and finite
@@ -179,7 +179,7 @@ and retains no global transform or material state.
 
 ## Fifth tranche
 
-The fifth tranche supplies the lighting primitives needed by compact-model and
+The fifth tranche supplies the lighting primitives needed by Chunk model and
 application-owned mesh renderers without adding a retained light manager:
 
 - `pvr_normal_matrix_build()` derives the inverse-transpose upper 3x3 from a
@@ -188,7 +188,7 @@ application-owned mesh renderers without adding a retained light manager:
   result, supports exact in-place operation, and reports a valid output prefix
   on malformed input;
 - `pvr_environment_map_uv()` supplies a checked top-left-origin sphere-map
-  projection, and the compact binding adapter turns the environment strip flag
+  projection, and the Chunk binding adapter turns the environment strip flag
   into an executable view-space UV policy while preserving caller callbacks;
 - `pvr_lighting_apply()` validates all ambient, directional, point, range, and
   attenuation state before publication, then emits bounded diffuse Lambert
@@ -209,19 +209,19 @@ products use SH4ZAM without loading XMTRX. Portable scalar code supplies the
 same checked contract to host tests. Both paths allocate nothing, create no
 thread, retain no state, and perform no work unless called. The smaller Lambert
 function remains unchanged for callers which do not need the extended policy.
-An admitted compact binding validates its borrowed immutable lighting context
+An admitted Chunk binding validates its borrowed immutable lighting context
 once, retaining per-sample checks without repeating constant light validation.
 `pvr_toon_split_triangle()` supplies the topology-changing counterpart. It
 partitions one canonical attributed triangle at any ordered set of scalar
 thresholds, interpolates decoded float attributes, triangulates each band, and
 reports exact bounded capacity without allocation. Binary shading is the
-one-threshold case rather than a separate implementation. Compact integration
+one-threshold case rather than a separate implementation. Chunk integration
 therefore remains policy above the unchanged model format.
 `pvr_chunk_model_cache_emit_toon()` completes that separation at model scale:
 it consumes resolved current-pose normals, uses the batched Dreamcast math
 path, applies optional per-material profiles, and composes geometric band
 subdivision with the existing frustum policies without allocating or adding a
-renderer record to compact assets.
+renderer record to Chunk assets.
 `pvr_chunk_model_two_volume_cache_emit_toon()` extends that same policy across
 the format-bound prepared cache. Both UV/diffuse/offset parameter sets are
 interpolated independently through shade subdivision and homogeneous frustum
@@ -260,7 +260,7 @@ engine-owned runtime:
 - admitted clips group corresponding transform tracks under an explicit play
   interval, and caller-owned playback cursors provide one-shot, loop, and
   ping-pong policy with constant-time large-delta advance;
-- clips sample complete local-matrix arrays that feed compact-model hierarchy
+- clips sample complete local-matrix arrays that feed Chunk model hierarchy
   traversal directly, while cross-clip sampling supplies allocation-free
   motion linking;
 - camera and light tracks publish established KOS camera matrices and
@@ -298,7 +298,7 @@ evaluation, animation clocks, model binding, and output storage.
 
 ## Eighth tranche
 
-The eighth tranche connects admitted compact streams to ordinary PVR polygon
+The eighth tranche connects admitted Chunk streams to ordinary PVR polygon
 lists without introducing scene, texture, or model ownership:
 
 - `pvr_chunk_model_emit()` preflights the complete polygon stream, support
@@ -401,7 +401,7 @@ a global resource manager:
 The application retains texture allocation, upload, palette contents, model
 storage, resource names, scene and list ownership, and lifetime policy. The
 adapter allocates nothing, retains no global state, and creates no
-initialization or idle cost for applications that do not use compact-model
+initialization or idle cost for applications that do not use Chunk model
 resources.
 
 The optional fixed-slot adapter extends this boundary without moving ownership:
@@ -415,13 +415,13 @@ The optional fixed-slot adapter extends this boundary without moving ownership:
 - the caller releases the generation-checked pins after the render ticket or
   equivalent completion boundary proves sampling has ended.
 
-This connects compact-model rendering to bounded texture replacement while
+This connects Chunk model rendering to bounded texture replacement while
 leaving decompression, upload, frame prediction, and scene lifetime outside the
 renderer.
 
 ## Twelfth tranche
 
-The twelfth tranche closes compact-model shape motion without introducing a
+The twelfth tranche closes Chunk model shape motion without introducing a
 second animation system or renderer:
 
 - sparse target records identify canonical finite position and normal deltas
@@ -440,7 +440,7 @@ second animation system or renderer:
 
 The layer allocates nothing, owns no clip, cursor, clock, scene, or model, and
 creates no worker, fiber, or idle cost. Applications that do not bind shape
-data retain the established compact-model path unchanged.
+data retain the established Chunk model path unchanged.
 
 ## Validation gates
 

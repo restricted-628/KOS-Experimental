@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact PVR model inspector.
+   Host-side Chunk model inspector.
    Copyright (C) 2026 Joseph Black
 */
 

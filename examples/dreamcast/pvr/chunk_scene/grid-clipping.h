@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Animated Compact-grid clipping conformance, shared by host and target.
+   Animated Chunk-grid clipping conformance, shared by host and target.
    Copyright (C) 2026 Joseph Black
 */
 

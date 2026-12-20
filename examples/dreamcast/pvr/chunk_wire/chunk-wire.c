@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Prepared compact-model wireframe example.
+   Prepared Chunk model wireframe example.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
     vid_clear(0, 64, 0);
     bfont_draw_str(vram_s + vid_mode->width * BFONT_HEIGHT +
                    BFONT_THIN_WIDTH * 2, vid_mode->width, 1,
-                   "RESULT: PASS (compact wireframe policies)");
-    puts("RESULT: PASS (compact wireframe policies)");
+                   "RESULT: PASS (Chunk wireframe policies)");
+    puts("RESULT: PASS (Chunk wireframe policies)");
     return 0;
 }

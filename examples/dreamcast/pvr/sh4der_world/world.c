@@ -1,4 +1,4 @@
-/* A mirrored scene captured and sampled by Compact without vendor GPU calls.
+/* A mirrored scene captured and sampled by Chunk without vendor GPU calls.
    Run as an ELF; serial PASS checks both renders, not just the math. */
 #include <kos.h>
 #ifdef TEST_HOLLY_READBACK
@@ -139,7 +139,7 @@ int main(void) {
     CHECK(pvr_chunk_model_emit_prepared(&plan, &main_view, &sink, work, 4, NULL,
                                         sh4der_kos_surface_vertex, surface, NULL) == 0);
     /* Duplicate the first column to exercise a collapsed water band, using
-       actual projected, displaced vertices from the Compact producer. */
+       actual projected, displaced vertices from the Chunk producer. */
     const pvr_vertex_t water0[] = {projected[0], projected[0], projected[2]};
     const pvr_vertex_t water1[] = {projected[1], projected[1], projected[3]};
     uint8_t kept_water[4];
@@ -284,6 +284,6 @@ int main(void) {
     pvr_txr_surface_release(&src);
     pvr_txr_surface_release(&atlas);
     pvr_shutdown();
-    puts("WORLD COMPACT RTT PASS");
+    puts("WORLD CHUNK RTT PASS");
     return 0;
 }

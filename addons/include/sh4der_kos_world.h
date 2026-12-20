@@ -23,7 +23,7 @@ int sh4der_kos_pool_vertices(const sh4der_pool_vtx_t *fan, unsigned count, bool 
 int sh4der_kos_spark_vertices(const sh4der_spark_t *spark, const sh4der_spark_view_t *view,
                               const sh4der_spark_screen_t *screen, pvr_vertex_t out[4]);
 
-/* A Y-axis billboard model transform for Compact. Finite pos/eye, distinct
+/* A Y-axis billboard model transform for Chunk. Finite pos/eye, distinct
    in the XZ plane. Does not leave the billboard in the caller's XMTRX. */
 void sh4der_kos_billboard_y(matrix_t *out, shz_vec3_t pos, shz_vec3_t eye);
 
@@ -92,7 +92,7 @@ int sh4der_kos_surface_vertex(const pvr_chunk_render_state_t *,
                               const pvr_chunk_vertex_attributes_t *,
                               const pvr_chunk_strip_attributes_t *, pvr_vertex_t *, void *samples);
 
-/* Build retained-light bytes for Compact AO from a regular world XZ grid.
+/* Build retained-light bytes for Chunk AO from a regular world XZ grid.
    Input/output each w*h, tmp w*h floats, scratch 2*max(w,h) floats; buffers
    are disjoint. Unit mapping is 255=lit. Remap grid indices for sparse models. */
 int sh4der_kos_heightfield_ao(const float *heights, unsigned w, unsigned h, float cell,

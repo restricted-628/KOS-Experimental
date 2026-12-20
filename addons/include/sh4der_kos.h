@@ -67,7 +67,7 @@ typedef struct sh4der_kos_effect {
     void *base_data;
 } sh4der_kos_effect_t;
 
-/* Direct Compact prepare_vertex callback. Preconditions above are admitted by
+/* Direct Chunk prepare_vertex callback. Preconditions above are admitted by
    the caller, not repeatedly checked per vertex. Same binding/model required. */
 int sh4der_kos_vertex(const pvr_chunk_render_state_t *state,
                       const pvr_chunk_vertex_attributes_t *attributes,

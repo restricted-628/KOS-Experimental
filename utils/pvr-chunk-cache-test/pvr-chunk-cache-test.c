@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model draw-cache tests.
+   Host-side Chunk model draw-cache tests.
    Copyright (C) 2026 Joseph Black
 */
 

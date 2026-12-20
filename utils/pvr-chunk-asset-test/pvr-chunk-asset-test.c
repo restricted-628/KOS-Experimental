@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model asset tests.
+   Host-side Chunk model asset tests.
    Copyright (C) 2026 Joseph Black
 */
 

@@ -8,7 +8,7 @@ Implementation follow-up: the first adapter-fix batch now primes frame scratch
 at state/job creation (including the dictionary), preserves ENOMEM, and yields
 after terminal jobs. `utils/lz4-adapter-test` adds allocation-failure and service
 regressions. The second batch adds header requirements and opt-in per-decoder
-block-size/scratch limits, with the Compact example selecting 64 KiB independent
+block-size/scratch limits, with the Chunk example selecting 64 KiB independent
 blocks. These are not total resident-memory or queued-job limits. Shared worker
 scratch, a caller-owned arena, direct-block decoding, and VMU save compression
 remain unimplemented.
@@ -19,7 +19,7 @@ First-batch validation: the new adapter suite passed GCC 14 and Clang GNU17,
 GCC 14 strict C23, Clang strict C2x (using the existing upstream-warning
 suppression), and Clang ASan/UBSan. The existing asset suite passed, the addon
 and asset example rebuilt with SH-4 GCC 16.2, and the rebuilt example reported
-`RESULT: PASS (complete compact asset)` in Flycast interpreter and dynarec
+`RESULT: PASS (complete Chunk asset)` in Flycast interpreter and dynarec
 modes. These are software checks, not physical-hardware or throughput proof.
 
 Second-batch validation: all four advertised block sizes in independent and
@@ -29,7 +29,7 @@ allocation; exact limits pass. Query failures preserve output, and bounded
 constructors preserve ENOMEM behavior. The expanded suite passed Clang GNU17,
 GCC 14 strict C23, Clang strict C2x, and Clang ASan/UBSan. Existing asset-loader
 and model-converter tests passed. SH-4 GCC 16.2 rebuilt the addon/example, and
-the example using Compact limits passed Flycast interpreter and dynarec.
+the example using Chunk limits passed Flycast interpreter and dynarec.
 No physical-hardware tests or reduced-scratch performance claims were added.
 
 ## Objective and scope
@@ -150,10 +150,10 @@ creation misses the dominant later allocation.
 
 Keep upstream block/HC/Frame interfaces available, vendor sources unchanged,
 and configuration explicit in the build. Their broad compatibility is useful;
-the whole library should not reject valid large frames because Compact assets
+the whole library should not reject valid large frames because Chunk assets
 choose a smaller profile. Preserve binary format interoperability and history.
 
-### 2. Predictable Compact-asset adapter
+### 2. Predictable Chunk-asset adapter
 
 Separate buffer ownership from queue length. Jobs should retain small metadata,
 not each reserve maximum decode scratch while waiting. For the serial service,

@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Host-side correspondence for emitted Compact strip references.
+   Host-side correspondence for emitted Chunk strip references.
    Copyright (C) 2026 Joseph Black
 */
 #ifndef PVR_REFERENCE_IR_H

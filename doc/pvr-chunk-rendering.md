@@ -1,6 +1,6 @@
-# Compact-model rendering
+# Chunk model rendering
 
-The immediate and prepared compact-model emitters are bounded bridges between
+The immediate and prepared Chunk model emitters are bounded bridges between
 admitted model streams and KOS PVR geometry sinks. They are deliberately
 emitters, not a retained renderer: the application still owns the scene,
 active list, materials, textures, model storage, animation state, preparation
@@ -45,7 +45,7 @@ needs rejection telemetry can count it in its caller-owned state.
 
 ## Material and texture boundary
 
-Compact texture records contain an asset identifier and sampling intent, not a
+Chunk texture records contain an asset identifier and sampling intent, not a
 complete KOS texture surface. They do not specify a VRAM pointer, dimensions,
 pixel format, mip layout, or ownership. Guessing those fields would make model
 data control unrelated memory.
@@ -80,7 +80,7 @@ caller cannot silently submit a correctly decoded alpha material into an
 incompatible active list. Applications render mixed authored opacity as three
 explicit passes, each with a binding context compiled for its list.
 
-The compact stream deliberately does not override the caller's texture
+The Chunk stream deliberately does not override the caller's texture
 environment. A textured pass that expects material or vertex alpha to modulate
 texture alpha should compile its base context with an alpha-modulating texture
 environment; replacement and other environments remain valid explicit
@@ -115,7 +115,7 @@ callback.
 `pvr_environment_map_uv()` converts one normalized view-space normal into the
 standard KOS top-left-origin sphere-map coordinates. The allocation-free
 `pvr_chunk_environment_map_binding_t` adapter makes that kernel directly
-usable with the ordinary compact-model emitter while preserving its two
+usable with the ordinary Chunk model emitter while preserving its two
 callbacks and one opaque-data argument.
 
 The adapter builds an inverse-transpose normal matrix from the caller's
@@ -144,7 +144,7 @@ RGB for `oargb`; the offset color's ignored alpha byte remains zero.
 The optional distance cue linearly interpolates two caller-selected factors
 over a world-space view-distance interval and multiplies only diffuse alpha.
 It therefore composes with application blending and fog choices instead of
-turning either one into model-owned state. Compact immediate and draw-cache
+turning either one into model-owned state. Chunk immediate and draw-cache
 callbacks can build samples from decoded or deformed position/normal data and
 write the returned `argb` and `oargb` directly. The original minimal Lambert
 function remains available when none of this policy is required.
@@ -179,7 +179,7 @@ still pass their own callbacks directly to every emitter and cache path.
 
 ## UV encoding policy
 
-The compact stream has three signed UV encodings with an explicit density and
+The Chunk stream has three signed UV encodings with an explicit density and
 range order. Signed UV10 is the default: it uses 6.10 fixed point for roughly
 `[-32, 32)` with 1/1024 steps. Signed UV8 uses 8.8 fixed point for roughly
 `[-128, 128)` with 1/256 steps when wider tiling is required. A finite
@@ -238,7 +238,7 @@ For content that does not need topology-exact boundaries,
 `pvr_toon_ramp_init()` admits a small borrowed lookup ramp once and
 `pvr_toon_ramp_apply()` performs a logarithmic per-vertex lookup without
 revalidating it. Base and offset colors have independent optional modulation
-arrays, so a compact renderer can quantize diffuse bands and highlight bands
+arrays, so a Chunk renderer can quantize diffuse bands and highlight bands
 without allocating storage or changing the model grammar. This is explicitly
 a throughput policy: endpoint colors may be interpolated across a primitive.
 The prepared geometric emitters remain the exact choice when a threshold must
@@ -260,7 +260,7 @@ cache, resolved-strip workspace, profile, material header, list, and scene all
 remain caller-owned.
 
 Silhouette outlines use a separate inverted-shell pass rather than changing
-the compact model grammar. `pvr_toon_outline_expand()` provides checked normal
+the Chunk model grammar. `pvr_toon_outline_expand()` provides checked normal
 extrusion, using SH4ZAM vector math on Dreamcast, while
 `pvr_chunk_model_cache_emit_outline()` composes that operation with prepared
 deformation, smooth or flat-shaded normal policy, frustum clipping, and the
@@ -288,7 +288,7 @@ prior strip was emitted. `pvr_chunk_render_result_t` and the sink's emitted
 counter then describe the complete valid prefix. A callback returning a
 negative value should set errno; the emitter uses `EIO` if it did not.
 
-The ordinary compact-model path intentionally fails with `ENOTSUP` during
+The ordinary Chunk model path intentionally fails with `ENOTSUP` during
 preflight for record families that need a different material or topology
 contract:
 
@@ -299,7 +299,7 @@ contract:
 These records are not skipped or approximated. Deferred polygon capture/draw
 controls are classified by `pvr_chunk_model_info_t` as requiring polygon
 canonicalization; they describe cross-hierarchy execution ordering rather than
-a reusable submesh inside one compact model. Importers must evaluate their
+a reusable submesh inside one Chunk model. Importers must evaluate their
 complete deformation dependency and emit ordinary strips. KOS deliberately
 does not create a second runtime polygon cache beside prepared draw caches.
 
@@ -322,7 +322,7 @@ parameter record.
 ## Frustum policy
 
 `pvr_chunk_model_emit_clipped()` and its prepared-plan variant make clipping a
-per-call choice for ordinary compact strips. Both first classify the retained
+per-call choice for ordinary Chunk strips. Both first classify the retained
 model sphere. An outside model returns before touching either stream, while an
 inside model stays on the ordinary strip emitter. An intersecting model is
 expanded into independent winding-correct triangles under one of three
@@ -357,7 +357,7 @@ reversal flag, so independent modifier packets preserve strip winding.
 Each nonempty volume record is one logical modifier volume. Every triangle but
 the last receives `PVR_MODIFIER_OTHER_POLY`; the last receives the caller's
 validated include or exclude mode. List, culling, and final-mode policy are
-explicit in `pvr_chunk_modifier_config_t` because the compact topology record
+explicit in `pvr_chunk_modifier_config_t` because the Chunk topology record
 does not own PVR list policy. For current or buffered output, each checked
 32-byte header and 64-byte triangle is published as one 96-byte operation.
 Memory sinks receive only projected `pvr_modifier_vol_t` packets.
@@ -386,9 +386,9 @@ matrix. Callbacks execute synchronously on the caller's thread. They may use
 application asset tables, but must not mutate the active model, workspace, or
 sink. The emitter retains no pointer after return.
 
-## Compact-model closure and extension boundary
+## Chunk model closure and extension boundary
 
-The Compact runtime and its core host compiler are closed at the API and
+The Chunk runtime and its core host compiler are closed at the API and
 emulator-validation level. No required model-format, deformation, rendering,
 animation, hierarchy, or cell-sprite feature remains from this audit. Further
 work belongs to one of two explicit categories: physical-hardware validation,

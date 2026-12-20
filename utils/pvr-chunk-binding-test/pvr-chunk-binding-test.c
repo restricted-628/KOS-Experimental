@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model resource-binding contract tests.
+   Host-side Chunk model resource-binding contract tests.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -516,7 +516,7 @@ static void test_render_policy_binding(void) {
     assert(vertex.u == 0.5f && vertex.v == 0.75f);
     assert(vertex.argb == UINT32_C(0x7a806030));
     {
-        /* Compact exponent encoding is 1 + the stored byte. Preserve the
+        /* Chunk exponent encoding is 1 + the stored byte. Preserve the
            selected runtime SH4ZAM response through material color packing. */
         volatile float cosine = 1.0f;
         volatile float exponent = 1.0f + state.specular_exponent;
@@ -1258,6 +1258,6 @@ int main(void) {
     test_environment_binding();
     test_render_policy_binding();
     test_residency_binding();
-    puts("PVR compact resource-binding tests passed");
+    puts("PVR Chunk resource-binding tests passed");
     return 0;
 }

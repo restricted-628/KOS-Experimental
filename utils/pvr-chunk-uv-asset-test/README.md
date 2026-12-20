@@ -1,4 +1,4 @@
-# Compact UV source codec tests
+# Chunk UV source codec tests
 
 Run `make test` for the default GNU17 host lane. The shared host-test policy
 also supports GCC `HOST_CSTD=c23 HOST_PEDANTIC=-pedantic` and Clang
@@ -13,7 +13,7 @@ The suite checks:
   repaired-CRC invalid fields, NaN coordinates and trailing data.
 - Multiple sources, shared layer bindings, lookup gaps, dense source ranges,
   capacity/alias rejection and untouched outputs on failure.
-- PML1 entry/model/count validation against real admitted Compact models.
+- PML1 entry/model/count validation against real admitted Chunk models.
 - Final-reference provenance resolution against literal signed UV8/UV10,
   float-UV and untextured strips. Shared positions retain distinct corner
   tags; reversed strips retain raw order. Late index/tag errors, count and

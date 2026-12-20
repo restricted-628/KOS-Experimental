@@ -1,4 +1,4 @@
-/* Move a prepared cone across a host-cooked Compact room. */
+/* Move a prepared cone across a host-cooked Chunk room. */
 #include <kos.h>
 #include <dc/pvr_chunk_cache_asset.h>
 #include <dc/pvr/pvr_txr.h>
@@ -18,7 +18,7 @@ static pvr_chunk_cache_draw_t room;
 static pvr_poly_hdr_t header;
 
 #define CHECK(expr) do { if(!(expr)) { \
-    printf("COMPACT SPOTLIGHT FAIL line %d: %s (errno %d)\n", __LINE__, #expr, errno); \
+    printf("CHUNK SPOTLIGHT FAIL line %d: %s (errno %d)\n", __LINE__, #expr, errno); \
     fflush(stdout); return -1; } } while(0)
 
 /* w = 1 + z/4. Keep the screen center fixed as depth changes. */
@@ -137,7 +137,7 @@ int main(void) {
     spot.cutoff_cos = .8f;
     CHECK(draw(&spot, &display, NULL, NULL) == 0);
     CHECK(pvr_wait_render_done() == 0);
-    puts("COMPACT SPOTLIGHT ROOM PASS");
+    puts("CHUNK SPOTLIGHT ROOM PASS");
     fflush(stdout);
     for(;;) {
         unsigned tick = timer_ms_gettime64() % 4000;

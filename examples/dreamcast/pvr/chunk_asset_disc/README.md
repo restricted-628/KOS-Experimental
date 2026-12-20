@@ -1,6 +1,6 @@
-# Direct-disc compact-model asset benchmark
+# Direct-disc Chunk model asset benchmark
 
-This example compares the two native input paths for a compressed compact-
+This example compares the two native input paths for a compressed Chunk
 model asset:
 direct GD-DMA into system RAM, and direct GD-DMA into a caller-owned GAPS
 SRAM lease followed by timed G2-DMA into system RAM. It performs no BIOS

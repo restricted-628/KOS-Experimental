@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Explicit compact-model skinning example.
+   Explicit Chunk model skinning example.
    Copyright (C) 2026 Joseph Black
 */
 

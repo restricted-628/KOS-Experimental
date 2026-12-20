@@ -1,6 +1,6 @@
-# Compact volume assets
+# Chunk volume assets
 
-This example opens one pointer-free compact volume section, validates its
+This example opens one pointer-free Chunk volume section, validates its
 indices against an admitted model, and iterates the section through the same
 triangle decoder used by modifier-volume rendering. The retained three-word
 triangle payload demonstrates application-defined collision metadata.

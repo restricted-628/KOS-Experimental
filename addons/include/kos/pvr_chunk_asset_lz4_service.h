@@ -5,7 +5,7 @@
 */
 
 /** \file    kos/pvr_chunk_asset_lz4_service.h
-    \brief   Optional cooperative service for incremental compact-asset decode.
+    \brief   Optional cooperative service for incremental Chunk asset decode.
 
     This adapter is a separate object in liblz4. The synchronous and manually
     stepped decoders do not reference the fiber runtime, create a thread, or

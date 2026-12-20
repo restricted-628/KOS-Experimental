@@ -1,7 +1,7 @@
-# Explicit compact-model skinning
+# Explicit Chunk model skinning
 
 This example binds one canonical four-joint influence record to every vertex
-in a prepared compact model. It builds the sparse constant-time pose lookup,
+in a prepared Chunk model. It builds the sparse constant-time pose lookup,
 canonical deformation source, and ordinary-strip draw cache once in
 caller-owned storage, then samples a four-joint palette for 120 frames. The
 three vertices have one, two, and four active influences. Joints rotate around
@@ -17,7 +17,7 @@ before the frame loop; changing vertex values and arithmetic remain checked. The
 draw cache resolves each retained original model index through that pose,
 shades from the deformed normal, projects its already assembled PVR-native
 vertex run, and emits the triangle through the established PVR list sink.
-Neither compact stream is reparsed in the frame loop.
+Neither Chunk stream is reparsed in the frame loop.
 The immutable cache is admitted once with
 `pvr_chunk_model_cache_draw_prepare()`; frames use
 `pvr_chunk_model_cache_draw_emit()` so static cache metadata is not rescanned.
@@ -42,7 +42,7 @@ The first console line identifies the palette and record size: 104 bytes per
 original joint or 84 per compact joint on the tested builds. Each executable
 stores only its selected prepared representation, but both retain the source
 4x4 and normal arrays to demonstrate the palette importer. This is not the
-direct compact hierarchy/palette producer; see
+direct Chunk hierarchy/palette producer; see
 [`chunk_scene`](../chunk_scene/README.md) for that integration.
 
 Before every draw, an independent double-precision oracle evaluates analytic

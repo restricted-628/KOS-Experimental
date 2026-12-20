@@ -943,6 +943,7 @@ INPUT                  = $(KOS_BASE)/include \
                          $(KOS_BASE)/addons/libkosdec/tools/README.md \
                          $(KOS_BASE)/addons/liblz4/README.md \
                          $(KOS_BASE)/addons/libvq/README.md \
+                         $(KOS_BASE)/addons/libPVR/README.md \
                          $(KOS_BASE)/addons/libsh4der/COVERAGE.md \
                          $(KOS_BASE)/addons/libsh4der/README.md \
                          $(KOS_BASE)/addons/libsh4zam/README.md \

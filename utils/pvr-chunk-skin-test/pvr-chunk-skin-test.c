@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact-model skin binding tests.
+   Host-side Chunk model skin binding tests.
    Copyright (C) 2026 Joseph Black
 */
 

@@ -5,19 +5,19 @@ routing aid, not permission for broad changes. Owning lane: **Graphics + storage
 
 ## Scope and entry points
 
-Compact/cell asset formats, resource bindings, texture layout/residency and
+Chunk/cell asset formats, resource bindings, texture layout/residency and
 conversion/inspection tools. The dedicated [LZ4 addon lane](lz4-addon.md) owns
 the compressor and decode/service adapters; this lane owns their asset-format
 and rendering integration contracts.
 
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_asset_io.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_cache_asset.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_resource_asset.c`
-- `kernel/arch/dreamcast/hardware/pvr/pvr_chunk_texture_asset.c`
+- `addons/libPVR/src/pvr_chunk_asset.c`
+- `addons/libPVR/src/pvr_chunk_asset_io.c`
+- `addons/libPVR/src/pvr_chunk_cache_asset.c`
+- `addons/libPVR/src/pvr_chunk_resource_asset.c`
+- `addons/libPVR/src/pvr_chunk_texture_asset.c`
 - Standalone PTX1 archives and AFS integration in `utils/pvrtex/ptx.py`,
   `dc/pvr_texture_archive.h` and [the archive guide](../pvr-texture-archives.md)
-- `kernel/arch/dreamcast/hardware/pvr/pvr_texture_residency.c`
+- `addons/libPVR/src/pvr_texture_residency.c`
 - `addons/liblz4`
 - `addons/libvq` host texture encoder and the `utils/pvrtex` frontends
 - `utils/pvr-model-convert`

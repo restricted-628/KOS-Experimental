@@ -15,7 +15,7 @@ uint32_t sh4der_kos_receiver_rgb(const sh4der_colour_pal_t *material, uint8_t am
                                  const sh4der_psm_raster_t *raster, const float position[3], float bias,
                                  bool pcf);
 
-/* Model-indexed colours borrowed for a Compact draw. Only base RGB changes. */
+/* Model-indexed colours borrowed for a Chunk draw. Only base RGB changes. */
 typedef struct sh4der_kos_receiver {
     const uint32_t *rgb;
     size_t count;

@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side canonical scene representation for compact assets.
+   Host-side canonical scene representation for Chunk assets.
    Copyright (C) 2026 Joseph Black
 */
 

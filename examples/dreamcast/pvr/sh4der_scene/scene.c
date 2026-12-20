@@ -1,4 +1,4 @@
-/* Compact receivers, a directional shadow map and a ticket-owned impact atlas. */
+/* Chunk receivers, a directional shadow map and a ticket-owned impact atlas. */
 #include <kos.h>
 #include <dc/pvr/pvr_texture_heap.h>
 #include <sh4der_kos_scene.h>

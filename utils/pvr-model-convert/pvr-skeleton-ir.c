@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact skeleton serializer.
+   Host-side Chunk skeleton serializer.
    Copyright (C) 2026 Joseph Black
 */
 

@@ -135,6 +135,6 @@ int main(void) {
                 PVR_GEOMETRY_VERTEX_CANONICAL, NULL) == -1 && errno == EINVAL);
     assert(memcmp(before, &plan, sizeof(before)) == 0);
 
-    puts("COMPACT ROUTED LIGHTING PACKETS PASS");
+    puts("CHUNK ROUTED LIGHTING PACKETS PASS");
     return 0;
 }

@@ -28,7 +28,7 @@ int sh4der_kos_torch_prepare(sh4der_kos_torch_plan_t *out,
    z_boost>z_carve>0; out aligned32/disjoint, capacity in vertices. Submit cached
    overlay MULTIPLY header + first136, then BOOST header + next170 via one TR
    sink. Separate reciprocal depths preserve autosort order. Failure preserves
-   output. Public near_at can compose the existing Compact base_prepare hook. */
+   output. Public near_at can compose the existing Chunk base_prepare hook. */
 int sh4der_kos_torch_mesh(const sh4der_kos_torch_plan_t *plan,
     float power, float carve, float z_carve, float z_boost,
     pvr_vertex_t *out, size_t capacity);

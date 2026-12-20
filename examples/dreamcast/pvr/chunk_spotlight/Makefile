@@ -19,7 +19,7 @@ HOST_SHIMS = $(KOS_BASE)/utils/pvr-chunk-render-test/include
 
 .PHONY: host-test
 host-test:
-	$(MAKE) -C $(KOS_BASE)/utils/sh4der-compact-test spotlight-test
+	$(MAKE) -C $(KOS_BASE)/utils/sh4der-chunk-effects-test spotlight-test
 
 HOST_PVR = $(KOS_BASE)/addons/libPVR/src
 HOST_CODEC = $(addprefix $(HOST_PVR)/,pvr_chunk_model.c pvr_chunk_render.c \

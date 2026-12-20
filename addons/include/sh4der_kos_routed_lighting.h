@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Prepared directional lighting for an admitted two-volume Compact draw. */
+   Prepared directional lighting for an admitted two-volume Chunk draw. */
 #ifndef SH4DER_KOS_ROUTED_LIGHTING_H
 #define SH4DER_KOS_ROUTED_LIGHTING_H
 

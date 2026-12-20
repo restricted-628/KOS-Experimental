@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Original Compact/posed-shadow regression. Copyright (C) 2026 Joseph Black. */
+   Original Chunk/posed-shadow regression. Copyright (C) 2026 Joseph Black. */
 #include <kos.h>
 #include <dc/pvr_chunk_skin.h>
 #include <dc/pvr_skin_prepared.h>
@@ -121,7 +121,7 @@ int main(void) {
         CHECK(sh4der_kos_frame_read(&frame,&ticket,1,samples,NULL,4800,&id)==0);
         unsigned count=0,sumx=0,min=65535,max=0;for(unsigned y=0;y<60;++y)for(unsigned x=0;x<80;++x){unsigned p=samples[y*80+x];if(p){++count;sumx+=x;if(p<min)min=p;if(p>max)max=p;}}
         unsigned center=samples[30*80+40];float centroid=count?(float)sumx/count:0;
-        printf("COMPACT pass=%u count=%u center=%04x min=%04x max=%04x centroid=%.3f\n",pass,count,center,min,max,(double)centroid);
+        printf("CHUNK pass=%u count=%u center=%04x min=%04x max=%04x centroid=%.3f\n",pass,count,center,min,max,(double)centroid);
         CHECK(count>500);
         if(pass==0){CHECK(center==0xffff);base_count=count;base_center=centroid;}
         if(pass==1)CHECK(center<0xffff && min<max && count==base_count);
@@ -133,7 +133,7 @@ int main(void) {
         if(pass==8)CHECK(center>0 && center<0x7bef);
         if(pass==9)CHECK(count>blade_count);
     }
-    pvr_txr_surface_release(&target);pvr_shutdown();puts("RESULT: PASS (SH4DER Compact poses)");return 0;
+    pvr_txr_surface_release(&target);pvr_shutdown();puts("RESULT: PASS (SH4DER Chunk poses)");return 0;
 fail:
     if(initialized)pvr_shutdown();
     return 1;

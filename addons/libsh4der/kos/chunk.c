@@ -135,7 +135,7 @@ static unsigned near_fan(ksma_strips_t *s, float z, pvr_vertex_t *out) {
         if(a == z || ((a < z) != (b < z) && (dz < 0x1p-62f || dz > 0x1p63f)))
             ordinary = false;
     }
-    /* Compact starts the fan at the cut on edge 2->0, if present.
+    /* Chunk starts the fan at the cut on edge 2->0, if present.
        KSMA emits the first inside vertex before its outgoing cut. Start
        at the last outside vertex or keep the original fan diagonal. */
     if(ordinary && (!s->codes[s->clipped[0]] || s->codes[s->clipped[2]])) {

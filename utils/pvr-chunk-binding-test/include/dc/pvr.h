@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-test PVR declarations for compact resource binding.
+   Host-test PVR declarations for Chunk resource binding.
    Copyright (C) 2026 Joseph Black
 */
 

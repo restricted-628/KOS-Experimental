@@ -1,4 +1,4 @@
-# Compact scene admission tests
+# Chunk scene admission tests
 
 `make test` uses the shared GNU17 host policy. Strict GCC C23 and Clang C2x lanes
 are selectable with `HOST_CSTD` and `HOST_PEDANTIC=-pedantic`. After sourcing the

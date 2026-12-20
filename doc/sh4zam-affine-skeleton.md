@@ -27,7 +27,7 @@ there are no allocations. Admission checks finite components and the exact
 affine bottom row `[0, 0, 0, 1]`. Perspective matrices are rejected, not silently
 truncated or approximately classified. Use the original 4x4 API for them.
 
-The compact hierarchy producer requires a nonempty parent-before-child tree
+The Chunk hierarchy producer requires a nonempty parent-before-child tree
 (multiple roots and interleaved subtrees are supported). It evaluates hidden
 nodes and honors translation/rotation/scale suppression. Prune-children flags
 are rejected at preparation: a partial render traversal cannot provide a
@@ -137,7 +137,7 @@ suite runs the same admission, binding, decoding, preparation and deformation
 code without the renderer. See the
 [fixed-four comparison](../examples/dreamcast/pvr/chunk_skin/README.md#compact-palette-comparison).
 This example demonstrates the importer from sampled 4x4 palettes, not the
-direct compact hierarchy producer used by `chunk_scene`.
+direct Chunk hierarchy producer used by `chunk_scene`.
 
 The synthetic `sh4zam/integration/skin-bench.elf` now includes a
 `compact+weights` application lane for both fixed-four and variable-span plans,
@@ -165,7 +165,7 @@ roots, nonunit quaternions, root shear/reflection, negative/nonuniform and zero
 scale. They also cover copied topology, rejected pruning, boundary overlap,
 late invalid TRS/overflow, empty publication on failure, workspace reuse, and
 compact matrices aligned to four bytes but not eight or thirty-two.
-Compact skinning is compared against the existing prepared consumer over the
+Chunk skinning is compared against the existing prepared consumer over the
 same 24 poses, including importer/direct-builder agreement, strided inputs,
 in-place operation, repeated/shared spans, zero weights, late invalid sources,
 arithmetic overflow, collapsed normals, normalized-to-zero positive weights,
@@ -192,7 +192,7 @@ Validation recorded across these integration passes:
 - Compact-palette pass: dedicated and 144-frame compact grid/clipping ELFs
   passed both interpreter and dynarec. The default clipping variant passed
   dynarec again. Existing deformation tests passed the four compiler/language
-  lanes and sanitizers; Compact skin asset and skin benchmark regressions passed.
+  lanes and sanitizers; Chunk skin asset and skin benchmark regressions passed.
 - Fixed-four compact pass: dedicated, deformation, and twelve-case benchmark
   suites passed all four compiler/language lanes and Clang ASan/UBSan. The
   final inlined SH-4 build passed the dedicated suite in interpreter and

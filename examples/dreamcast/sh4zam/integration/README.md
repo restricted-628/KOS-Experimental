@@ -78,10 +78,10 @@ retain independent XMTRX matrices across two cooperative transfers. Lightweight
 fibers remain the default for applications that do not need this preservation.
 
 The test also exercises the checked camera builders, frustum classification,
-clipping, canonical vertex projection, and bounded compact-model emission
+clipping, canonical vertex projection, and bounded Chunk model emission
 through their SH4ZAM target paths. It verifies that the caller's prior XMTRX
 matrix is restored after complete and rejected geometry projection and remains
-untouched by compact-model and one-off camera/frustum operations.
+untouched by Chunk model and one-off camera/frustum operations.
 
 It additionally builds and admits an ordinary draw cache, compares its output
 byte-for-byte with the checked immediate path, and rejects both a NaN produced
@@ -89,7 +89,7 @@ by a per-frame callback and zero homogeneous W without publishing a strip.
 XMTRX is checked after each successful or rejected admitted draw. Success adds:
 
 ```text
-Admitted Compact draw, rejection, XMTRX: PASS
+Admitted Chunk draw, rejection, XMTRX: PASS
 ```
 
 The shared wire fixture compares checked/admitted output, callback counts,
@@ -199,7 +199,7 @@ validation that does not provide a debug console.
 
 On 2026-08-23, the camera, frustum, geometry, and fiber paths produced the
 expected result in Flycast with both the SH-4 interpreter and dynarec. The
-compact-model extension subsequently passed in Flycast on 2026-09-08 with
+Chunk model extension subsequently passed in Flycast on 2026-09-08 with
 explicit interpreter and dynarec selections after the clean GCC 16.2.0 KOS
 build incorporating official master through `33c6e0ba`. Both runs printed the
 then-current 0.8 result, covering model emission and matrix restoration as well as the

@@ -1,6 +1,6 @@
-# Compact PVR model streams
+# Chunk model streams
 
-KOS compact models separate vertex data from polygon state. Vertex records use
+KOS Chunk models separate vertex data from polygon state. Vertex records use
 32-bit words; polygon records use 16-bit words. Both streams are explicitly
 bounded and end with a terminal record, so consumers never have to discover a
 length by reading past caller-owned memory.
@@ -97,7 +97,7 @@ writes the caller-owned sparse-page lookup. `pvr_chunk_skin_source_build()`
 then decodes positions, normals, and floating influences once into an exact
 32-byte-aligned caller workspace. The resulting source feeds
 `pvr_chunk_skin_apply()` for each sampled joint palette without reparsing the
-compact vertex stream. The operation uses the existing bounded deformation
+Chunk vertex stream. The operation uses the existing bounded deformation
 kernel and its SH4ZAM target path.
 
 A completed `pvr_chunk_skin_pose_t` retains the binding and dense deformed
@@ -215,7 +215,7 @@ checked for overflow, overlap, and natural word alignment before it is exposed.
 
 Raw sections are borrowed directly when the container address permits it. A
 compressed or unaligned section is materialized into exact caller-owned
-workspace, CRC-checked, and then passed through the normal complete compact-
+workspace, CRC-checked, and then passed through the normal complete Chunk
 model admission boundary. The core container API allocates nothing and does
 not create a thread, fiber, callback worker, or decompression dependency.
 
@@ -279,7 +279,7 @@ PCM2 container when a content pipeline intends to append optional sections;
 it composes with raw or LZ4-framed vertex storage and always writes the `PMT1`
 model table. The converter reopens, cross-validates, and loads either output
 through the runtime parser before publishing the file.
-When PCM2 input polygon data contains compact volume records, the converter
+When PCM2 input polygon data contains Chunk volume records, the converter
 also writes a `PVL1` volume-data section automatically. The host serializer
 copies the admitted records exactly, and the converter reloads the resulting
 section and binds every expanded triangle back to the model before publishing
@@ -530,7 +530,7 @@ or caller-owned geometry output.
 ordinary one-volume strips. It performs a complete support and capacity
 preflight, decodes persistent polygon state, assembles canonical vertices in
 caller-owned workspace, projects them through the checked SH4ZAM-backed
-geometry path, and emits through an existing sink. Compact texture identifiers
+geometry path, and emits through an existing sink. Chunk texture identifiers
 are resolved explicitly by a caller callback because the stream does not own
 the texture surface, layout, or VRAM address. See `pvr-chunk-rendering.md` for
 the state, callback, default-vertex, and failure contracts.
@@ -548,7 +548,7 @@ of the frame loop with `pvr_chunk_model_cache_query()` and
 32-byte-aligned caller-owned footprint. The build walks an admitted prepared
 model once and retains decoded strip state, assembled PVR-native vertices,
 canonical position/normal pairs, and original model indices. The completed
-cache does not retain or read either compact source stream.
+cache does not retain or read either Chunk source stream.
 
 `pvr_chunk_model_cache_emit()` copies one already assembled strip at a time to
 the caller's maximum-strip workspace, optionally resolves a skin, morph, or

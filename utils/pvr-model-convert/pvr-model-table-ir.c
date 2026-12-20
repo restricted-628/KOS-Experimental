@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side compact model-table serializer.
+   Host-side Chunk model-table serializer.
    Copyright (C) 2026 Joseph Black
 */
 

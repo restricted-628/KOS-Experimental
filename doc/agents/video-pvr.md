@@ -8,8 +8,8 @@ routing aid, not permission for broad changes. Owning lane: **Graphics**.
 Scanout/mode policy, PVR scene/TA/ISP/TSP state, render tickets, DMA submission and reservations.
 
 - `kernel/arch/dreamcast/hardware/video.c`
-- `kernel/arch/dreamcast/hardware/video_mode.c`
-- `kernel/arch/dreamcast/hardware/video_raster.c`
+- `kernel/arch/dreamcast/hardware/pvr/video_mode.c`
+- `kernel/arch/dreamcast/hardware/pvr/video_raster.c`
 - `kernel/arch/dreamcast/hardware/biosfont.c`
 - `kernel/arch/dreamcast/hardware/pvr/pvr_scene.c`
 - `kernel/arch/dreamcast/hardware/pvr/pvr_dma.c`

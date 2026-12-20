@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Host-side source to compact PVR model converter.
+   Host-side source to Chunk model converter.
    Copyright (C) 2026 Joseph Black
 
    The source boundary is intentionally narrower than OBJ as a whole. Vertex
@@ -1323,7 +1323,7 @@ static bool gltf_emissive_active(const cgltf_material *material) {
 static int gltf_emissive_sampler(const cgltf_texture *texture,
                                  pvr_chunk_texture_state_t *state) {
     const cgltf_sampler *sampler = texture ? texture->sampler : NULL;
-    state->filter = 1; /* Compact filter encoding: nearest=0, bilinear=1. */
+    state->filter = 1; /* Chunk filter encoding: nearest=0, bilinear=1. */
     state->mipmap_adjust = 4;
     if(!sampler)
         return 0;
@@ -1343,7 +1343,7 @@ static int gltf_emissive_sampler(const cgltf_texture *texture,
     state->filter = min == cgltf_filter_type_nearest ? 0 : 1;
     const cgltf_wrap_mode wraps[2] = {sampler->wrap_s, sampler->wrap_t};
     for(unsigned axis = 0; axis < 2; ++axis) {
-        /* Compact/PVR clamp and flip fields use U=2, V=1. */
+        /* Chunk/PVR clamp and flip fields use U=2, V=1. */
         unsigned bit = 2u >> axis;
         if(wraps[axis] == cgltf_wrap_mode_clamp_to_edge)
             state->uv_clamp |= bit;
@@ -3694,7 +3694,7 @@ static int validate_texture_policy(const source_model_t *model) {
         else
             saw_textured = 1;
     }
-    /* Compact texture state persists, so there is no implicit transition back
+    /* Chunk texture state persists, so there is no implicit transition back
        to untextured rendering after the first texture record. */
     if(saw_textured && saw_untextured) {
         errno = EILSEQ;
@@ -7458,7 +7458,7 @@ static int write_c_model(FILE *file, const char *symbol,
            "_Static_assert(sizeof(uint32_t) == 4, "
            "\"compact vertex words require 32 bits\");\n"
            "_Static_assert(sizeof(uint16_t) == 2, "
-           "\"compact polygon words require 16 bits\");\n\n") < 0 ||
+           "\"Chunk polygon words require 16 bits\");\n\n") < 0 ||
        write_c_array(file, symbol, "vertex_words", streams->vertex_words,
                      streams->vertex_word_count, sizeof(uint32_t)) < 0 ||
        write_c_array(file, symbol, "polygon_words", streams->polygon_words,

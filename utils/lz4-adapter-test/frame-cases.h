@@ -270,7 +270,7 @@ static void frame_boundary_test(void) {
             frame_case("declared content length", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
         }
     }
-    /* A zero-length frame is valid for generic LZ4F but not a Compact section. */
+    /* A zero-length frame is valid for generic LZ4F but not a Chunk section. */
     section = frame_fixture(frame, sizeof(frame), data, 0, false, 3, false, NULL);
     frame_case("empty section", section, NULL, NULL, 0, EINVAL, 0, 0);
     for(size_t size = 1; size <= 8; ++size) {

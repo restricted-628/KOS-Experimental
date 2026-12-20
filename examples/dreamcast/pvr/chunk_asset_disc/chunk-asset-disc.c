@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   Direct-disc compact-model asset benchmark.
+   Direct-disc Chunk model asset benchmark.
    Copyright (C) 2026 Joseph Black
 */
 
@@ -145,7 +145,7 @@ int main(int argc, char **argv) {
 
     (void)argc;
     (void)argv;
-    puts("Direct-disc compact-model asset benchmark");
+    puts("Direct-disc Chunk model asset benchmark");
     if(locate_asset(&fad, &asset_bytes) < 0) {
         printf("CHUNK-ASSET-DISC: SKIP %s is unavailable\n",
                CHUNK_ASSET_PATH);

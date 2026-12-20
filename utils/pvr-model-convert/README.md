@@ -1,7 +1,7 @@
-# Compact PVR Model Converter
+# Chunk model Converter
 
 `pvr-model-convert` converts a deliberately bounded Wavefront OBJ or glTF 2.0
-source into the little-endian streams consumed by KOS's compact-model runtime.
+source into the little-endian streams consumed by KOS's Chunk model runtime.
 The generated model and every optional section are admitted by the exact
 runtime validators before temporary output is published.
 
@@ -124,7 +124,7 @@ earlier corner has forced fallback; failure leaves the selection unchanged.
 
 Every CLI conversion now retains a compiler-private reference map until its
 output streams are released. Each emitted strip reference records its authored
-triangle/corner and expected position index. After emission, the real Compact
+triangle/corner and expected position index. After emission, the real Chunk
 decoder verifies those indices and fills the strip ordinal, reversed flag,
 UV-presence flag and decoded UV pair. This accounts for signed quantization,
 joined strips and record splitting without changing any output-file bytes.
@@ -295,13 +295,13 @@ and allocate nothing.
 `--cooked-cache` adds a pointer-free `PCC1` ordinary prepared-cache section to
 PCM2. The converter builds it through the target cache planner, serializes it,
 reopens it, and materializes it before publishing the asset. It is opt-in
-because it trades additional file size for avoiding compact-stream traversal
+because it trades additional file size for avoiding Chunk stream traversal
 and indexed vertex assembly after loading. Runtime storage remains caller-owned
 and texture identifiers are rebound normally; no host pointer, `size_t`, or
 VRAM address is stored. The option requires both `--emit-asset` and
 `--section-directory`.
 
-If an admitted polygon stream contains compact volume records, PCM2 also
+If an admitted polygon stream contains Chunk volume records, PCM2 also
 receives a pointer-free `PVL1` volume-data section. The host tool preserves the
 original triangle, quad, strip, winding, and user-word representation, reloads
 it through the target parser, and verifies every index against the model. No

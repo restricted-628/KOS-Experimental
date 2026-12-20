@@ -5,7 +5,7 @@
 */
 
 /** \file    kos/pvr_chunk_asset_lz4.h
-    \brief   LZ4 Frame decoder for compact-model asset sections.
+    \brief   LZ4 Frame decoder for Chunk model asset sections.
 */
 
 #ifndef __KOS_PVR_CHUNK_ASSET_LZ4_H
@@ -59,7 +59,9 @@ typedef struct pvr_chunk_asset_lz4_limits {
 } pvr_chunk_asset_lz4_limits_t;
 
 /** \brief Initializer for the converter's 64 KiB independent-block profile. */
-#define PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS {65536, 131076, 1}
+#define PVR_CHUNK_ASSET_LZ4_LIMITS {65536, 131076, 1}
+/* Source compatibility with the original profile name. */
+#define PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS PVR_CHUNK_ASSET_LZ4_LIMITS
 
 /** \brief Inspect a frame header without allocating scratch or decoding data.
 
@@ -148,7 +150,7 @@ int pvr_chunk_asset_lz4_state_get_progress(
 void pvr_chunk_asset_lz4_state_destroy(
     pvr_chunk_asset_lz4_state_t *state);
 
-/** \brief Decode exactly one LZ4 Frame compact-model section.
+/** \brief Decode exactly one LZ4 Frame Chunk model section.
 
     Pass this function directly as pvr_chunk_asset_decoder_t. The callback
     context may be NULL for a frame without a dictionary, or point to one

@@ -26,8 +26,8 @@ C23 `-pedantic` lane. Compilers that still spell the final language mode
 - [**makeip**](makeip/): Generates Initial Program bootstrap files (IP.BIN)
 - [**naomibintool**](naomibintool/): Builds a NAOMI ROM from ELF or BIN files
 - [**naominetboot**](naominetboot/): Uploads a program to a NAOMI NetDIMM
-- [**pvr-model-convert**](pvr-model-convert/): Converts an explicit triangulated OBJ subset into bounded compact PVR model streams
-- [**pvr-model-inspect**](pvr-model-inspect/): Validates bounded compact PVR model streams and reports their structure
+- [**pvr-model-convert**](pvr-model-convert/): Converts an explicit triangulated OBJ subset into bounded Chunk model streams
+- [**pvr-model-inspect**](pvr-model-inspect/): Validates bounded Chunk model streams and reports their structure
 - [**rdtest**](rdtest/): A PC-based romdisk driver for testing KOS romdisk filesystem code
 - [**scramble**](scramble/): Scrambles Dreamcast binaries to prepare for loading from disc
 - [**version**](version/): A utility to write the KallistiOS version to the header of project files

@@ -64,7 +64,7 @@ individually valid headers forms a correct accumulation recipe.
 
 The remaining parts of items 2-6 are distinct deliverables, not completed
 features. The existing
-animation, deformation, cells, particles, compact-model caches, and math
+animation, deformation, cells, particles, Chunk model caches, and math
 bridges remain the basis for them. General scene ownership and game-specific
 policies belong above the current runtime.
 
@@ -88,7 +88,7 @@ work or allocation and does not change the default lightweight fiber mode.
   linker traces selected the bundled headers and bundled archive.
 - Both SH4ZAM examples rebuilt. The integration example printed PASS in
   Flycast with explicit interpreter and dynarec configurations, covering
-  camera, frustum, geometry, compact-model emission, and fiber matrix state.
+  camera, frustum, geometry, Chunk model emission, and fiber matrix state.
 - The rebuilt KOS archive contains the new atomic-flag helpers, and its
   module-export archive contains the stack-protector exports.
 
@@ -235,7 +235,7 @@ Validation for this fixture:
 - Unrelated host suites and physical-console tests were not run for this
   fixture. It is not a performance benchmark or a general scene graph.
 
-## September 10: Compact resource inputs for material recipes
+## September 10: Chunk resource inputs for material recipes
 
 Added `pvr_chunk_material_resolve_context()` to expose the checked polygon
 context and compile flags through the existing resource resolver. One shared
@@ -279,7 +279,7 @@ Existing unlit and environment-map vertex policies are reused, not replaced.
 
 Added `pvr_material_compile_lightmap()` and
 `pvr_material_compile_emissive()` over the established checked context,
-secondary-buffer, and canonical-geometry recipe path. Compact resource
+secondary-buffer, and canonical-geometry recipe path. Chunk resource
 contexts feed both directly, with separate sampling flags for each input.
 The existing three-step recipe layout and previous role values are unchanged.
 No model format, asset importer, startup allocation, service or global state
@@ -299,7 +299,7 @@ Validation:
   GNU17/strict C2x (eight runs). Recipe ASan/UBSan passed. Tests cover both
   input masks, opacity/intensity endpoints and intermediates, RGB saturation,
   preserved alpha, two input rejection paths, aliases and unchanged outputs.
-  Compact binding regressions also passed GCC 14 strict C23 and Clang GNU17.
+  Chunk binding regressions also passed GCC 14 strict C23 and Clang GNU17.
 - KOS, the SH-4 recipe test and both example modes built with GCC 16.2.0.
   Both APIs are present in kernel/module-export archives. Focused Doxygen
   groups both APIs correctly; only the omitted parent group warns.
@@ -323,7 +323,7 @@ fixtures are still separate work. This does not claim complete graphics parity.
 
 ## September 12: authored unlit materials
 
-The first authored material role now travels from glTF import through Compact
+The first authored material role now travels from glTF import through Chunk
 streams, ordinary/two-volume prepared admission, portable cooked caches and
 standard resource/policy bindings. `PVR_CHUNK_STRIP_UNLIT` uses the formerly
 reserved strip bit `0x80`; no model/cache structures or container layouts grow.
@@ -378,7 +378,7 @@ an explicit lightmap/emission role, RGB tint and two affine UV rows. It is
 runtime metadata, not a serialized asset record and not an allocation added
 to every model or strip. Applications associate it with their selected draw.
 
-`pvr_chunk_material_resolve_layer()` reuses a previously resolved Compact
+`pvr_chunk_material_resolve_layer()` reuses a previously resolved Chunk
 surface and the existing texture table, then calls the checked layer recipe
 compiler. Sampling and mip bias remain independent across inputs. The
 matching vertex helper preserves command/position/depth exactly while mapping
@@ -398,7 +398,7 @@ Validation:
   unsupported filtering, and unchanged outputs on compiler rejection.
 - Full KOS and both material-example modes build with GCC 16.2.0. Kernel and
   module-export archives contain both APIs. Focused Doxygen groups them with
-  the Compact bindings; only the omitted parent group warns.
+  the Chunk bindings; only the omitted parent group warns.
 - The layered example compares all four recipes with independent explicit
   contexts and checks nonidentity UV mapping plus position/depth preservation.
   It passes packet and submission checks in Flycast interpreter and dynarec.
@@ -639,7 +639,7 @@ The PUV1 codec stores full-model per-reference binary32 coordinate sources and
 sorted PML1-entry-to-source bindings. Layers can share a source without copying
 its coordinates; distinct sources can target the same model. The source order
 matches the runtime UV path before reversed-strip winding correction. PML1's
-existing bytes, Compact streams and prepared-cache layouts remain unchanged.
+existing bytes, Chunk streams and prepared-cache layouts remain unchanged.
 
 Seven exported APIs query, write, admit, look up, inspect, decode and validate
 these sections. Serialization preflights every source and binding before
@@ -834,7 +834,7 @@ upgrade, separate KOS installation or sound scope expansion was needed here.
 The CLI converter now keeps a host-only provenance record for every emitted
 strip reference. Its authored triangle/corner and expected position index are
 captured at the same point as geometry emission, including the newly appended
-corner of each joined triangle. After writing the streams, the actual Compact
+corner of each joined triangle. After writing the streams, the actual Chunk
 decoder verifies the map and supplies strip ordinals, reversed flags and final
 decoded canonical UVs. It does not repeat the quantization formula.
 

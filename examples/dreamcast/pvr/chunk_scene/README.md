@@ -1,4 +1,4 @@
-# Multi-model Compact scene integration
+# Multi-model Chunk scene integration
 
 This companion to `chunk_asset` compiles an authored glTF scene into PCM2 at
 build time. It joins existing model-table, hierarchy, skeleton, general-skin,

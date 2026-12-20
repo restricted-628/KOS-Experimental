@@ -1,7 +1,7 @@
-# Compact PVR Model Inspector
+# Chunk model Inspector
 
 `pvr-model-inspect` validates the two bounded streams consumed by KOS's
-compact-model runtime and prints deterministic structural statistics. It links
+Chunk model runtime and prints deterministic structural statistics. It links
 the runtime parser directly, so the host check and target admission rules do
 not drift apart.
 

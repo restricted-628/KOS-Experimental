@@ -74,17 +74,17 @@ evaluates lighting or adds a second specular contribution.
 Both layer compilers inherit the surface's geometry/depth/flat-or-Gouraud
 policy and retain only the auxiliary texture description. No texture identity
 is assigned a global role: the application chooses which draw input is a
-lightmap or emission layer. Existing Compact models, prepared geometry,
+lightmap or emission layer. Existing Chunk models, prepared geometry,
 caller-owned texture tables and UV callbacks provide those inputs. This does
 not yet admit glTF emissive texture roles or add auxiliary texture-role metadata
 to asset files. Authored unlit base-color materials are supported separately by
-the Compact converter and standard policy bindings; they do not implicitly
+the Chunk converter and standard policy bindings; they do not implicitly
 create a multipass recipe.
 
 Surface and bump steps may use different UVs and colors but must reproduce
 the same positions, depth, winding and clipped coverage. Resolve vertices can
 reuse either canonical vertex buffer. Existing cell, tile-map, geometry and
-Compact emitters can provide that geometry; the recipe does not introduce a
+Chunk emitters can provide that geometry; the recipe does not introduce a
 second transform or deformation implementation. Prepare deformed/clipped
 geometry once where possible, then replay it with the required attributes.
 

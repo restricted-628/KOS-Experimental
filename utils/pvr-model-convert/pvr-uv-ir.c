@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Host-side UV mapping for Compact asset compilation.
+   Host-side UV mapping for Chunk asset compilation.
    Copyright (C) 2026 Joseph Black
 */
 #include "pvr-uv-ir.h"

@@ -1,10 +1,10 @@
-# Serialized Compact material layers
+# Serialized Chunk material layers
 
 PML1 associates an existing lightmap/emission layer with a contiguous range of
 source strips in one model. A shared texture can have different roles, sampling,
 UV transforms and tints in different draws. Texture identity is not material
 identity. The codec, model-range admission, explicit PCM2 scene loading and
-texture residency preparation share the existing Compact pipeline. Independent
+texture residency preparation share the existing Chunk pipeline. Independent
 UV storage, renderer/cache binding and explicit scene loading are implemented.
 Auxiliary glTF import remains rejected until the host compiler preserves the
 complete texture, UV and material meaning. Required meaning must not be silently
@@ -115,7 +115,7 @@ still need their own validation.
 ## Independent runtime coordinates
 
 `dc/pvr_chunk_uv.h` now supplies a caller-owned runtime UV source for ordinary
-Compact strips. Query the model's strip/reference counts, supply one finite
+Chunk strips. Query the model's strip/reference counts, supply one finite
 `pvr_chunk_uv_t` per authored strip corner, and initialize a caller-owned strip
 index. The index and UV array are borrowed, never allocated or attached to a
 model automatically. On SH-4 the arrays cost eight bytes per corner and twelve
@@ -188,7 +188,7 @@ The exact size is `32 + count * 64`, representable in `size_t` and uint32.
 | 4 | 4 | First source-strip ordinal |
 | 8 | 4 | Nonzero strip count |
 | 12 | 2 | Wire role: 1 lightmap, 2 emission |
-| 14 | 2 | 13-bit Compact texture identifier |
+| 14 | 2 | 13-bit Chunk texture identifier |
 | 16 | 1 | Nearest/bilinear filter |
 | 17 | 1 | Supersampling boolean |
 | 18 | 1 | UV flip |
