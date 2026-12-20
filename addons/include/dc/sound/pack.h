@@ -46,6 +46,37 @@ int snd_pack_select(snd_pack_t *pack, snd_asset_type_t type, uint8_t group,
                     uint8_t variation, uint32_t choice, snd_asset_t *asset);
 int snd_pack_release(snd_asset_t *asset);
 
+typedef struct snd_pack_request {
+    uint32_t id;
+    snd_asset_type_t type;
+} snd_pack_request_t;
+
+/** Borrow a typed set, for example a bank, sequence and DSP program. Supply
+    count distinct zeroed asset slots. On failure no new loans remain. Keep
+    the set through the final use by every consumer. Release validates all
+    slots against the same owner before returning any loan. */
+int snd_pack_get_set(snd_pack_t *, const snd_pack_request_t *, snd_asset_t *, size_t count);
+int snd_pack_release_set(snd_pack_t *, snd_asset_t *, size_t count);
+
+/** Borrowed view of a multi-unit map (SMLT 2 or 0x101). Bank payloads
+    are opaque. Keep the source image immutable and any containing pack
+    loan live through the last use. No transfer or hardware registration. */
+typedef struct snd_multiunit {
+    const uint8_t *image;
+    uint32_t version, count;
+} snd_multiunit_t;
+
+typedef struct snd_multiunit_bank {
+    char type[5];
+    uint32_t number, address, capacity, bytes;
+    const uint8_t *data;
+} snd_multiunit_bank_t;
+
+int snd_multiunit_open(snd_multiunit_t *, const void *image, size_t bytes);
+/** A map-only reservation returns NULL data and zero bytes. Addresses
+    describe the original map. Never use them as KOS transfer destinations. */
+int snd_multiunit_bank(const snd_multiunit_t *, unsigned index, snd_multiunit_bank_t *);
+
 typedef struct snd_pack_load {
     uint8_t *buffer;
     snd_asset_reader_t read;

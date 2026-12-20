@@ -20,6 +20,14 @@ typedef struct snd_control_point {
 int snd_control_eval(const snd_control_point_t *table, size_t count, uint32_t key,
                      snd_control_point_t *result);
 
+/** Project a mono source into stereo. Degrees wrap clockwise from forward,
+    with +90 at right. Distance fades linearly to silence at range. Behind
+    the listener cutoff falls to half at 180 degrees. Pass the unmodified
+    source each time. Returns a position byte for a centered spatial DSP
+    module, or -1 on invalid input. No hardware writes. */
+int snd_spatial_project(const snd_control_point_t *source, int degrees,
+                        uint32_t distance, uint32_t range, snd_control_point_t *out);
+
 /** Submit one evaluated point. The template supplies the effect bus, filter
     enable, resonance and envelope rates. The selected cutoff is constant
     across all five filter levels. Use only on exclusive raw channels. */
@@ -114,6 +122,74 @@ int snd_event_take(snd_events_t *queue, snd_event_t *event);
 /** Invoke a handler in the caller's thread, at most budget times. */
 size_t snd_events_dispatch(snd_events_t *queue, size_t budget,
                            void (*handler)(void *, const snd_event_t *), void *user);
+
+/** One DLS connection not baked into a static ABK zone. */
+typedef struct snd_modulation {
+    uint8_t bank, program, drum, key_low, key_high, velocity_low, velocity_high;
+    uint16_t source, control, destination, transform;
+    int32_t scale;
+} snd_modulation_t;
+
+typedef struct snd_note {
+    uint8_t bank, program, drum, key, velocity;
+} snd_note_t;
+
+/** Supply the current source value after the indicated transform in signed
+    Q15 (-32768..32768). Return -1 for an unavailable source or transform.
+    Control inputs are requested separately with transform zero. */
+typedef int (*snd_modulation_read_t)(void *user, uint16_t source, uint16_t transform,
+                                     int32_t *value);
+
+/** Sum matching routes for a note and destination in signed Q16 DLS units.
+    Source zero means unity. On error the output remains unchanged. Run at
+    control rate between renders. This does not change the resident ARM bank. */
+int snd_modulation_eval(const snd_modulation_t *, size_t count, const snd_note_t *,
+                        uint16_t destination, snd_modulation_read_t, void *user,
+                        int32_t *result);
+
+/** A subscription receives only the named source, session and generation.
+    Bindings are immutable during dispatch. All callbacks run on the caller
+    thread and may post new events for a later dispatch. Never consume or
+    recursively dispatch the same queue inside a callback. */
+typedef struct snd_subscription {
+    uint32_t source, session, generation;
+    void (*handler)(void *, const snd_event_t *);
+    void *user;
+} snd_subscription_t;
+
+/** Drain at most budget of the events present at entry. Invoke every matching
+    subscriber in order. Count unmatched events separately from queue overflow.
+    Returns events consumed, or -1 before draining on invalid bindings. */
+int snd_events_route(snd_events_t *, size_t budget, const snd_subscription_t *,
+                     size_t count, unsigned *unmatched);
+
+/** Timed raw MIDI data. The generator inserts F0 at a start and omits
+    the SMF F7 escape tag. The payload itself carries any terminating F7. */
+typedef struct snd_midi_block {
+    uint32_t tick, bytes;
+    const uint8_t *data;
+} snd_midi_block_t;
+
+typedef struct snd_midi_cursor {
+    const snd_midi_block_t *blocks;
+    size_t count, index;
+    uint32_t session, port, generation, offset, pending;
+    uint64_t tick;
+} snd_midi_cursor_t;
+
+/** Arm fresh storage against one exclusive direct music port. Keep the blocks
+    immutable through the last receipt. Re-arm only after retiring pending I/O. */
+int snd_midi_arm(snd_midi_cursor_t *, const snd_midi_block_t *, size_t count,
+                 uint32_t session, unsigned port, uint32_t generation);
+/** Prepare up to three bytes for AICA_MUSIC_WIRE_OUTPUT. Returns 1 for a
+    packet (repeated until accepted), 0 if none due, -1 on error. Check
+    index == count for completion. Never interleave another MIDI producer. */
+int snd_midi_prepare(snd_midi_cursor_t *, uint64_t tick, uint32_t args[4]);
+/** Advance only after a successful matching terminal firmware receipt.
+    Busy leaves the same packet ready for retry. Queue admission does not
+    imply transmission or reception by a device. */
+int snd_midi_accepted(snd_midi_cursor_t *, uint32_t session, unsigned port,
+                      uint32_t generation);
 
 __END_DECLS
 #endif

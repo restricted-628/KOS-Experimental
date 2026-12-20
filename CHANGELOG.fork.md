@@ -8,6 +8,18 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — libSND playback, recording and spatial DSP
+
+- Mix layered effects and music, dispatch cue markers, schedule MIDI data
+  and record WAV output. Rebuild libSND and callers that allocate
+  `snd_mix_voice_t` together because the voice layout changed.
+- Raise the stream handle limit from 4 to 16. Available channels, sound RAM
+  and polling time still limit simultaneous playback.
+- Add four- and eight-source spatial DSP presets, host audition, multi-unit
+  maps and instrument controls to the [audio tools](doc/manual/audio.md).
+- Extend the sound project and add a voice command example that matches
+  isolated sounds against recorded templates.
+
 ## 2026-12-20 — Dual-stack host networking
 
 - Add IPv4 and IPv6 loopback to normal networking and allow local sockets

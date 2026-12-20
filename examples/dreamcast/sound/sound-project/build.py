@@ -20,9 +20,12 @@ with tempfile.TemporaryDirectory() as directory:
                                      for i in range(22050)))
     spec = {"assets": [{"id": 1, "name": "CHORD", "type": "stems",
                          "tracks": ["low.wav", "high.wav"]},
-                       {"id": 2, "name": "HIT", "type": "wave", "source": "low.wav"}]}
+                       {"id": 2, "name": "HIT", "type": "wave", "source": "low.wav",
+                        "markers": [{"frame": 0, "text": "start"},
+                                    {"frame": 3307, "text": "midpoint"}]}]}
     (work / "pack.json").write_text(json.dumps(spec))
     subprocess.run([sys.executable, utils / "aica/aica.py", "pack",
                     work / "pack.json", work / "out"], check=True)
     subprocess.run([utils / "bin2c/bin2c", work / "out/sounds.ksp", "sounds.h", "sounds"], check=True)
-    shutil.copyfile(work / "out/cues.h", "cues.h")
+    for header in ("cues.h", "markers.h"):
+        shutil.copyfile(work / "out" / header, header)

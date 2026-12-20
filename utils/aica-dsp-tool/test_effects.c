@@ -4,47 +4,8 @@
 #include <string.h>
 static unsigned long checks;
 #define CHECK(x) do { ++checks;if(!(x)) { fprintf(stderr,"line%d: %s\n",__LINE__,#x);abort(); } } while(0)
-static int64_t div_floor(int64_t n,int64_t d) { return n>=0?n/d:-((-n+d-1)/d); }
-static int32_t clip(int64_t n) { return (int32_t)(n>8388607?8388607:(n < -8388608?-8388608:n)); }
+#include "dsp_model.h"
 static int32_t multiply(int32_t n,int coefficient) { return (int32_t)div_floor((int64_t)n*coefficient,4096); }
-typedef struct {
-    int16_t memory[65536];int32_t temporary[128],input_memory[32],output[16];
-    unsigned counter;
-} model_t;
-/* Original selected-subset scheduling model. NOT a hardware emulator. Decode
-   fields independently and reject operations outside the emitted subset. */
-static void sample(model_t *m,const snd_dsp_program_t *p,const int32_t *inputs) {
-    int64_t accumulator=0;
-    int32_t yregister=0,pending[4]={0};
-    unsigned step,mask=(8192u<<(unsigned)p->ring_size)-1;
-    for(step=0;step<128;step++) {
-        const uint16_t *w=p->steps[step].word;
-        unsigned ira=(w[1]>>7)&63,tra=(w[0]>>9)&127;
-        unsigned ysel=(w[1]>>13)&3;
-        int32_t input=ira<32?m->input_memory[ira]:inputs[ira];
-        int32_t temporary=m->temporary[(m->counter+tra)&127];
-        int64_t b=(w[2]&2)?0:((w[2]&1)?accumulator:temporary);
-        int coefficient=p->coefficients[step];
-        int32_t shifted=clip(accumulator),x=(w[1]&0x8000)?input:temporary;
-        CHECK(ira<=49 && (ysel==1 || ysel==2) && !(w[2]&0x80f0));
-        CHECK(!(w[3]&0x01ff) && !(w[0]&1) && !(w[1]&1));
-        if(coefficient>=32768) coefficient-=65536;
-        coefficient=ysel==1?coefficient/8:(int)div_floor(yregister,2048);
-        if(w[1]&0x40) m->input_memory[(w[1]>>1)&31]=pending[step&3];
-        if(w[2]&8) yregister=input;
-        if(w[2]&4) b=-b;
-        accumulator=div_floor((int64_t)x*coefficient,4096)+b;
-        if(w[0]&0x100) m->temporary[(m->counter+((w[0]>>1)&127))&127]=shifted;
-        if(w[2]&0x6000) {
-            unsigned address=(p->addresses[(w[3]>>9)&63]+m->counter)&mask;
-            CHECK((step&1) && (w[3]&0x8000));
-            if(w[2]&0x2000) pending[(step+2)&3]=(int32_t)m->memory[address]*256;
-            if(w[2]&0x4000) m->memory[address]=(int16_t)div_floor(shifted,256);
-        }
-        if(w[2]&0x1000) m->output[(w[2]>>8)&15]=(int32_t)div_floor(shifted,256);
-    }
-    m->counter=(m->counter-1)&mask;
-}
 static uint32_t rng=0x9188abcd;
 static uint32_t random_word(void) { rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return rng; }
 static void delay_case(aica_dsp_delay_t *parameters,unsigned frames) {
@@ -72,7 +33,7 @@ static void delay_case(aica_dsp_delay_t *parameters,unsigned frames) {
             if(++position[i]==line->delay_samples) position[i]=0;
         }
         expected=(int32_t)div_floor(clip((int64_t)wet+multiply(input,parameters->dry_q12)),256);
-        sample(model,&image,inputs);
+        CHECK(sample(model,&image,inputs)==0);
         for(i=0;i<16;i++) CHECK(model->output[i]==(i==parameters->output?expected:0));
     }
     for(i=0;i<parameters->count;i++) free(history[i]);free(model);
@@ -132,7 +93,7 @@ static void modulation(void) {
         inputs[modulator]=((int32_t)(random_word()&65535)-32768)*256;
         if(carrier<32) m->input_memory[carrier]=inputs[carrier];
         if(modulator<32) m->input_memory[modulator]=inputs[modulator];
-        sample(m,&p,inputs);
+        CHECK(sample(m,&p,inputs)==0);
         int32_t expected=(int32_t)div_floor(clip(multiply(inputs[carrier],
             (int)div_floor(inputs[modulator],2048))),256);
         for(j=0;j<16;j++) CHECK(m->output[j]==(j==output?expected:0));

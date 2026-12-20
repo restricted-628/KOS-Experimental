@@ -21,7 +21,7 @@ gmake -C utils/pvr-model-convert
 | Height maps | [dcbumpgen](dcbumpgen/) | PVR bump maps |
 | TrueType, OpenType or X11 fonts | [font2txf](font2txf/README.md), [gentexfont](gentexfont/) | TXF texture fonts |
 | Blender geometry | [Blender exporter](blender/) | C source |
-| ARM services, DSP presets and sound assets | [AICA constructor](../doc/manual/audio.md#construct-an-audio-project) | Checked firmware, DSP images, sound packs and cue IDs |
+| ARM services, DSP presets and sound assets | [AICA constructor](../doc/manual/audio.md#construct-an-audio-project) | Verified firmware bundles, DSP images and previews, multi-unit maps, sound packs and cue IDs |
 | WAV or ADPCM audio | [wav2adpcm](wav2adpcm/) | Converted audio samples |
 | Instruments and music | [Bank tools](aica-bank-tool/README.md), [sequence tools](aica-sequence-tool/README.md) | Resources for the AICA music system |
 | DSP steps and parameters | [DSP tools](aica-dsp-tool/README.md) | AICA DSP program data |

@@ -75,7 +75,17 @@ def firmware(modules, dest):
             raise ValueError("image changed after validation")
         for name in ("stream.drv", "prog.elf", "prog.map"):
             shutil.copyfile(build / name, dest / name)
-    report.update(modules=sorted(modules), features=hex(mask))
+    report.update(modules=sorted(modules), features=hex(mask),
+                  artifacts={name: hashlib.sha256((dest / name).read_bytes()).hexdigest()
+                             for name in ("stream.drv", "prog.elf", "prog.map")})
+    (dest / "profile.h").write_text(
+        "#pragma once\n#include <dc/sound/sound.h>\n"
+        f"#define AICA_PROFILE_FEATURES {mask:#x}u\n"
+        f"#define AICA_PROFILE_BYTES {len(image)}u\n"
+        f'#define AICA_PROFILE_SHA256 "{report["image_sha256"]}"\n'
+        "static inline uint32_t aica_profile_missing(const snd_driver_status_t *s) {\n"
+        "    return AICA_PROFILE_FEATURES & ~s->features;\n}\n")
+    report["artifacts"]["profile.h"] = hashlib.sha256((dest / "profile.h").read_bytes()).hexdigest()
     return report
 
 
@@ -88,6 +98,36 @@ def unique(pairs):
     return result
 
 
+def verify(directory, rebuild):
+    """Check the local bundle without executing any supplied object or flags."""
+    report = json.loads((directory / "manifest.json").read_text(), object_pairs_hook=unique)
+    if not isinstance(report, dict) or not isinstance(report.get("artifacts"), dict):
+        raise ValueError("expected a firmware bundle with artifact hashes")
+    for name in ("stream.drv", "prog.elf", "prog.map", "profile.h"):
+        digest = hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        if digest != report["artifacts"].get(name):
+            raise ValueError(f"firmware bundle mismatch in {name}")
+    modules = report.get("modules")
+    if not isinstance(modules, list) or any(not isinstance(m, str) or m not in MODULES for m in modules):
+        raise ValueError("unknown firmware modules")
+    mask = 0x2f83f
+    for name in modules:
+        mask |= MODULES[name][0]
+    if (modules != sorted(set(modules)) or hex(mask) != report.get("features") or
+            report["artifacts"]["stream.drv"] != report.get("image_sha256") or
+            (directory / "stream.drv").stat().st_size != report.get("image_bytes")):
+        raise ValueError("inconsistent firmware manifest")
+    if rebuild:
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh = firmware(modules, Path(tmp))
+            for key in ("image_sha256", "features", "end", "headroom", "all_c_frames",
+                        "helper_reserve", "music_bytes", "sequence_bytes"):
+                if fresh[key] != report.get(key):
+                    raise ValueError(f"current firmware build differs at {key}")
+    return dict(modules=modules, features=hex(mask), rebuilt=rebuild,
+                image_sha256=report["image_sha256"])
+
+
 def build(args):
     dest = args.output.resolve()
     if dest.exists():
@@ -96,13 +136,22 @@ def build(args):
         directory = Path(staging)
         if args.action == "firmware":
             report = firmware(args.modules, directory)
+        elif args.action == "audition":
+            import programs
+            report = programs.audition(ROOT, args, directory)
+        elif args.action == "mlt-unpack":
+            import multiunit
+            report = multiunit.unpack(args.source, directory)
         elif args.action == "preview":
             import project
             report = project.preview(args.source, args.id, directory, args.frames)
         else:
             import programs
             spec = json.loads(args.source.read_text(), object_pairs_hook=unique)
-            if args.action == "pack":
+            if args.action == "mlt-pack":
+                import multiunit
+                report = multiunit.pack(spec, args.source.parent, directory)
+            elif args.action == "pack":
                 import project
                 report = project.build(spec, args.source.parent, directory)
             else:
@@ -131,9 +180,27 @@ def main():
     preview.add_argument("id", type=int)
     preview.add_argument("output", type=Path)
     preview.add_argument("--frames", type=int, default=480000)
+    for action, help_text in (("mlt-unpack", "split a multi-unit into map and banks"),
+                              ("mlt-pack", "build a multi-unit from a JSON map")):
+        command = sub.add_parser(action, help=help_text)
+        command.add_argument("source", type=Path)
+        command.add_argument("output", type=Path)
+    audition = sub.add_parser("audition", help="render native DSP returns to stereo WAV")
+    audition.add_argument("source", type=Path)
+    audition.add_argument("input", type=Path)
+    audition.add_argument("output", type=Path)
+    audition.add_argument("--left", type=int, default=32)
+    audition.add_argument("--right", type=int, default=33)
+    audition.add_argument("--tail", type=int, default=0)
+    verify_cmd = sub.add_parser("verify", help="check a firmware bundle and optionally reproduce its image")
+    verify_cmd.add_argument("source", type=Path)
+    verify_cmd.add_argument("--rebuild", action="store_true")
     args = parser.parse_args()
     try:
-        build(args)
+        if args.action == "verify":
+            print(json.dumps(verify(args.source, args.rebuild), indent=2))
+        else:
+            build(args)
     except (ValueError, OSError, wave.Error, EOFError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

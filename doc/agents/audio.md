@@ -8,8 +8,8 @@ routing aid, not permission for broad changes. Owning lane: **AICA audio**.
 ARM command firmware, SH-4 transport, sound RAM, playback/DSP, PCM streams and bounded ADX support.
 
 - `kernel/arch/dreamcast/sound`
-- `addons/libSND` and `addons/include/dc/sound` — SH-4 software voices, packs, scene controls, cache, markers and stems. The kernel retains hardware and transfer ownership.
-- `utils/aica` — firmware profiles, DSP construction, music client build rules and sound packs. See [audio projects](../manual/audio.md#construct-an-audio-project) and `tests/sound-project-test`.
+- `addons/libSND` and `addons/include/dc/sound` — SH-4 voices, buses, engine layers, recording, packs, scene controls, cache, markers and stems. The kernel retains hardware and transfer ownership.
+- `utils/aica` — firmware profiles and verification, DSP construction and audition, music clients and group transport, multi-unit maps and sound packs. See [audio projects](../manual/audio.md#construct-an-audio-project) and `tests/sound-project-test`.
 - `snd_gdstream.c` and `dc/sound/gdstream.h` — direct READ2 playback, coordinated with [G1](disc-g1.md). Exercise `make playback` in `examples/dreamcast/cdrom/direct-aica`.
 - `kernel/arch/dreamcast/hardware/spu.c`
 - `kernel/arch/dreamcast/hardware/spu_request.c`

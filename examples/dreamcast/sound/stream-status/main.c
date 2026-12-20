@@ -14,6 +14,7 @@
 
 #include <kos.h>
 #include <dc/sound/stream.h>
+#include <dc/sound/sound.h>
 
 #define STREAM_BUFFER_BYTES 32768
 #define RUN_TIME_MS         1200
@@ -49,6 +50,65 @@ static void *stream_callback(snd_stream_hnd_t handle, int requested,
     return supplied ? callback_buffer : NULL;
 }
 
+/* Exercise independent rings before testing underrun recovery. */
+static void *silence(snd_stream_hnd_t handle, int requested, int *received) {
+    (void)handle;
+    *received = requested;
+    return callback_buffer;
+}
+
+static int check_capacity(void) {
+    snd_stream_hnd_t handles[SND_STREAM_MAX + 1];
+    snd_stream_config_t config;
+    uint32_t available = snd_mem_available();
+    unsigned count = 0;
+    int error = 0;
+
+    if(snd_stream_config_init(&config) < 0)
+        return -1;
+    config.channels = 2;
+    config.sample_rate = 8000;
+    while(count <= SND_STREAM_MAX) {
+        snd_stream_hnd_t h = snd_stream_alloc(silence, 8192);
+        if(h == SND_STREAM_INVALID) {
+            if(count != SND_STREAM_MAX || errno != ENOSPC)
+                error = errno ? errno : EIO;
+            break;
+        }
+        handles[count++] = h;
+        if(count > SND_STREAM_MAX || snd_stream_start_ex(h, &config) < 0) {
+            error = count > SND_STREAM_MAX ? EPROTO : (errno ? errno : EIO);
+            break;
+        }
+    }
+    uint64_t start = timer_ms_gettime64();
+    while(!error && timer_ms_gettime64() - start < 600) {
+        for(unsigned i = 0; i < count; ++i) {
+            if(snd_stream_poll_ex(handles[i]) < 0) {
+                error = errno ? errno : EIO;
+                break;
+            }
+        }
+        thd_sleep(5);
+    }
+    while(count) {
+        snd_stream_status_t s;
+        snd_stream_hnd_t h = handles[--count];
+        if(!error && (snd_stream_get_status(h, &s) < 0 || !s.played_bytes ||
+                      s.source_bytes <= 2 * 8192))
+            error = EPROTO;
+        if(snd_stream_destroy_ex(h, 1000) < 0)
+            error = errno ? errno : EIO;
+    }
+    if(error || snd_mem_available() != available) {
+        errno = error ? error : EPROTO;
+        return -1;
+    }
+    printf("Stream capacity PASS (%d stereo rings, refill, ENOSPC, release)\n",
+           SND_STREAM_MAX);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     snd_stream_config_t config;
     snd_stream_status_t status;
@@ -63,6 +123,11 @@ int main(int argc, char **argv) {
     if(snd_stream_init_ex(2, STREAM_BUFFER_BYTES) < 0) {
         perror("snd_stream_init_ex");
         return EXIT_FAILURE;
+    }
+
+    if(check_capacity() < 0) {
+        perror("stream capacity");
+        goto shutdown;
     }
 
     stream = snd_stream_alloc(stream_callback, STREAM_BUFFER_BYTES);
@@ -152,8 +217,10 @@ int main(int argc, char **argv) {
     result = EXIT_SUCCESS;
 
 destroy:
-    if(stream != SND_STREAM_INVALID && snd_stream_destroy_ex(stream, 1000) < 0)
+    if(stream != SND_STREAM_INVALID && snd_stream_destroy_ex(stream, 1000) < 0) {
         perror("snd_stream_destroy_ex");
+        result = EXIT_FAILURE;
+    }
 shutdown:
     snd_stream_shutdown();
     return result;

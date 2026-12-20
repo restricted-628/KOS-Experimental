@@ -3,6 +3,7 @@
 #include <string.h>
 #include <dc/sound/mixer.h>
 #include "cues.h"
+#include "markers.h"
 
 static ptrdiff_t read_at(void *p, uint64_t at, void *dst, size_t n) {
     if(at < 20 || at >= 24 || !n) return 0;
@@ -10,7 +11,58 @@ static ptrdiff_t read_at(void *p, uint64_t at, void *dst, size_t n) {
     return 1;
 }
 
+static void marker_lists(snd_pack_t *pack) {
+    snd_mix_voice_t voice;
+    snd_events_t queue = {0};
+    snd_mixer_t mixer;
+    snd_event_t e;
+    int16_t samples[16];
+    assert(!snd_mixer_init(&mixer, &voice, 1, 22050, 7, &queue));
+    uint32_t key = snd_mixer_cue(&mixer, pack, SND_CUE_PING, 1);
+    assert(key && !snd_mixer_markers(&mixer, key, snd_markers_PING, 4));
+    assert(snd_mixer_markers(&mixer, key, NULL, 1) < 0);
+    assert(snd_mixer_markers(&mixer, key, snd_markers_PING, 4097) < 0);
+    assert(snd_mixer_markers(&mixer, key, (snd_marker_t[]){{2,0},{1,1}}, 2) < 0);
+    assert(snd_mixer_markers(&mixer, key, (snd_marker_t[]){{3,0}}, 1) < 0);
+    assert(!snd_mixer_loop(&mixer, key, 1, 3));
+    assert(!snd_mixer_set(&mixer, key, &(snd_mix_settings_t){88200,255,128,0}, 0));
+    /* A single output frame crosses 0,1,2,1. The following crosses 2,1,2,1. */
+    assert(snd_mixer_render(&mixer, samples, NULL, 2) == 2);
+    const unsigned ids[] = {0,1,2,3,1,2, 3,1,2,3,1,2};
+    for(unsigned i = 0; i < sizeof(ids)/sizeof(*ids); ++i) {
+        assert(snd_event_take(&queue, &e) == 1 && e.id == ids[i] && e.position == i/6);
+        assert(e.source == SND_CUE_PING && e.session == 7 && e.generation == key);
+    }
+    assert(!queue.count && voice.wraps == 3 && voice.at == 2);
+    assert(!snd_mixer_loop(&mixer, key, 0, 2));
+    assert(!snd_mixer_set(&mixer, key, &(snd_mix_settings_t){11025,255,128,0}, 0));
+    assert(snd_mixer_render(&mixer, samples, NULL, 1) == 1);
+    assert(!snd_mixer_markers(&mixer, key, snd_markers_PING, 4));
+    assert(snd_mixer_render(&mixer, samples, NULL, 4) == 4);
+    assert(queue.count == 4 && !queue.dropped);
+    assert(snd_event_take(&queue, &e) == 1 && e.id == 0 && e.position == 2);
+    assert(snd_event_take(&queue, &e) == 1 && e.id == 1 && e.position == 4);
+    assert(snd_event_take(&queue, &e) == 1 && e.id == 2 && e.position == 4);
+    assert(snd_event_take(&queue, &e) == 1 && e.id == 0 && e.position == 6);
+    assert(!snd_mixer_markers(&mixer, key, NULL, 0));
+    assert(snd_mixer_render(&mixer, samples, NULL, 3) == 3 && !queue.count);
+
+    snd_marker_t many[60] = {0};
+    assert(!snd_mixer_markers(&mixer, key, many, 60));
+    assert(snd_mixer_render(&mixer, samples, NULL, 1) == 1);
+    assert(queue.count == SND_EVENTS_CAPACITY && queue.dropped == 60-SND_EVENTS_CAPACITY);
+    queue.dropped = UINT32_MAX-1;
+    assert(snd_mixer_render(&mixer, samples, NULL, 4) == 4 && queue.dropped == UINT32_MAX);
+    assert(!snd_mixer_marker(&mixer, key, 0, 0) && !voice.markers);
+    assert(!snd_mixer_markers(&mixer, key, many, 60));
+    assert(snd_mixer_cue(&mixer, pack, SND_CUE_PING, 1) && !voice.markers);
+    assert(snd_mixer_markers(&mixer, key, many, 60) < 0 && errno == ESTALE);
+    snd_mixer_stop_all(&mixer);
+    assert(!pack->borrows);
+}
+
 void mixing(snd_pack_t *pack) {
+    marker_lists(pack);
     snd_mix_voice_t voices[2];
     snd_events_t events = {0};
     snd_mixer_t mixer;

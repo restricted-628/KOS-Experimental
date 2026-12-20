@@ -17,7 +17,7 @@ dsp-build-sanitize: $(SOURCES) $(HEADERS)
 	$(CC) $(CFLAGS) $(INCLUDES) -fsanitize=address,undefined -fno-omit-frame-pointer $(SOURCES) -o $@
 
 EFFECT_SOURCES = test_effects.c dsp_effects.c dsp_build.c $(DREAMCAST)/sound/snd_dsp_program.c
-effects-test: $(EFFECT_SOURCES) dsp_effects.h $(HEADERS)
+effects-test: dsp_model.h $(EFFECT_SOURCES) dsp_effects.h $(HEADERS)
 	$(CC) $(CFLAGS) $(INCLUDES) $(EFFECT_SOURCES) -o $@
-effects-sanitize: $(EFFECT_SOURCES) dsp_effects.h $(HEADERS)
+effects-sanitize: dsp_model.h $(EFFECT_SOURCES) dsp_effects.h $(HEADERS)
 	$(CC) $(CFLAGS) $(INCLUDES) -fsanitize=address,undefined -fno-omit-frame-pointer $(EFFECT_SOURCES) -o $@

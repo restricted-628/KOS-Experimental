@@ -84,6 +84,8 @@ int snd_mixer_init(snd_mixer_t *m, snd_mix_voice_t *voices, unsigned count,
 static void retire(snd_mix_voice_t *v) {
     if(v->loan.owner) snd_pack_release(&v->loan);
     v->active = false;
+    v->markers = NULL;
+    v->marker_count = 0;
     v->clip.data = NULL;
     v->clip.read = NULL;
     v->clip.user = v->clip.cache = NULL;
@@ -147,6 +149,8 @@ static void change(snd_mixer_t *m, snd_mix_voice_t *v, const snd_mix_settings_t 
     ramp(&v->left, left, n);
     ramp(&v->right, right, n);
     ramp(&v->send, level(s->send, false), n);
+    ramp(&v->direct, v->direct.end, n);
+    ramp(&v->cutoff, v->cutoff.end, n);
     v->duration = v->remaining = n;
 }
 
@@ -188,6 +192,8 @@ uint32_t snd_mixer_play(snd_mixer_t *m, const snd_clip_t *c, uint8_t group,
     }
     *v = (snd_mix_voice_t){.clip=clip, .priority=priority, .group=group,
         .token=++m->generation, .active=true, .end=clip.frames, .marker=UINT32_MAX};
+    v->direct.end = 32768;
+    v->cutoff.end = 8191;
     change(m, v, &(snd_mix_settings_t){clip.hz, volume, pan, 0}, 0);
     return v->token;
 }
@@ -206,6 +212,29 @@ uint32_t snd_mixer_cue(snd_mixer_t *m, snd_pack_t *pack, uint32_t id, uint8_t pr
     return token;
 }
 
+static uint16_t marker_at(const snd_mix_voice_t *v, uint32_t frame) {
+    unsigned lo = 0, hi = v->marker_count;
+    while(lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if(v->markers[mid].position < frame)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return (uint16_t)lo;
+}
+
+/* Cache the next position so unmarked frames never scan a list. */
+static void select_marker(snd_mix_voice_t *v, uint16_t index) {
+    v->next_marker = index;
+    if(index == v->marker_count) {
+        v->marker = UINT32_MAX;
+        return;
+    }
+    v->marker = (uint32_t)v->markers[index].position;
+    v->marker_id = v->markers[index].id;
+}
+
 int snd_mixer_loop(snd_mixer_t *m, uint32_t token, uint32_t first, uint32_t end) {
     snd_mix_voice_t *v = lookup(m, token, true);
     if(!v) return -1;
@@ -213,7 +242,11 @@ int snd_mixer_loop(snd_mixer_t *m, uint32_t token, uint32_t first, uint32_t end)
     v->first = first;
     v->end = end ? end : v->clip.frames;
     v->looping = end != 0;
+    if(v->markers)
+        v->loop_marker = marker_at(v, first);
     if(v->at >= v->end) {
+        if(v->markers)
+            select_marker(v, v->loop_marker);
         v->at = first;
         v->fraction = 0;
         v->visited = false;
@@ -225,8 +258,28 @@ int snd_mixer_marker(snd_mixer_t *m, uint32_t token, uint32_t frame, uint32_t id
     snd_mix_voice_t *v = lookup(m, token, true);
     if(!v) return -1;
     if(!m->events || (frame != UINT32_MAX && frame >= v->clip.frames)) return fail(EINVAL);
+    v->markers = NULL;
+    v->marker_count = 0;
     v->marker = frame;
     v->marker_id = id;
+    return 0;
+}
+
+int snd_mixer_markers(snd_mixer_t *m, uint32_t token, const snd_marker_t *list, size_t count) {
+    if(!count && !list)
+        return snd_mixer_marker(m, token, UINT32_MAX, 0);
+    snd_mix_voice_t *v = lookup(m, token, true);
+    if(!v) return -1;
+    if(!m->events || !list || !count || count > 4096) return fail(EINVAL);
+    for(size_t i = 0; i < count; ++i)
+        if(list[i].position >= v->clip.frames ||
+           (i && list[i].position < list[i - 1].position))
+            return fail(EINVAL);
+
+    v->markers = list;
+    v->marker_count = (uint16_t)count;
+    v->loop_marker = marker_at(v, v->first);
+    select_marker(v, marker_at(v, v->at + (uint32_t)v->visited));
     return 0;
 }
 
@@ -243,6 +296,18 @@ int snd_mixer_set(snd_mixer_t *m, uint32_t token, const snd_mix_settings_t *s, u
     return 0;
 }
 
+int snd_mixer_control(snd_mixer_t *m, uint32_t token, const snd_control_point_t *p,
+                      uint32_t n) {
+    if(!p || p->send > 15 || p->direct > 15 || p->cutoff > 8191)
+        return fail(EINVAL);
+    snd_mix_settings_t mix = {p->hz, p->volume, p->pan, p->send * 17};
+    if(snd_mixer_set(m, token, &mix, n)) return -1;
+    snd_mix_voice_t *v = lookup(m, token, true);
+    ramp(&v->direct, level(p->direct * 17, false), n);
+    ramp(&v->cutoff, p->cutoff, n);
+    return 0;
+}
+
 static void stop(snd_mix_voice_t *v, uint32_t n) {
     if(!n || v->paused) {
         retire(v);
@@ -250,6 +315,8 @@ static void stop(snd_mix_voice_t *v, uint32_t n) {
     }
     ramp(&v->rate, v->rate.value, n);
     ramp(&v->send, v->send.value, n);
+    ramp(&v->direct, v->direct.value, n);
+    ramp(&v->cutoff, v->cutoff.value, n);
     ramp(&v->left, 0, n);
     ramp(&v->right, 0, n);
     v->remaining = v->duration = n;
@@ -307,10 +374,21 @@ static int16_t clamp16(int x) {
 
 /* A marker is stamped with its output frame, once per crossing. */
 static void mark(snd_mixer_t *m, snd_mix_voice_t *v, uint32_t first, uint32_t n) {
-    if(v->marker >= first && v->marker - first < n) {
+    while(v->marker >= first && v->marker - first < n) {
+        /* Skip a dense span in one search once no more events can fit. */
+        if(v->markers && m->events->count == SND_EVENTS_CAPACITY) {
+            uint16_t end = marker_at(v, first + n);
+            uint32_t lost = end - v->next_marker;
+            uint32_t old = m->events->dropped;
+            m->events->dropped = lost > UINT32_MAX - old ? UINT32_MAX : old + lost;
+            select_marker(v, end);
+            return;
+        }
         snd_event_t event = {v->loan.id, m->session, v->token, v->marker_id,
                              m->rendered, m->rendered};
         snd_event_post(m->events, &event);
+        if(!v->markers) return;
+        select_marker(v, (uint16_t)(v->next_marker + 1));
     }
 }
 
@@ -332,10 +410,28 @@ int snd_mixer_render(snd_mixer_t *m, int16_t *out, int16_t *send, unsigned frame
             const uint8_t *q = p + (v->clip.channels - 1) * (v->clip.bits / 8);
             int a = v->clip.bits == 8 ? ((int)*p - 128) * 256 : (int16_t)u16(p);
             int b = v->clip.bits == 8 ? ((int)*q - 128) * 256 : (int16_t)u16(q);
+            if(v->cutoff.value != 8191) {
+                int k = v->cutoff.value + 1;
+                /* Carry fractional progress even at the lowest cutoff. */
+                v->history[0] += (a - (v->history[0] >> 13)) * k;
+                v->history[1] += (b - (v->history[1] >> 13)) * k;
+                a = v->history[0] >> 13;
+                b = v->history[1] >> 13;
+            }
+            else {
+                v->history[0] = a * 8192;
+                v->history[1] = b * 8192;
+            }
             a = a * v->left.value >> 15;
             b = b * v->right.value >> 15;
-            l += a;
-            r += b;
+            if(v->direct.value == 32768) {
+                l += a;
+                r += b;
+            }
+            else {
+                l += a * v->direct.value >> 15;
+                r += b * v->direct.value >> 15;
+            }
             if(send) {
                 sl += a * v->send.value >> 15;
                 sr += b * v->send.value >> 15;
@@ -361,6 +457,8 @@ int snd_mixer_render(snd_mixer_t *m, int16_t *out, int16_t *send, unsigned frame
                         break;
                     }
                     v->at = v->first;
+                    if(v->markers)
+                        select_marker(v, v->loop_marker);
                     ++v->wraps;
                 }
             }
@@ -369,6 +467,8 @@ int snd_mixer_render(snd_mixer_t *m, int16_t *out, int16_t *send, unsigned frame
                 advance(&v->left, v->duration);
                 advance(&v->right, v->duration);
                 advance(&v->send, v->duration);
+                advance(&v->direct, v->duration);
+                advance(&v->cutoff, v->duration);
                 if(!--v->remaining && v->releasing) retire(v);
             }
         }
@@ -380,4 +480,94 @@ int snd_mixer_render(snd_mixer_t *m, int16_t *out, int16_t *send, unsigned frame
         }
     }
     return (int)frames;
+}
+
+static int bus_check(const snd_bus_t *bus) {
+    if(!bus || !valid(bus->mixer)) return fail(EINVAL);
+    if(bus->session != bus->mixer->session) return fail(ESTALE);
+    return 0;
+}
+
+int snd_bus_open(snd_bus_t *bus, snd_mixer_t *m, snd_stems_t *music) {
+    if(!bus || !valid(m) || (music && (!music->read || music->rate != m->hz)))
+        return fail(EINVAL);
+    if(bus->mixer) return fail(EBUSY);
+    *bus = (snd_bus_t){.mixer=m, .session=m->session, .music=music};
+    return snd_bus_mix(bus, 255, 128, 0);
+}
+
+int snd_bus_mix(snd_bus_t *bus, uint8_t volume, uint8_t pan, uint32_t n) {
+    if(bus_check(bus)) return -1;
+    if(n > INT_MAX) return fail(EINVAL);
+    unsigned gain = level(volume, false);
+    ramp(&bus->left, pan <= 128 ? gain : gain * (255 - pan) / 127, n);
+    ramp(&bus->right, pan >= 128 ? gain : gain * pan / 128, n);
+    bus->duration = bus->remaining = n;
+    return 0;
+}
+
+int snd_bus_pause(snd_bus_t *bus, bool paused) {
+    if(bus_check(bus)) return -1;
+    bus->paused = paused;
+    return 0;
+}
+
+int snd_bus_render(snd_bus_t *bus, int16_t *out, int16_t *send, unsigned frames) {
+    if(bus_check(bus)) return -1;
+    if(!out || send == out || frames > INT_MAX / 2 ||
+       UINT64_MAX - bus->mixer->rendered < frames) return fail(EINVAL);
+    if(bus->paused) {
+        memset(out, 0, frames * 4);
+        if(send) memset(send, 0, frames * 4);
+        return frames;
+    }
+    unsigned done = 0;
+    snd_stems_t *music = bus->music;
+    while(done < frames) {
+        unsigned n = frames - done;
+        if(n > 256) n = 256;
+        bool failed = false;
+        unsigned backing = 0;
+        if(music && !music->paused) {
+            int count = snd_stems_render(music, bus->scratch, n);
+            if(count < 0) return done ? (int)done : -1;
+            backing = count;
+            if(backing < n && (music->loop || music->position < music->frames)) {
+                n = backing;
+                failed = true;
+            }
+        }
+        if(snd_mixer_render(bus->mixer, out, send, n) < 0)
+            return done ? (int)done : -1;
+        for(unsigned i = 0; i < n; ++i) {
+            int l = out[0], r = out[1];
+            if(i < backing) {
+                l += bus->scratch[i * 2];
+                r += bus->scratch[i * 2 + 1];
+            }
+            *out++ = clamp16(l * bus->left.value >> 15);
+            *out++ = clamp16(r * bus->right.value >> 15);
+            if(send) {
+                send[0] = send[0] * bus->left.value >> 15;
+                send[1] = send[1] * bus->right.value >> 15;
+                send += 2;
+            }
+            if(bus->remaining) {
+                advance(&bus->left, bus->duration);
+                advance(&bus->right, bus->duration);
+                --bus->remaining;
+            }
+        }
+        done += n;
+        if(failed) break;
+    }
+    return (int)done;
+}
+
+int snd_bus_stop(snd_bus_t *bus) {
+    if(!bus) return fail(EINVAL);
+    if(bus->mixer && bus->mixer->session == bus->session)
+        snd_mixer_stop_all(bus->mixer);
+    *bus = (snd_bus_t){0};
+    return 0;
 }

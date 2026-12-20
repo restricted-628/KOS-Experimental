@@ -321,6 +321,11 @@ its worker and releasing previous borrows. Software voices can release a
 source after the last synchronous read. AICA voices retain their physical
 sample ownership through release, even after logical completion.
 
+**Audio extensions, 2026-12-20.** Keep recording and voice template matching
+in libSND. Spatial presets use the existing AICA DSP controls. Host audition
+models the generated programs. Validate timing and audible output on hardware.
+The 16 stream handles share the existing channel and memory pools.
+
 ## D14 — Dedicated LZ4 addon ownership
 
 **Accepted:** Give the Dreamcast LZ4 addon a dedicated subsystem chat. It owns

@@ -49,6 +49,24 @@ int snd_control_eval(const snd_control_point_t *table, size_t count, uint32_t ke
     return 0;
 }
 
+int snd_spatial_project(const snd_control_point_t *source, int degrees,
+                        uint32_t distance, uint32_t range, snd_control_point_t *out) {
+    if(!valid(source) || !range || !out) return invalid();
+    int angle = degrees % 360;
+    if(angle < -180) angle += 360;
+    if(angle > 180) angle -= 360;
+    int side = angle < 0 ? -angle : angle;
+    int rear = side > 90 ? side - 90 : 0;
+    if(rear) side = 180 - side;
+    snd_control_point_t point = *source;
+    point.volume = distance >= range ? 0 :
+        ((uint64_t)point.volume * (range - distance) + range / 2) / range;
+    point.pan = angle < 0 ? 128 - (side * 128 + 45) / 90 : 128 + (side * 127 + 45) / 90;
+    point.cutoff = (point.cutoff * (180 - rear) + 90) / 180;
+    *out = point;
+    return 0x80 | (point.pan >> 1);
+}
+
 static void apply(const snd_control_point_t *p, snd_channel_routing_t *r,
                   snd_channel_filter_t *f) {
     r->direct_level = p->direct;
@@ -173,4 +191,32 @@ int snd_group_service(const snd_group_t *g, uint64_t now) {
             return -1;
     }
     return elapsed >= g->duration;
+}
+
+int snd_modulation_eval(const snd_modulation_t *routes, size_t count, const snd_note_t *note,
+                        uint16_t destination, snd_modulation_read_t read, void *user,
+                        int32_t *result) {
+    if(!routes || !count || count > 65536 || !note || note->bank > 127 ||
+       note->program > 127 || note->drum > 1 || note->key > 127 ||
+       !note->velocity || note->velocity > 127 || !result)
+        return invalid();
+    int64_t sum = 0;
+    for(size_t i = 0; i < count; ++i) {
+        const snd_modulation_t *r = routes + i;
+        if(r->destination != destination || r->bank != note->bank ||
+           r->program != note->program || r->drum != note->drum ||
+           note->key < r->key_low || note->key > r->key_high ||
+           note->velocity < r->velocity_low || note->velocity > r->velocity_high)
+            continue;
+        int32_t source = 32768, control = 32768;
+        if((r->source || r->transform || r->control) && !read) return invalid();
+        if((r->source || r->transform) && read(user, r->source, r->transform, &source))
+            return -1;
+        if(r->control && read(user, r->control, 0, &control)) return -1;
+        if(source < -32768 || source > 32768 || control < -32768 || control > 32768)
+            return invalid();
+        sum += (int64_t)source * control * r->scale / (1LL << 30);
+    }
+    *result = sum < INT32_MIN ? INT32_MIN : sum > INT32_MAX ? INT32_MAX : (int32_t)sum;
+    return 0;
 }

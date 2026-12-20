@@ -41,8 +41,10 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief  The maximum number of streams that can be allocated at once. */
-#define SND_STREAM_MAX 4
+/** \brief  Maximum number of stream handles. Individual admission also
+    depends on free PCM channels and sound RAM. Poll often enough for the
+    smallest ring at its configured playback rate. */
+#define SND_STREAM_MAX 16
 
 /** \brief  Maximum 64-byte-aligned buffer for a 16-bit PCM channel.
 

@@ -9,6 +9,14 @@ import wave
 from instruments import aica_bank, asq, instruments, require, score_patches, song
 from programs import array, integer, keys
 
+def expand_ulaw(code):
+    value = code ^ 255
+    magnitude = ((132 + 8 * (value & 15)) << ((value >> 4) & 7)) - 132
+    return struct.pack("<h", -magnitude if value & 128 else magnitude)
+
+
+ULAW = tuple(expand_ulaw(i) for i in range(256))
+
 TYPES = {"data": 1, "wave": 2, "abk": 3, "dls": 3, "asq": 4, "midi": 4,
          "stems": 5, "dsp": 6, "capture": 2}
 
@@ -38,6 +46,19 @@ def stems(files, out):
             out.write(block)
 
 
+def cue_markers(asset):
+    if "markers" not in asset:
+        return []
+    require(asset["type"] in ("wave", "capture", "midi"), "markers require PCM or MIDI")
+    unit = "offset" if asset["type"] == "midi" else "frame"
+    markers = array(asset["markers"], 4096)
+    for marker in markers:
+        keys(marker, [unit, "text"])
+        integer(marker[unit], 0, 0xffffffff)
+        require(isinstance(marker["text"], str), "expected marker text")
+    return sorted(markers, key=lambda m: m[unit])
+
+
 def build(spec, base, dest):
     keys(spec, ["assets"], ["budget"])
     budget = spec.get("budget", {})
@@ -54,9 +75,9 @@ def build(spec, base, dest):
         for asset in assets:
             keys(asset, ["name", "id", "type"],
                  ["source", "tracks", "volume", "pan", "group", "variation", "scores", "gm_drums",
-                  "export_sysex", "rate"])
-            if "rate" in asset:
-                require(asset["type"] == "capture", "rate requires a PCM capture")
+                  "export_sysex", "rate", "encoding", "markers"])
+            if "rate" in asset or "encoding" in asset:
+                require(asset["type"] == "capture", "rate and encoding require a capture")
             if "export_sysex" in asset:
                 require(asset["type"] == "midi" and type(asset["export_sysex"]) is bool,
                         "export_sysex requires MIDI and a boolean")
@@ -72,6 +93,7 @@ def build(spec, base, dest):
             header.write(f"#define SND_CUE_{name} {cue}u\n")
             start = out.tell()
             info = dict(id=cue, name=name, type=kind, offset=start)
+            markers = cue_markers(asset)
             if kind == "stems":
                 require("source" not in asset and "tracks" in asset, "expected tracks")
                 files = array(asset["tracks"], 16)
@@ -82,7 +104,9 @@ def build(spec, base, dest):
                 data = aica_bank.read_bounded(base / asset["source"], 32*1024*1024)
                 if kind == "midi":
                     records = [] if asset.get("export_sysex") else None
-                    data, info["markers"] = song(data, records)
+                    offsets = {m["offset"]: m["text"] for m in markers}
+                    require(len(offsets) == len(markers), "duplicate MIDI offset")
+                    data, info["markers"] = song(data, records, offsets)
                     if records is not None:
                         info["sysex"] = records
                 elif kind == "dls":
@@ -94,14 +118,22 @@ def build(spec, base, dest):
                         require(type(gm) is bool, "gm_drums must be boolean")
                         patches = score_patches((base / name for name in scores), gm)
                         info["gm_drums"] = gm
-                    data, info["patches"] = instruments(data, patches)
+                    data, info["patches"] = instruments(data, patches, info)
                     info["payload_bytes"] = aica_bank.validate(data)["payload_bytes"]
-                    info["conversion"] = "PCM regions with native envelopes and default level. DLS articulation and attenuation omitted."
+                    info["conversion"] = "PCM regions with nominal EG1 rates, sample gain, static pitch, gain and mono pan."
                 elif kind == "abk":
                     aica_bank.validate(data)
                 elif kind == "capture":
                     rate = integer(asset.get("rate"), 1, 192000)
-                    require(data and not len(data) % 2, "expected signed mono PCM16LE")
+                    encoding = asset.get("encoding", "pcm16le")
+                    require(encoding in ("pcm16le", "ulaw"), "unsupported capture encoding")
+                    if encoding == "ulaw":
+                        # Translate both byte planes without a per-sample pointer list.
+                        pcm = bytearray(2 * len(data))
+                        pcm[0::2] = data.translate(bytes(pair[0] for pair in ULAW))
+                        pcm[1::2] = data.translate(bytes(pair[1] for pair in ULAW))
+                        data = pcm
+                    require(data and not len(data) % 2, "expected complete mono samples")
                     buf = io.BytesIO()
                     with wave.open(buf, "wb") as wav:
                         wav.setparams((1, 2, rate, 0, "NONE", ""))
@@ -114,6 +146,15 @@ def build(spec, base, dest):
                     largest_ring = max(largest_ring, info["ring_allocation"])
                 elif kind == "wave":
                     require(data[:4] == b"RIFF" and data[8:12] == b"WAVE", "expected WAV")
+                if markers and TYPES[kind] == 2:
+                    with wave.open(io.BytesIO(data), "rb") as wav:
+                        require(wav.getnchannels() in (1, 2) and wav.getsampwidth() in (1, 2)
+                                and 1 <= wav.getframerate() <= 192000, "expected PCM8 or PCM16")
+                        require(markers[-1]["frame"] < wav.getnframes(), "marker past last PCM frame")
+                        wav.setpos(wav.getnframes() - 1)
+                        require(len(wav.readframes(1)) == wav.getnchannels()*wav.getsampwidth(),
+                                "truncated PCM data")
+                    info["markers"] = markers
                 if TYPES[kind] in (3, 4):
                     allocation = (len(data) + 31) & ~31
                     if TYPES[kind] == 4:
@@ -148,7 +189,41 @@ def build(spec, base, dest):
                 prefix = "snd_markers_" if program is None else f"snd_markers_p{program}_"
                 header.write("static const snd_marker_t " + prefix + item["name"] + "[] = {\n")
                 for index, marker in entries:
-                    header.write(f"    {{{marker['tick']}ULL,{index}u}},\n")
+                    position = marker["tick"] if "tick" in marker else marker["frame"]
+                    header.write(f"    {{{position}ULL,{index}u}},\n")
+                header.write("};\n")
+    with (dest / "modulation.h").open("w") as header:
+        header.write("#pragma once\n#include <dc/sound/scene.h>\n")
+        for item in items:
+            if not item.get("modulation"):
+                continue
+            header.write("static const snd_modulation_t snd_routes_" + item["name"] + "[] = {\n")
+            for zone in item["modulation"]:
+                match = [zone["bank"], zone["program"], zone["drum"], *zone["keys"], *zone["velocities"]]
+                for route in zone["connections"]:
+                    header.write("    {" + ",".join(map(str, [*match, *route])) + "},\n")
+            header.write("};\n")
+    with (dest / "midi.h").open("w") as header:
+        header.write("#pragma once\n#include <dc/sound/scene.h>\n")
+        for item in items:
+            groups = {}
+            for index, event in enumerate(item.get("sysex", [])):
+                data = bytes.fromhex(event["payload"])
+                if event["status"] == 0xf0:
+                    data = b"\xf0" + data
+                if not data:
+                    continue
+                name = f"snd_bytes_{item['name']}_{index}"
+                header.write(f"static const uint8_t {name}[] = {{\n")
+                for start in range(0, len(data), 32):
+                    header.write(",".join(map(str, data[start:start+32])) + ",\n")
+                header.write("};\n")
+                groups.setdefault(event.get("program"), []).append((event["tick"], name))
+            for program, blocks in groups.items():
+                prefix = "snd_midi_" if program is None else f"snd_midi_p{program}_"
+                header.write("static const snd_midi_block_t " + prefix + item["name"] + "[] = {\n")
+                for tick, name in blocks:
+                    header.write(f"    {{{tick}u, sizeof({name}), {name}}},\n")
                 header.write("};\n")
     # The loader retains the old ring until the replacement is installed.
     steady = resident + largest_ring + ((extra + 31) & ~31)

@@ -7,6 +7,9 @@
     {"id": 3, "effect": "modulation", "input": 32, "modulator": 33, "output": 2, "returns": [[2,12,128]]},
     {"id": 4, "effect": "program", "ring": 0, "returns": [[0,15,128]],
      "steps": [{"xsel":1,"ira":32,"ysel":1,"zero":1,"q12":2048},{"ewt":1,"ewa":0,"zero":1,"ysel":1}]},
-    {"id": 5, "effect": "stereo", "sources": [[32,2048],[33,2048],[34,2048],[35,2048]]}
+    {"id": 5, "effect": "stereo", "sources": [[32,2048],[33,2048],[34,2048],[35,2048]]},
+    {"id": 6, "effect": "spatial", "sources": [[32,2048],[33,2048],[34,2048],[35,2048]]},
+    {"id": 7, "effect": "spatial", "speakers": false,
+     "sources": [[32,1024],[33,1024],[34,1024],[35,1024],[36,1024],[37,1024],[38,1024],[39,1024]]}
   ]
 }

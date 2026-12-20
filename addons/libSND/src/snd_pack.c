@@ -107,6 +107,31 @@ int snd_pack_release(snd_asset_t *asset) {
     return 0;
 }
 
+int snd_pack_get_set(snd_pack_t *pack, const snd_pack_request_t *requests,
+                     snd_asset_t *assets, size_t count) {
+    if(!requests || !assets || !count) return fail(EINVAL);
+    for(size_t i = 0; i < count; ++i) {
+        if(snd_pack_get(pack, requests[i].id, assets + i)) {
+            while(i) snd_pack_release(assets + --i);
+            return -1;
+        }
+        if(assets[i].type != requests[i].type) {
+            snd_pack_release_set(pack, assets, i + 1);
+            return fail(EINVAL);
+        }
+    }
+    return 0;
+}
+
+int snd_pack_release_set(snd_pack_t *pack, snd_asset_t *assets, size_t count) {
+    if(!pack || !assets || !count || count > pack->borrows) return fail(EINVAL);
+    for(size_t i = 0; i < count; ++i)
+        if(assets[i].owner != pack) return fail(EINVAL);
+    for(size_t i = 0; i < count; ++i)
+        snd_pack_release(assets + i);
+    return 0;
+}
+
 int snd_pack_begin(snd_pack_load_t *job, void *buffer, size_t capacity,
                    uint32_t bytes, snd_asset_reader_t read, void *user) {
     if(!job || !buffer || !read || bytes < 64 || bytes > capacity)
@@ -174,4 +199,53 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
     if(snd_dsp_program_validate(program, NULL))
         return -1;
     return asset->data[4];
+}
+
+int snd_multiunit_open(snd_multiunit_t *unit, const void *image, size_t bytes) {
+    const uint8_t *p = image;
+    if(!unit || !p || bytes < 32 || memcmp(p, "SMLT", 4)) return fail(EINVAL);
+    uint32_t version = word(p + 4), count = word(p + 8);
+    size_t cursor = 32 * (count + 1);
+    if((version != 2 && version != 0x101) || !count || count > 1024 || cursor > bytes)
+        return fail(EINVAL);
+    for(unsigned i = 0; i < count; ++i) {
+        const uint8_t *row = p + 32 * (i + 1);
+        static const char tags[][5] = {
+            "SMPB", "SMDB", "SMSB", "SOSB", "SFPB", "SFOB", "SFPW", "SPSR"
+        };
+        unsigned j = 0;
+        while(j < sizeof(tags) / sizeof(tags[0]) && memcmp(row, tags[j], 4)) ++j;
+        if(j == sizeof(tags) / sizeof(tags[0])) return fail(EINVAL);
+        uint32_t addr = word(row + 8), size = word(row + 12);
+        if(((addr | size) & 31) || addr > 0x200000 || size > 0x200000 - addr)
+            return fail(EINVAL);
+        for(const uint8_t *prev = p + 32; prev < row; prev += 32) {
+            uint32_t base = word(prev + 8), span = word(prev + 12);
+            if(!memcmp(prev, row, 8) ||
+               (size && span && base < addr + size && addr < base + span))
+                return fail(EINVAL);
+        }
+        uint32_t offset = word(row + 16), length = word(row + 20);
+        if(offset == UINT32_MAX && length == UINT32_MAX) continue;
+        if(offset != cursor || !length || length > size || (length & 31) ||
+           length > bytes - cursor || memcmp(p + cursor, row, 4))
+            return fail(EINVAL);
+        cursor += length;
+    }
+    if(cursor != bytes) return fail(EINVAL);
+    *unit = (snd_multiunit_t){p, version, count};
+    return 0;
+}
+
+int snd_multiunit_bank(const snd_multiunit_t *unit, unsigned index, snd_multiunit_bank_t *out) {
+    if(!unit || !unit->image || !out || index >= unit->count) return fail(EINVAL);
+    const uint8_t *row = unit->image + 32 * (index + 1);
+    *out = (snd_multiunit_bank_t){.number=word(row + 4), .address=word(row + 8),
+                                  .capacity=word(row + 12)};
+    memcpy(out->type, row, 4);
+    if(word(row + 16) != UINT32_MAX) {
+        out->data = unit->image + word(row + 16);
+        out->bytes = word(row + 20);
+    }
+    return 0;
 }

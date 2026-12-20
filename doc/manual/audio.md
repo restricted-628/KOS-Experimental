@@ -18,6 +18,8 @@ Use a sound effect for a short reusable sample, a stream for a rolling buffer an
 
 ## Stream lifecycle
 
+Up to 16 stream handles share the available PCM channels and sound RAM. For example, 16 stereo handles with 8 KiB per channel use 32 channels and 256 KiB of sound RAM. The handle limit is independent of the CPU time available for each refill. The [status example](../../examples/dreamcast/sound/stream-status) exercises this configuration at 8 kHz, checks exhaustion and releases the handles before starting a larger stream.
+
 Initialize the stream subsystem, allocate a handle and install a source that can supply the requested format. Validate the configuration before `snd_stream_start_ex()`. With application polling, call `snd_stream_poll_ex()` often enough to maintain the ring. A return of zero includes calls where no refill was necessary. Inspect `snd_stream_get_status()` before blaming the decoder for a silent stream.
 
 For service polling, add the stream to one service. Remove it successfully before taking over polling or destroying the handle. Keep callback state, decoded samples and any outstanding DMA source alive while in use.
@@ -55,11 +57,15 @@ The default SDK image contains every service. Omitting `--modules` builds that i
 | `sequence` | `music` | Score resources and live sequence transport |
 | `midi` | `music` | MIDI input, queued output and thru |
 
-The constructor uses a fresh build directory, checks the linked optional services and feature mask, and runs the ARM instruction and layout checks. The output includes `prog.elf`, `prog.map` and `stream.drv`. A smaller program leaves the command, sample and service addresses unchanged. The manifest lists the base compiler options in `flags`. Objects in `size_objects` use `-Os` in place of `-O2`. Sequence objects keep `-O2`. The layout report describes a fixed RAM partition. It does not measure runtime stack depth or CPU load.
+The constructor uses a fresh build directory, checks the linked optional services and feature mask, and runs the ARM instruction and layout checks. The output includes `prog.elf`, `prog.map`, `stream.drv`, `profile.h` and `manifest.json`. A smaller program leaves the command, sample and service addresses unchanged. The manifest lists the base compiler options in `flags`. Objects in `size_objects` use `-Os` in place of `-O2`. Sequence objects keep `-O2`. The layout report describes a fixed RAM partition. It does not measure runtime stack depth or CPU load.
 
 `AICA_FIRMWARE` selects the embedded ARM image when building the kernel. Use a checked output from the same SDK revision. Run `gmake -C kernel` without an override to restore the full image. Relink the game after each change. Inspect `snd_driver_get_status()` at startup. A prebuilt driver is supplied for environments without the ARM compiler.
 
 Prepare delayed voices and submit their 64-bit mask to `snd_channels_start_sync`. Use `snd_channels_stop_sync` on a nonempty mask of exclusively owned raw channels. Firmware stages the selected keys and issues one global execute. An overlapping music claim rejects the entire group. Successful submission reports queue admission. Keep every sample pinned through release tails and any outstanding transfers.
+
+Check the local bundle with `python3 utils/aica/aica.py verify audio-full`. Add `--rebuild` to rerun layout checks with the configured toolchain and compare image bytes by SHA-256, service mask and memory budgets. A bundle check detects mismatched artifacts. It cannot authenticate the source of a manifest. Rebuild older bundles to produce the new hashes.
+
+Include the generated `profile.h` in a game that needs a specific service set. After `snd_init`, call `snd_driver_get_status(&status, 1000)` from a thread. On success, `aica_profile_missing(&status)` returns the required bits absent from the running firmware. A zero result establishes feature coverage only. Check the command rejection, malformed packet and dropped response counters when diagnosing a stalled client.
 
 ### Send MIDI bytes
 
@@ -76,6 +82,14 @@ Submit `aica_music_owner_command(owner, AICA_MUSIC_WIRE_OUTPUT, port, generation
 The eight-byte queue accepts a whole request or reports busy. Drain before changing thru. Thru excludes explicit writes and can drop bytes on overflow. Check `receipt.midi` for `queued`, `written`, `dropped`, `overflows` and `thru`. Written bytes have reached the AICA FIFO. The receiving device provides no acknowledgment here. Disabling input discards pending software output. The physical MIDI path still needs console testing.
 
 For a loopback check, connect MIDI OUT to MIDI IN on a dedicated MIDI interface with no other sender. Leave thru off to prevent feedback. Build `gmake -C examples/dreamcast/sound/music-live loopback` and run `midi-loopback.elf` after a fresh boot. It sends three pan changes on channel 16, reads back each value from the synthesizer and checks the FIFO counters. A disconnected input should never produce `MIDI LOOPBACK PASS`.
+
+### Schedule exported MIDI data
+
+Opt in with `"export_sysex":true` on a MIDI asset. The constructor emits an audit trail in the manifest and timed blocks in `midi.h`. An F0 event includes the initial wire byte. An F7 continuation or escape contributes only its payload. Inspect raw messages before using them with an external device.
+
+Use `music.mk`, link `-lSND`, and include `aica_transport.h` and the generated `midi.h`. On a separate direct music port with input mode enabled and thru disabled, arm `snd_midi_cursor_t` with `snd_midi_arm`, the generated `snd_midi_NAME` array and count, and the current session, port and generation. Format 2 uses `snd_midi_p0_NAME`, `snd_midi_p1_NAME` and so on. An empty list emits no symbol.
+
+Initialize a persistent `uint32_t cookie = 0`. Call `aica_midi_step(&owner, &cursor, tick, &cookie)` with monotonic score ticks. Return 0 means service again, 1 means all bytes entered the queue and a negative return means inspect the owner. A busy queue leaves the same bytes pending. On timeout preserve cursor, owner and cookie. Retry only the exact pending owner command. Do not interleave another producer, rewind the cursor or disable input until pending commands and output have drained. The resident synthesizer does not interpret vendor SysEx.
 
 ### Change one MIDI channel
 
@@ -113,7 +127,7 @@ Submit `AICA_MUSIC_WIRE_INSPECT` through the music owner with `{channel, 0, 0, 0
 
 ### Author a DSP program
 
-The [example manifest](../../utils/aica/example.json) builds six presets. Set `HOST_CC` to a native compiler if `cc` is unavailable. Include `programs.h` in one translation unit or add individual `program-ID.dsp` images to a pack. Preset IDs range from 0 to 127.
+The [example manifest](../../utils/aica/example.json) builds eight presets. Set `HOST_CC` to a native compiler if `cc` is unavailable. Include `programs.h` in one translation unit or add individual `program-ID.dsp` images to a pack. Preset IDs range from 0 to 127.
 
 | Effect | Parameters |
 | --- | --- |
@@ -122,9 +136,10 @@ The [example manifest](../../utils/aica/example.json) builds six presets. Set `H
 | `reverb` | Input and return for a four-comb wet signal |
 | `modulation` | Input, modulating input and return |
 | `stereo` | Four or eight pairs of mixer input and maximum gain. Generates paired returns and 128 equal-power pan positions per source |
+| `spatial` | Four or eight pairs of mixer input and gain (0–4095), optional `speakers` boolean, default true |
 | `program` | Up to 128 instruction objects with [native fields](../../utils/aica-dsp-tool/dsp_build.h), optional `q12` per step, ring selector and optional address words |
 
-Mixer inputs use addresses 32 through 47. Signed Q12 spans −4096 through 4095. The ring selectors 0 through 3 reserve 16, 32, 64 or 128 KiB. For all effects except `stereo`, supply `returns` as triples of index, level 0–15 and pan 0–255. Omitted returns are silent. Route a voice to the corresponding mixer bus with a nonzero send. Reduce the direct level for a wet-only path.
+Mixer inputs use addresses 32 through 47. Signed Q12 spans −4096 through 4095. The ring selectors 0 through 3 reserve 16, 32, 64 or 128 KiB. For all effects except `stereo` and `spatial`, supply `returns` as triples of index, level 0–15 and pan 0–255. Omitted returns are silent. Route a voice to the corresponding mixer bus with a nonzero send. Reduce the direct level for a wet-only path.
 
 ```c
 #include "programs.h"
@@ -135,6 +150,43 @@ int load_room(void) {
 ```
 
 For preset 5, pass `aica_spatial_5` and the current DSP generation to `snd_dsp_set_spatial_positions`. A byte of `0xc0` enables a source at center, `0x80` moves it fully left and `0xff` fully right. Leave bit 7 clear to preserve the current position. The codec validates structure. Listen for clipping and verify instruction dependencies, delay initialization and stability on target. The manifest lists both the allocated ring size and `uses_ram`. The latter is true when instructions read or write sound RAM.
+
+#### Move a source between two speakers or headphones
+
+Use `spatial` for a moving mono send. Each source has a pair of hard-panned returns. The DSP changes the level, arrival time and high-frequency content at the far ear. It crossfades between delays of 0, 10 and 20 samples at 44.1 kHz and blends each tap with the next sample to soften the far side. Speaker mode adds an inverted copy after 10 samples to reduce leakage from the nearer speaker. The result depends on speaker placement and listener position. Set `"speakers": false` for headphones. Both modes support four or eight independent inputs.
+
+Preset 6 uses four speaker sources. Load it before claiming the resident music pool. Wait for resume, then route a mono channel to effect channel 0 (input 32) with `effect_send = 15` and `direct_level = 0`. Start at a low volume. A direct copy masks the spatial cues. Preset 7 demonstrates eight headphone sources.
+
+```c
+#include "programs.h"
+
+int load_spatial(snd_dsp_status_t *state) {
+    if(snd_dsp_program_load_preset(&aica_program_6, aica_mix_6, 6, 6, 100) < 0 ||
+       snd_dsp_wait_resume(100) < 0)
+        return -1;
+    return snd_dsp_get_status(state);
+}
+
+int move_first(const snd_dsp_status_t *state, uint8_t position) {
+    uint8_t positions[4] = {0x80 | (position & 127), 0, 0, 0};
+    return snd_dsp_set_spatial_positions(state->generation, aica_spatial_6,
+                                         positions, 4, 100);
+}
+```
+
+Move through 0 (left), 64 (center) and 127 (right) in small increments. Update only changed sources. Abrupt coefficient changes can click. The DSP starts centered, including in a static host audition. For distance and rear cues, use the position returned by `snd_spatial_project` and apply the projected volume and cutoff to the voice separately.
+
+The program owns a 16 KiB ring and uses 12 coefficients per source. Each distinct gain needs a 3 KiB position table in the generated header. Keep that header with the matching DSP image when using a pack. Silence sends and observe the channel snapshots before replacing or clearing the program. Follow the [DSP loader requirements](../../kernel/arch/dreamcast/include/dc/sound/dsp.h) for resident music and work memory.
+
+### Audition DSP returns on the host
+
+Pass a compiled preset and a 44,100 Hz mono or stereo PCM16 recording to the host monitor. For example, a one-second tail preserves echoes after the input ends.
+
+```sh
+python3 utils/aica/aica.py audition effects/program-2.dsp impulse.wav monitor --tail 44100
+```
+
+Listen to `monitor/preview.wav` and check the clipped-sample count in the manifest. `--left` and `--right` select distinct DSP inputs 32–49 and default to 32 and 33. Mono drives the first input only. The monitor decodes the actual DSP1 image and renders the selected arithmetic, delay, modulation and gain instructions used by the constructors. It uses linear stereo return levels, starts with cleared history and rejects instructions outside the model. Check physical mixer levels, DSP scheduling and sound quality on the console.
 
 ### Change an effect during music playback
 
@@ -176,12 +228,12 @@ gmake -C addons/libSND
 gmake -C examples/dreamcast/sound/sound-project
 ```
 
-Use increasing, nonzero 32-bit IDs and unique uppercase identifiers. A pack holds up to 1,024 assets. `cues.h` exports `SND_CUE_NAME`, `markers.h` exports MIDI marker lists and `manifest.json` maps each marker index to text and tick. The binary `sounds.ksp` has a 32-byte directory record per cue and 32-byte aligned payload offsets. Provide an aligned base when a downstream consumer needs aligned data.
+Use increasing, nonzero 32-bit IDs and unique uppercase identifiers. A pack holds up to 1,024 assets. `cues.h` exports `SND_CUE_NAME`, `markers.h` exports PCM and MIDI marker lists. `manifest.json` maps each marker ID to its text and position. The binary `sounds.ksp` has a 32-byte directory record per cue and 32-byte aligned payload offsets. Provide an aligned base when a downstream consumer needs aligned data.
 
-* `midi` accepts format 0 or up to 128 tracks in format 1 or 2 at 1–9,600 ticks per quarter note. For synchronous tracks the converter merges channel messages, tempo changes, markers and cues by tick. Events at the same tick follow file order. Each track has its own running status and the song lasts through the latest end-of-track event. SMPTE divisions support 24, 25, 29.97 and 30 frames per second. A fixed clock ignores tempo changes in that mode. Format 2 produces one independent ASQ program per track. Start each with a fresh port state. Its marker lists use `snd_markers_p0_NAME`, `snd_markers_p1_NAME` and so on, with IDs indexing the manifest across all programs. F0 and F7 require `"export_sysex":true`. This records each tick, status and hexadecimal payload in the manifest only. ASQ does not transmit those bytes. Omit score-based patch trimming for such files because their instrument selection can depend on external state.
-* `dls` accepts PCM8 or PCM16 regions with Level 1 region headers, a seven-bit bank, drums, key and velocity splits, tuning and one forward loop. The importer uses native level and envelope defaults in place of DLS attenuation and articulation. Interleaved stereo becomes two hard-panned ABK v2 layers and costs two voices per note. Mono-only imports use v1. Author additional layers and articulation in ABK when needed.
+* `midi` accepts format 0 or up to 128 tracks in format 1 or 2 at 1–9,600 ticks per quarter note. For synchronous tracks the converter merges channel messages, tempo changes, markers and cues by tick. Events at the same tick follow file order. Each track has its own running status and the song lasts through the latest end-of-track event. SMPTE divisions support 24, 25, 29.97 and 30 frames per second. A fixed clock ignores tempo changes in that mode. Format 2 produces one independent ASQ program per track. Start each with a fresh port state. Its marker lists use `snd_markers_p0_NAME`, `snd_markers_p1_NAME` and so on, with IDs indexing the manifest across all programs. F0 and F7 require `"export_sysex":true`. This exports timed blocks for [separate MIDI output](#schedule-exported-midi-data). ASQ itself does not transmit them. Omit score-based patch trimming for such files because their instrument selection can depend on external state.
+* `dls` accepts PCM8 or PCM16 regions with Level 1 region headers, a seven-bit bank, drums, key and velocity splits, tuning and one forward loop. The importer maps sample gain, constant Level 1 pitch, gain, mono pan and EG1 attack, decay, sustain and release to ABK controls. A region articulation list replaces the instrument defaults. Check `unmapped_region_connections`, `clamped_boost_regions` and `ignored_stereo_pan_regions` in the manifest. Envelope rates are approximate at reference pitch. Actual times vary with key scaling and playback frequency. Additional connections are counted for each affected region and preserved for software evaluation. Interleaved stereo becomes two hard-panned ABK v2 layers and costs two voices per note. Mono-only imports use v1. Author additional layers and articulation in ABK when needed.
 * `abk` and `asq` accept validated native banks and sequences. `wave` stores a WAV container and `data` stores opaque bytes. `dsp` carries a single program and mixer. Call `snd_pack_dsp` to decode and validate before installation.
-* `capture` takes a raw signed mono PCM16 little-endian file with a required `rate` in Hz and stores it as a WAV cue. For [SIP](../../examples/dreamcast/maple/sip-buffered), save only the returned samples in signed 16-bit mode. Convert µ-law input separately.
+* `capture` stores raw mono samples as a WAV cue. Set `rate` in Hz and choose `"encoding":"pcm16le"` (default) or `"encoding":"ulaw"`. For [SIP](../../examples/dreamcast/maple/sip-buffered), save only the samples returned by the reader. Use `wave` for a finished WAV.
 * `stems` accepts 1–16 PCM16 WAVs with the same sample rate and channel count. Shorter tracks have zero-filled tails. Storage is 32 bytes plus frames × tracks × channels × 2 bytes. Budget refill time for every track even when muted.
 
 Open `audition/preview.wav` to check a WAV cue or the unity-gain stereo sum of a stem set. The report gives the source length, rendered frames and clipped output samples. Preview defaults to 480,000 frames. It excludes cue mix settings, DSP and hardware playback.
@@ -198,7 +250,24 @@ For background staging, initialize `snd_loader_t *loader = NULL` and call `snd_l
 
 Use `snd_pack_get` for a specific ID. `snd_pack_select` chooses among cues matching type, `group` and `variation`. Supply a counter for round-robin variation or a game-generated random value. The caller applies the cue's `volume` and `pan`. Both default to full volume and center. All four metadata fields are bytes.
 
+Use `snd_pack_get_set` to acquire related assets together. Put the bank, sequence and DSP IDs and their expected types in a request array. Supply the same number of zeroed `snd_asset_t` slots. If any lookup or type check fails, the function returns all loans acquired during that call. This step only borrows the source bytes. Stage each resource with its normal owner and call `snd_pack_release_set` after every owner has finished using the bytes.
+
 Include `$(KOS_BASE)/utils/aica/music.mk` after `Makefile.rules` and add `$(AICA_MUSIC_OBJS)` to the game link. Follow [sequence-live](../../examples/dreamcast/sound/sequence-live) for the experimental music owners. Feed the borrowed ABK pointer and byte count to `abk_bank_stage` and ASQ to `asq_owner_begin`. Retain their backing objects for the required lifetime. Quiescing the music owner preserves physical voice leases.
+
+### Evaluate instrument modulation
+
+For a bank with additional routes, include `modulation.h`. Pass the generated `snd_routes_NAME` array, count, bank/program/drum and note identity to `snd_modulation_eval`. The reader supplies each current source after its specified transform in signed Q15. Use 32768 for unity and provide control values separately. Reject sources or transforms your player does not implement. The output is the signed Q16 sum for the requested destination. For pitch, divide by 65536 to get cents. Apply it to the original voice setting at control rate. The ARM bank does not evaluate these routes automatically.
+
+### Read or build a multi-unit map
+
+```sh
+python3 utils/aica/aica.py mlt-unpack game.mlt extracted
+python3 utils/aica/aica.py mlt-pack extracted/map.json rebuilt
+```
+
+The first command writes the directory and each embedded bank. The second writes `rebuilt/banks.mlt`. A bank has a four-character type, number, original sound RAM address and reserved size. Leave out `source` for a reservation. Embedded payloads must start with their type, fit the reservation and occupy a multiple of 32 bytes. The supported subset covers versions 2 and 257, consecutive embedded payloads and disjoint 32-byte-aligned reservations within 2 MiB.
+
+On the console, borrow a `data` asset, call `snd_multiunit_open`, then inspect entries with `snd_multiunit_bank`. Keep the original immutable image and loan live. The returned bytes are opaque. Original sound RAM addresses can overlap KOS firmware. Never DMA directly to those addresses. Playing an original bank still requires an appropriate decoder or conversion to native assets.
 
 ### Control playback and memory
 
@@ -207,6 +276,75 @@ Include `$(KOS_BASE)/utils/aica/music.mk` after `Makefile.rules` and add `$(AICA
 * Bind a voice table with `snd_group_bind` using channel numbers and the group, volume and pan of each selected cue. Start delayed raw voices together with `snd_group_start`. Call `snd_group_fade` with volume, signed pan bias and a Q16 pitch ratio up to 16×. Service at your desired control cadence until `snd_group_service` returns 1. A replacement fade starts at the current curve value. Mix updates are sequential. `snd_group_stop` uses one mask. Retain exclusive ownership across all these calls.
 * Arm a sorted marker list with a port, session and START token. `snd_markers_poll` queries managed finite mono PCM16 twice, with the timeout applied per call. Serialize it with all commands. Feed a monotonic musical tick count directly to `snd_markers_update`. Rearm on seek or generation change. Dispatch from the owner thread. Compare `observed` with `position` to measure lateness and inspect `dropped` for overflow. This is polling with no interrupt timing guarantee.
 * The [sound RAM cache](../../addons/include/dc/sound/cache.h) starts allocations pinned. Hold pins for every active user. Only unpinned, nonfixed entries participate in least-recently-used eviction. Free fixed entries explicitly. Release all cache entries before allocator shutdown. A failed allocation can still evict eligible entries.
+
+### Drive layered effects and music together
+
+The [sound project](../../examples/dreamcast/sound/sound-project) plays two looping voices at different pitches under five moving one-shots. It mixes them with two music stems and records the start of the resulting stream. Rebuild libSND and applications that allocate `snd_mix_voice_t` together.
+
+1. Initialize an exclusive mixer. Open a zeroed `snd_bus_t` with that mixer and optional stems at the same sample rate. Use `snd_bus_mix` for master gain and balance without editing individual voices. A paused bus emits silence and freezes its fade and source clocks. Use one bus per independently controlled group.
+2. Give `snd_engine_start` a zeroed engine and up to 16 WAV layers. Each layer borrows a sorted control table and applies its own tuning and routing offsets. Keep the layer array and tables alive until stop. Set `direct` to 15 for full dry output, `send` to zero for no effects and `cutoff` to 8191 to bypass the software low-pass. At lower values the filter moves a fraction `(cutoff + 1) / 8192` toward the input each frame.
+3. Call `snd_engine_update` with the new RPM and ramp length in output frames. If a layer was stolen, the call returns `ESTALE` before changing the remaining voices. Call `snd_engine_stop` to detach the survivors. A fade retains their pack loans until rendering finishes. Choose a fresh mixer session ID on restart.
+4. For a moving mono cue, call `snd_spatial_project` with a fresh source point, clockwise degrees from forward, distance and audible range. Apply the output with `snd_mixer_control`. The return value also selects a row for a centered spatial DSP module. The stereo projection folds rear angles toward center and lowers the cutoff behind the listener.
+5. Fill the stream with `snd_bus_render`. Use a separate send buffer if needed. Music completion leaves effects running. A music read error can return a short prefix. Advance only by that many frames. Retire the output stream before discarding callback storage. Stop the engine and bus, then release the music source.
+
+### Coordinate music, streams and effects
+
+Use `aica_transport.h` through `music.mk` with `-lSND`. Supply an ordered `aica_target_t` array. Each target names a software bus, an exclusive application-polled stream plus its original configuration and timeout, or a bound sequence owner, port, generation and MIDI channel. A volume command sets the bus master at center, scales both original stream channel levels, and sets live sequence volume for the selected MIDI channel. Pause and resume act on the entire sequence or bus. A stream target rejects pause and resume before any command is sent.
+
+Zero an `aica_group_command_t`, submit with `aica_group_begin`, then call `aica_group_step` from the serialized owner. Wait for 1 before replacing the command. Zero means another step is required. On failure, `completed` counts the applied prefix. Resolve any pending receipt first. `aica_group_discard` drops only the unsubmitted suffix. Keep member objects live throughout. Never infer physical retirement from a logical stop.
+
+### Record a WAV
+
+Use [record.h](../../addons/include/dc/sound/record.h) from a single owner thread. Allocate 44 header bytes plus two bytes per sample per channel. At 11,025 Hz, five seconds of mono PCM16 occupy 110,294 bytes.
+
+```c
+static uint8_t wav[44 + 11025 * 5 * 2];
+static snd_recorder_t rec;
+
+int capture_begin(void) {
+    return snd_recorder_memory(&rec, 11025, 1, wav, sizeof(wav));
+}
+```
+
+For each positive `sip_stream_read` count, submit exactly those samples with `snd_recorder_pcm` or `snd_recorder_ulaw` according to the microphone format. Stereo mixer input uses interleaved pairs and counts frames. Advance by the number of frames accepted. Keep any unaccepted input for the next call. Pause with `snd_recorder_pause` and continue servicing the microphone independently to avoid overruns.
+
+Use `snd_recorder_file` with a freshly truncated seekable binary stream, or `snd_recorder_open` with an absolute-offset writer. Keep blocking file operations outside the refill callback. On `EAGAIN`, retry after the writer has space. On `ENOSPC` at the configured capacity, finish the complete frames. Retry `snd_recorder_finish` until it succeeds or explicitly abort the recording. Only after success is the WAV header final. Keep the first `44 + rec.frames * rec.channels * 2` bytes and close any caller-owned file. Stopping the recorder does not stop the microphone.
+
+### Match isolated voice commands
+
+Build [voice-commands](../../examples/dreamcast/sound/voice-commands) with `gmake -C examples/dreamcast/sound/voice-commands`. Follow the serial prompts to teach two words and repeat either one. With no microphone it runs a generated-tone codec and template check. The example uses `snd_ulaw_encode` and `snd_ulaw_decode` to round-trip the capture before analysis.
+
+Call `snd_speech_analyze` on one mono take per command, then use `snd_speech_match` on a separate take at the same rate. The dictionary selects the active vocabulary. Additional recordings may share an ID. The matcher trims quiet windows and aligns short signal patterns over time. Calibrate the amplitude gate and rejection cost with independent recordings, including unrelated speech and background noise. A tie between different commands or a cost beyond the threshold returns zero. This facility has no continuous dictation or built-in language model.
+
+### Place cues in a recording or score
+
+Add `markers` to a `wave`, `capture` or `midi` asset. These examples use zero-based source positions.
+
+```json
+[
+  {"id":1, "name":"HIT", "type":"wave", "source":"hit.wav",
+   "markers":[{"frame":0,"text":"start"},{"frame":3307,"text":"midpoint"}]},
+  {"id":2, "name":"SONG", "type":"midi", "source":"theme.mid",
+   "markers":[{"offset":22,"text":"first event"}]}
+]
+```
+
+For PCM, one frame contains a sample for each channel. The builder sorts by frame and retains declaration order for ties. Include `markers.h` and pass the generated list after starting a cue.
+
+```c
+uint32_t key = snd_mixer_cue(&mixer, &pack, SND_CUE_HIT, 1);
+if(key && snd_mixer_markers(&mixer, key, snd_markers_HIT,
+                            sizeof(snd_markers_HIT) / sizeof(snd_markers_HIT[0])))
+    snd_mixer_stop(&mixer, key, 0);
+```
+
+Keep the list immutable until replacement or voice retirement. Use `snd_mixer_markers(&mixer, key, NULL, 0)` to disarm. A new list replaces the single marker from `snd_mixer_marker` and vice versa. The [sound project](../../examples/dreamcast/sound/sound-project) checks both positions on five successive cues. Rebuild code that allocates `snd_mix_voice_t` arrays with the updated header and libSND.
+
+Use `snd_event_take` or `snd_events_dispatch` on the serialized owner thread. For multiple listeners, `snd_events_route` dispatches by source, session and generation, counts unmatched events and defers events posted by handlers to the next call. Check `source`, `session` and `generation` against the packed cue ID, mixer session and voice token. A raw clip has source zero. Queue entries contain copied values and can outlive a stolen voice. `position` counts output frames from mixer initialization. High pitch can cross several cues in one output frame. Slow playback reports a repeated frame once. Loop crossings report the markers again. Check `dropped` if the 32-entry queue fills.
+
+For MIDI, `offset` is the byte index in the original file at the first byte of an event's delta time. The first event after a standard header and one track header starts at 22. The builder rejects duplicate offsets and offsets inside events. It maps each cue to the tick after applying that delta, preserves embedded markers and leaves the ASQ playback bytes unchanged. A list can contain up to 4,096 entries including embedded markers.
+
+Arm `snd_markers_SONG` with `snd_markers_arm` for each playback generation. For format 2, choose the list for the current program. On a successful `ASQL_QUERY` for that playback, feed `((uint64_t)receipt.ticks[1] << 32) | receipt.ticks[0]` to `snd_markers_update`. Rearm on a new program or restart. The event records both the requested and observed tick. These notifications follow the renderer or the polled score clock and can differ from audible playback time.
 
 ### Mix software voices
 

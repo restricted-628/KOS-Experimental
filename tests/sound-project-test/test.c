@@ -6,10 +6,13 @@
 #include "cues.h"
 #include "markers.h"
 #include "programs.h"
+#include "dsp_model.h"
 #include "abk.h"
 #include "asq.h"
 
 void controls(void);
+void features(snd_pack_t *pack);
+void transport(void);
 void mixing(snd_pack_t *pack);
 static int reject;
 int fail_join;
@@ -19,6 +22,46 @@ static int fetch(void *user, uint32_t off, void *dst, size_t bytes) {
         return -1;
     memcpy(dst, (uint8_t *)user + off, bytes);
     return 0;
+}
+
+/* A 4096 impulse turns each signed Q12 coefficient into one PCM16 sample.
+   Keep the ring running across sources and positions, including wraparound. */
+static void spatial_impulses(snd_dsp_program_t *program,
+                             const snd_dsp_spatial_module_t *modules,
+                             unsigned count, int gain, int speakers) {
+    static model_t model;
+    static const unsigned delays[] = {0, 1, 10, 11, 20, 21};
+    int32_t inputs[50] = {0};
+    memset(&model, 0, sizeof(model));
+    for(unsigned i = 0; i < count; ++i) {
+        const snd_dsp_spatial_module_t *m = &modules[i];
+        assert(m->coefficient_count == 12 && m->first_coefficient <= 116);
+        uint16_t *coeff = program->coefficients + m->first_coefficient;
+        assert(!memcmp(coeff, m->position_coefficients + 64*12, 24));
+        for(unsigned pan = 0; pan < 128; ++pan) {
+            memcpy(coeff, m->position_coefficients + pan*12, 24);
+            unsigned near = pan < 64 ? 0 : 6, far = 6 - near;
+            if(pan == 64)
+                assert(coeff[0] > 0 && !memcmp(coeff, coeff+6, 12));
+            if(pan == 0 || pan == 127) {
+                assert(coeff[near] == gain*8 && !coeff[far]);
+                assert(speakers ? (int16_t)coeff[far+2] < 0 : !coeff[far+2]);
+                assert(coeff[far+4] > coeff[far+5] && coeff[far+5] > 0);
+            }
+            for(unsigned t = 0; t < 24; ++t) {
+                inputs[32+i] = t ? 0 : 4096 * 256;
+                assert(!sample(&model, program, inputs));
+                for(unsigned out = 0; out < 16; ++out) {
+                    int expected = 0;
+                    if(out / 2 == i)
+                        for(unsigned k = 0; k < 6; ++k)
+                            if(t == delays[k])
+                                expected = (int16_t)coeff[6*(out%2)+k] / 8;
+                    assert(model.output[out] == expected);
+                }
+            }
+        }
+    }
 }
 
 int main(int argc, char **argv) {
@@ -35,7 +78,7 @@ int main(int argc, char **argv) {
     assert(!snd_pack_mount(&pack, data, n));
     assert(snd_pack_get(&pack, 4, &asset) < 0 && errno == ENOENT);
     assert(snd_markers_SONG[0].position == 32 && snd_markers_SONG[0].id == 0);
-    assert(!snd_pack_select(&pack, SND_ASSET_DSP, 0, 0, 8, &asset));
+    assert(!snd_pack_select(&pack, SND_ASSET_DSP, 0, 0, 10, &asset));
     assert(asset.id == SND_CUE_FX2 && !snd_pack_release(&asset));
     assert(!snd_pack_get(&pack, SND_CUE_SONG, &asset));
     asq_bank_t bank;
@@ -91,12 +134,16 @@ int main(int argc, char **argv) {
     assert(snd_pack_mount(&pack, data, n) < 0 && pack.image == stage);
     assert(aica_spatial_5[0].position_coefficients[0] == 2048 * 8);
     assert(aica_spatial_5[3].position_coefficients[127 * 3 + 2] == 2048 * 8);
-    for(int i = 0; i < 6; ++i) {
+    for(int i = 0; i < 8; ++i) {
         snd_dsp_program_t program;
         snd_dsp_output_t outputs[SND_DSP_OUTPUT_COUNT];
         assert(!snd_pack_get(&pack, SND_CUE_FX0 + i, &asset));
         assert(snd_pack_dsp(&asset, &program, outputs) == i);
-        assert(snd_dsp_program_uses_ram(&program) == (i == 1 || i == 2));
+        assert(snd_dsp_program_uses_ram(&program) == (i == 1 || i == 2 || i >= 6));
+        if(i == 6)
+            spatial_impulses(&program, aica_spatial_6, 4, 2048, 1);
+        if(i == 7)
+            spatial_impulses(&program, aica_spatial_7, 8, 1024, 0);
         if(i == 5) {
             assert(!memcmp(program.coefficients, aica_program_5.coefficients, sizeof(program.coefficients)));
             assert(!memcmp(outputs, aica_mix_5, sizeof(outputs)));
@@ -128,6 +175,8 @@ int main(int argc, char **argv) {
     assert(snd_stems_render(&s, out, 1) < 0 && s.position == 2);
     assert(!snd_pack_release(&asset));
     mixing(&pack);
+    features(&pack);
+    transport();
     assert(!snd_pack_unmount(&pack));
     controls();
     puts("sound project tests passed");

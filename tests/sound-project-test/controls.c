@@ -71,6 +71,11 @@ int snd_channel_update(unsigned channel, const snd_channel_config_t *config, uin
 }
 
 int snd_stream_update(snd_stream_hnd_t stream, const snd_stream_config_t *config, uint32_t fields) {
+    if(stream == 12) {
+        assert(fields == SND_CHANNEL_UPDATE_VOLUME && config->channels == 2);
+        assert(config->channel[0].volume == 128 && config->channel[1].volume == 64);
+        return 0;
+    }
     assert(stream == 2 && fields == SND_CHANNEL_UPDATE_PAN);
     assert(config->channel[0].pan == 80 && config->channel[1].pan == 100);
     return 0;
