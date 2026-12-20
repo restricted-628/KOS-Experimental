@@ -50,3 +50,6 @@ include $(KOS_BASE)/Makefile.prefab
 gdrom_direct.o: gdrom_aica_load.inc gdrom_aica_reservation.inc gdrom_aica_async.inc \
 	gdrom_aica_poll.h gdrom_dma_destination.h \
 	../sound/snd_mem_reservation.h
+
+TRACE_OBJS = asic.o
+include $(KOS_BASE)/kernel/Makefile.trace

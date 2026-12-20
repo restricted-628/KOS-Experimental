@@ -1,0 +1,14 @@
+# The new stamp stays newer than any stale objects even after an interrupted build.
+ifeq ($(KOS_TRACE),1)
+$(TRACE_OBJS): CPPFLAGS += -DKOS_ENABLE_TRACE
+$(TRACE_OBJS): .kos-trace-enabled
+else
+$(TRACE_OBJS): .kos-trace-disabled
+endif
+.kos-trace-enabled .kos-trace-disabled:
+	@$(RM) .kos-trace-enabled .kos-trace-disabled
+	@touch $@
+.PHONY: trace-clean
+clean: trace-clean
+trace-clean:
+	@$(RM) .kos-trace-enabled .kos-trace-disabled

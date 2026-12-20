@@ -5,7 +5,7 @@
 #
 
 OBJS =  sem.o cond.o mutex.o genwait.o
-OBJS += thread.o fiber.o fiber_sync.o fiber_service.o rwsem.o once.o tls.o barrier.o
+OBJS += ktrace.o thread.o fiber.o fiber_sync.o fiber_service.o rwsem.o once.o tls.o barrier.o
 OBJS += oneshot_timer.o timer_event.o worker.o workqueue.o
 SUBDIRS = 
 
@@ -31,3 +31,6 @@ toolchain_test:
 
 clean_toolchain_test:
 	-rm -f toolchain_test.o toolchain_test.gch
+
+TRACE_OBJS = ktrace.o thread.o fiber.o
+include $(KOS_BASE)/kernel/Makefile.trace

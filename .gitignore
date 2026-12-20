@@ -25,3 +25,5 @@ html/
 /ports/
 /examples/errors.txt
 /examples/error_count.txt
+.kos-trace-enabled
+.kos-trace-disabled

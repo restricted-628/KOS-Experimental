@@ -8,6 +8,9 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#ifdef KOS_ENABLE_TRACE
+#include <kos/ktrace.h>
+#endif
 #include <assert.h>
 #include <string.h>
 #include <limits.h>
@@ -592,6 +595,9 @@ static inline void thd_schedule_inner(kthread_t *thd, uint64_t now) {
     thd_remove_from_runnable(thd);
 
     thd_update_cpu_time(thd, now);
+#ifdef KOS_ENABLE_TRACE
+    if(thd_current != thd) kos_trace_record(KTRACE_THREAD, thd->tid);
+#endif
 
     thd_current = thd;
     _impure_ptr = &thd->thd_reent;

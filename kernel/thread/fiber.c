@@ -4,6 +4,9 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#ifdef KOS_ENABLE_TRACE
+#include <kos/ktrace.h>
+#endif
 #include <kos/fiber.h>
 
 #include <arch/fiber.h>
@@ -174,6 +177,9 @@ static bool fiber_stack_available(const fiber_runtime_t *runtime,
 static void fiber_select(fiber_runtime_t *runtime, kfiber_t *from,
                          kfiber_t *to, kfiber_state_t from_state) {
     runtime->switching = true;
+#ifdef KOS_ENABLE_TRACE
+    kos_trace_record(KTRACE_FIBER, (uintptr_t)to);
+#endif
 
     if(runtime->switch_callback)
         runtime->switch_callback(from, to, runtime->switch_callback_data);

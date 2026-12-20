@@ -89,6 +89,9 @@
 
  */
 
+#ifdef KOS_ENABLE_TRACE
+#include <kos/ktrace.h>
+#endif
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -405,6 +408,18 @@ static void handler_irq9(irq_t source, irq_context_t *context, void *data) {
 
             if((mask & BIT(i)) && entry->hdl != NULL) {
                 ++asic_evt_dispatches[reg][i];
+#ifdef KOS_ENABLE_TRACE
+                if(reg == 0) {
+                    if(i == ASIC_EVT_PVR_VBLANK_BEGIN || i == ASIC_EVT_PVR_VBLANK_END)
+                        kos_trace_record(KTRACE_VBLANK, i);
+                    else if(i == ASIC_EVT_MAPLE_DMA || i == ASIC_EVT_MAPLE_ERROR)
+                        kos_trace_record(KTRACE_MAPLE, i);
+                    else if(i <= ASIC_EVT_PVR_RENDERDONE_TSP ||
+                            (i >= ASIC_EVT_PVR_YUV_DONE && i <= ASIC_EVT_PVR_TRANSMODDONE) ||
+                            i == ASIC_EVT_PVR_DMA || i == ASIC_EVT_PVR_PTDONE)
+                        kos_trace_record(KTRACE_PVR, i);
+                }
+#endif
                 entry->hdl((reg << 8) | i, entry->data);
             }
         }
