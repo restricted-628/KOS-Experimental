@@ -3,4 +3,6 @@
 
     In addition to the low-level debugging and logging drivers, KOS supports
     all of the regular C and C++ stdout-related output utilities. 
+
+    See @ref manual_system.
 */

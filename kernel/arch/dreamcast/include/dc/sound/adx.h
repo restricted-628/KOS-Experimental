@@ -5,7 +5,7 @@
     \brief Bounded, allocation-free ADX memory decoder (experimental).
 
     No device access, threads, callbacks, address aliases, or implicit looping.
-    See doc/adx-decoder.md for the deliberately limited supported profile.
+    See doc/manual/media.md for the deliberately limited supported profile.
 */
 #ifndef __DC_SOUND_ADX_H
 #define __DC_SOUND_ADX_H

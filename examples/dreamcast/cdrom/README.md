@@ -6,7 +6,7 @@ risk or media requirements.
 ## General API demonstrations
 
 For an inventory of DMA destinations and other transfer engines, see
-`doc/direct-dma-examples.md` at the repository root.
+`doc/manual/disc.md` at the repository root.
 
 - `backend-defaults` checks direct defaults and explicit BIOS selection without
   reading a disc; its staged-session dispatch endpoints are link-time spies.

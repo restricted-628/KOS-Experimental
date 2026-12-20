@@ -16,4 +16,4 @@ between 4 KiB halves, and sync/invalidate behavior. Sync addresses refer to the
 test's ordinary allocated BSS; A25 aliases are invalidation-only. OIX, ORA and
 MMU modes are not changed. The probe starts with optional fork MMU startup off.
 The test does not prove instruction-fetch coherence, SDRAM mirror safety,
-hardware timing or performance. See `doc/icache-iix.md` for the contract.
+hardware timing or performance. See `doc/manual/memory.md` for the contract.

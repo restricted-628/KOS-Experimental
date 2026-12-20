@@ -1,6 +1,26 @@
 # Documentation Style Guide
 
-## A Guide For Writing and Reading KOS' Documentation
+## Maintaining the programmer’s manual
+
+Update the relevant [chapter](README.md) with its API change. Start with the
+caller’s task, then describe setup, units, context, ownership, failure and
+shutdown. Link the public header and a buildable example. Put exact parameter
+and return contracts on the declaration so Doxygen and the compiler see the
+same interface. Keep historical comparisons in [history](history/README.md).
+
+The documentation build reads the chapter sources through
+[doxygen-links.py](doxygen-links.py). It assembles one input with named pages
+for the manual, addon guides and codec guides. Each new chapter needs an entry
+in [the contents](README.md), a unique filename and links to adjacent chapters.
+Use ordinary relative Markdown links. For a new library with its own include
+root, check the [Doxygen input list](Doxyfile).
+
+Run `python3 utils/check-docs.py` at the repository root, then `gmake docs`
+with Python 3, Doxygen and the Dreamcast environment available. Open
+`doc/reference/html/index.html` and check the chapter, function links and
+examples. Use `python3 utils/check-docs.py --html` to check the generated manual.
+
+## Reading the API reference
 
 ### Documentation Structure
 
@@ -19,7 +39,7 @@ files and the following .dox files:
 - timing.dox
 - video.dox
 
-All of them can be found in the doc folder.
+These files live in [doc/pages](pages).
 
 #### Topics
 

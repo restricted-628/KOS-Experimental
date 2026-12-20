@@ -1,8 +1,8 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
 
-   Independently written bounded decoder. Public interoperability references
-   and numerical policy are documented in doc/adx-decoder.md.
+   Independently written bounded decoder. See doc/manual/media.md for the
+   supported profile and numerical policy.
 */
 #include <dc/sound/adx.h>
 #include <math.h>

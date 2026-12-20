@@ -13,7 +13,7 @@ Flash partitions/records, system configuration, play history and network-setting
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/flash-configuration-audit.md`
+- `doc/history/flash-configuration-audit.md`
 
 ## Preserve these boundaries
 

@@ -1,5 +1,7 @@
 /** \defgroup vfs   Filesystem
     \brief          File I/O, filesystem, and storage media APIs
+
+    See @ref manual_storage, @ref manual_disc, @ref manual_transfer.
 */
 
 /** \defgroup vfs_drivers   Drivers

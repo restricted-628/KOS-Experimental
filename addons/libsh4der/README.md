@@ -96,7 +96,7 @@ batch continues to use the KOS texture and readback APIs.
 
 Use [sh4der_kos_transfer.h](../include/sh4der_kos_transfer.h) for a FIFO
 of whole textures. The addon borrows your job array. KOS submits checked
-channel-2 uploads and [Holly readbacks](../../doc/pvr-readback.md) one at
+channel-2 uploads and [Holly readbacks](../../doc/manual/video.md#holly-texture-readback) one at
 a time. Example for a completed render target and a prepared focus image:
 
 ```c

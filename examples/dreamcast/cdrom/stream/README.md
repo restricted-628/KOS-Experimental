@@ -17,5 +17,5 @@ timing remain validation gates; compiling this example alone is not an I/O test.
 
 Legacy applications must adapt their lifetime/callback/progress assumptions;
 the former global stream names no longer exist. See `../stream-bios` for
-deliberately BIOS-backed PIO/DMA streaming and `doc/disc-backend-defaults.md`
+deliberately BIOS-backed PIO/DMA streaming and `doc/manual/disc.md`
 for the migration contract.

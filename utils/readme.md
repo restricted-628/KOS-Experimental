@@ -1,11 +1,25 @@
-# KallistiOS Utilities
-This directory contains a number of PC-side tools used for a variety of purposes. Some are meant to be used directly by users, while others are called through KallistiOS Makefiles. These utilities are built automatically when KallistiOS is built, and many KallistiOS examples depend upon them to build properly. An example of this would be using `vqenc` to generate textures from image files at build time.
+# Host tools
+
+The [utilities Makefile](Makefile) lists the tools built with the SDK and the additional NAOMI targets. Other tools have their own build and run instructions. Start with the [programmer’s manual](../doc/README.md) to find the runtime API that consumes an asset.
+
+| Task | Tools |
+| --- | --- |
+| Build code or load a member into a resident slot | [Compiler toolchain](kos-chain/README.md), [overlay tools](kos-overlay/README.md) |
+| Prepare a Chunk model | [Convert](pvr-model-convert/), [inspect](pvr-model-inspect/), [render](../doc/manual/chunk.md) |
+| Cook textures and sprites | [pvrtex](pvrtex/), [libVQ](../addons/libvq/README.md), [PTX1](pvrtex/ptx.py), [cell converter](pvr-cell-convert/README.md) |
+| Prepare sound data | [Banks](aica-bank-tool/README.md), [sequence resources](aica-sequence-tool/README.md), [DSP](aica-dsp-tool/README.md) |
+| Check audio behavior | [Music client](aica-music-client/README.md), [firmware checks](aica-firmware-check/README.md) |
+| Check the SDK | [Manual links](check-docs.py), [PVR math](check-pvr-math.py), [SH4ZAM](check-sh4zam-source.py), [SH4DER](check-sh4der-source.py) |
+
+## Host tests
 
 Self-contained C host tests that include `Makefile.host-test` use KOS's GNU17
 language mode by default. Run `./run-host-tests.sh gnu17 [compiler]` for the
 target-fidelity lane or `./run-host-tests.sh c23 [compiler]` for the strict
 C23 `-pedantic` lane. Compilers that still spell the final language mode
 `c2x` are detected automatically.
+
+## Utility directory
 
 - [**bin2c**](bin2c/): Converts a binary file to a C integer array for inclusion in a source file
 - [**bin2o**](bin2o/): Converts a binary file to an object file for linking into a project

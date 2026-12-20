@@ -62,7 +62,7 @@ staging, whose two frame halves are checked before admission.
 In earlier Flycast Vulkan tests, disjoint coverage passed all 27 samples.
 The previous depth-clear route failed six of 27: the old wall remained visible
 at the two remote-object samples in each submission mode. The known
-[depth-clear limitation](../../../../doc/pvr-multipass-design.md#depth-boundary-validation)
+[depth-clear limitation](../../../../doc/manual/video.md#depth-boundary-validation)
 is not counted as a PASS. A fresh Flycast dynarec run of the revised wall
 replay again passed all 27 disjoint samples and failed six of 27 CLEAR
 samples. The example reports the two totals separately and exits with

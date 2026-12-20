@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-19 — Programmer’s manual
+
+- Consolidate subsystem guides into the [manual](doc/README.md), with a
+  separate history for audits, plans and earlier validation results.
+- Generate one searchable reference from the manual, addon guides, SDK
+  headers and KOSdec interfaces. Check source and HTML links with
+  `python3 utils/check-docs.py` and its `--html` option.
+
 ## 2026-12-19 — libPVR and Chunk
 
 - Move 50 high-level graphics units to `libPVR.a`. Dreamcast link groups
@@ -103,7 +111,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-16 — Standalone texture archives
 
-- Pack DcTx images and optional palettes into [PTX1 archives](doc/pvr-texture-archives.md).
+- Pack DcTx images and optional palettes into [PTX1 archives](doc/manual/textures.md#standalone-ptx1-texture-archives).
   Read individual textures from files or AFS members and submit compatible
   images through the existing asynchronous PVR upload and residency APIs.
 
@@ -199,7 +207,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Share SH4ZAM transforms and billboard checks across host and Dreamcast.
   Route lighting, particle, animation, collision and tile bounds math through
-  the pinned APIs. Add a [graphics archive check](doc/sh4zam-consumer-audit.md#graphics-archive-check-2026-12-12)
+  the pinned APIs. Add a [graphics archive check](doc/history/sh4zam-consumer-audit.md#graphics-archive-check-2026-12-12)
   for unexpected libm calls while retaining wide-range calculations.
 
 ## 2026-12-12 — SH4DER transfer batches
@@ -211,7 +219,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-12 — Opt-in Holly texture readback
 
-- Add [Holly PVR-DMA readback](doc/pvr-readback.md) for completed render
+- Add [Holly PVR-DMA readback](doc/manual/video.md#holly-texture-readback) for completed render
   targets and movable textures. Keep channel-2 uploads and CPU readback
   as before. CPU compaction can move other textures during readback.
   The two DMA paths are serialized, not run concurrently.

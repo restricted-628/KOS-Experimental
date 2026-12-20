@@ -1,0 +1,320 @@
+# Textures and VRAM
+
+[Manual](../README.md) · [Previous · Video and the PVR driver](video.md) · [Next · Sprites, tilemaps and particles](sprites.md)
+
+Start with the final surface layout. The bytes on disc, the VRAM allocation and the texture address stored in a polygon header need not be identical.
+
+## From host file to renderable surface
+
+1. Cook the image with [libVQ](../../addons/libvq/README.md) or [pvrtex](../../utils/pvrtex). Record the format, dimensions, palette bank, mip chain and codebook size.
+2. Initialize a [surface](../../kernel/arch/dreamcast/include/dc/pvr/pvr_txr.h) or inspect a [texture archive](../../addons/include/dc/pvr_texture_archive.h) entry. Allocate VRAM using the destination layout's `byte_size`. Use a [managed heap](../../kernel/arch/dreamcast/include/dc/pvr/pvr_texture_heap.h) for movable allocations or a fixed reservation for predictable placement.
+3. Upload once. Publish a cache entry only after a successful upload. Keep indexed palettes valid for all draws sharing those entries.
+4. Bind the resolved surface, pin it for outstanding draws and wait for the last [render ticket](video.md) before eviction. When using a compact codebook, free the original allocation address.
+
+## Choose indexed VQ mipmap residency
+
+| Path | Storage and behavior | Limit |
+| --- | --- | --- |
+| `pvr_chunk_texture_image_surface_init()` | Expand once on CPU into a twiddled index chain | Flycast fallback. Check the smallest PAL4 mip levels visually. |
+| `pvr_chunk_texture_image_surface_init_native()` | Retain the packed codebook and indices in VRAM | Experimental. Physical sampling offsets still need verification. |
+
+For packed PTX1 chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
+
+## Detailed reference
+
+- [Standalone PTX1 texture archives](#standalone-ptx1-texture-archives)
+- [Contiguous PVR memory reservations](#contiguous-pvr-memory-reservations)
+- [Fixed-slot texture residency](#fixed-slot-texture-residency)
+- [Compact VQ codebooks](#compact-vq-codebooks)
+- [Per-texture palettes through VQ](#per-texture-palettes-through-vq)
+
+## Standalone PTX1 texture archives
+
+Use a standalone archive for sprites, UI or shared textures. It needs no
+model. The same bytes work as an AFS member or a file. For example, from the
+repository root with the host tools built, run
+
+```sh
+utils/pvrtex/pvrtex-libvq -i wall.png -o wall.dt -f rgb565 -c 64
+utils/pvrtex/pvrtex-libvq -i icons.png -o icons.dt -f pal4bpp
+python3 utils/pvrtex/ptx.py level.ptx 7=wall.dt 19:4=icons.dt
+addons/libkosdec/libAFS/.build/host/afs pack game.afs level.ptx
+```
+
+Use a new output path. Each argument gives a unique ID (0–8191), an optional
+palette bank and a DcTx file from either pvrtex frontend. Indexed images need
+a bank and the matching `.dt.pal` file. PAL4 banks 0–63 and PAL8 banks 0–3
+share 1024 entries. Choose disjoint ranges for different simultaneous palettes.
+The packer preserves encoded bytes including compact VQ indices. Partial
+textures and compressed stride are unsupported.
+
+PAL4 and PAL8 VQ mip chains stay compressed in PTX1 and AFS. Choose the
+residency layout when initializing the surface prototype.
+
+- `pvr_chunk_texture_image_surface_init` keeps the Flycast fallback. It expands
+  each chain once on upload into twiddled palette indices. In Flycast the
+  PAL4 2×2 and 1×1 levels differed from the reference despite correct VRAM
+  readback.
+- `pvr_chunk_texture_image_surface_init_native` keeps the packed codebook and
+  indices in VRAM. This path is experimental. Hardware sampling offsets still
+  need verification and Flycast expects different offsets.
+
+For both paths size VRAM from the prototype's `byte_size`, use separate caches
+for different layouts and upload with `PVR_TXR_TRANSFER_CPU`. Packed archive
+chains require padding or expansion, so SQ, DMA and async return `ENOTSUP`.
+
+### Load by ID
+
+Include `<dc/pvr_texture_archive.h>`. For AFS, also include `<kosdec/afs.h>`
+and link libAFS. Get a member by ordinal or name. The reader below keeps
+every position relative to the selected member.
+
+```c
+static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
+    struct kosdec_afs_member *member = ctx;
+    size_t used;
+    if(pos > member->bytes ||
+       kosdec_afs_read(member, pos, dst, n, &used) != KOSDEC_AFS_OK)
+        return -1;
+    return used;
+}
+```
+
+1. Call `pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
+   directory, capacity, &needed)`. Passing NULL and zero for the workspace
+   returns ENOSPC and the size needed. A standalone file uses a seek/read
+   callback and its exact size. Keep the source and directory immutable.
+2. Use `pvr_txr_archive_find` for metadata or `pvr_txr_archive_get` to enumerate.
+   On a cache miss, `pvr_txr_archive_read(&archive, 7, staging, bytes, &entry)`
+   reads one image synchronously and checks its CRC. Use `entry.image.data_size`
+   from the metadata to size staging.
+3. Initialize a surface prototype with `pvr_chunk_texture_image_surface_init`.
+   Use separate [residency caches](#fixed-slot-texture-residency) for different
+   layouts and distinct cache keys across archives. Reserve a matching slot.
+   For indexed images, select ARGB8888, retire previous users of the bank,
+   apply the palette with `pvr_txr_archive_apply_palette` and bind `entry.bank`.
+4. When staging and image lengths are 32-byte aligned and no padding or
+   expansion is needed, use `pvr_txr_archive_upload_async`. Otherwise use
+   `pvr_chunk_texture_image_upload` with `PVR_TXR_TRANSFER_CPU`. For async
+   uploads, keep staging and the destination alive until terminal completion,
+   including after a timeout. Destroy the completed request.
+   Publish the slot on success. Abort a reservation on submission failure or
+   terminal failure. Unpin after the last render using it retires.
+
+### Layout and checks
+
+PTX1 offsets are archive-relative. The 64-byte header and sorted 32-byte
+entries retain their existing format. The streamed reader checks the header,
+directory, layouts and ranges up front, then checks each requested image.
+The original whole-section validator also checks the aggregate data CRC.
+
+If present, the gap before the data region contains `PAL1`, a little-endian
+CRC32 of the rest of the gap, and one 8-byte descriptor per texture in table
+order. Each descriptor contains the 32-bit offset from PAL1, 16-bit color
+count, 8-bit bank and one zero byte. Non-indexed descriptors are zero.
+Little-endian ARGB8888 arrays follow in order with zero padding to 32 bytes.
+
+Run `gmake -C utils/pvr-chunk-texture-asset-test test-archive` for the host
+round trip. With the Dreamcast environment active and KOS rebuilt, the
+`archive-dreamcast` target builds `.build/archive-test.elf` for VRAM readback.
+
+## Contiguous PVR memory reservations
+
+The reservation layer keeps the established PVR memory allocator as the only
+owner of dynamically allocated VRAM. One `pvr_mem_reservation_t` represents one
+32-byte-aligned `pvr_mem_malloc()` allocation and can expose checked slices
+without maintaining a hidden suballocator or global resource registry.
+
+### Surface planning
+
+Applications first initialize each `pvr_txr_surface_t` without allocating it.
+`pvr_txr_surface_plan_reservation()` validates every descriptor and calculates
+aligned, non-overlapping offsets plus the exact total reservation size. It uses
+two passes so malformed metadata, arithmetic overflow, output aliasing, an
+already-bound surface, or a plan larger than physical PVR RAM leaves every
+output unchanged.
+
+After allocating the total size, `pvr_txr_surface_bind_reservation()` binds one
+surface to its exact encoded byte range. Each resulting surface remains an
+ordinary checked KOS surface and works with existing upload, asynchronous
+transfer, readback, material, and render-target operations.
+
+### Ownership
+
+The reservation owns the VRAM allocation. Bound surfaces are non-owning views;
+they do not free or extend into neighboring slices. Applications must clear all
+borrowed surface descriptors with `pvr_txr_surface_release()` before releasing
+the reservation. The API neither tracks renderer use nor moves allocations, so
+the existing rule still applies: do not release or rewrite a range while the
+PVR is sampling or rendering to it.
+
+Only reservation allocation consumes resources. Planning, slice resolution,
+surface binding, and release create no thread, worker, queue, callback, or
+permanent workspace.
+
+## Fixed-slot texture residency
+
+`pvr_txr_residency_t` provides an opt-in policy layer for applications whose
+complete texture set is larger than the VRAM they choose to reserve. It keeps
+one homogeneous set of checked texture surfaces in a contiguous VRAM
+reservation and maps application-defined 32-bit identifiers onto those slots.
+
+The cache does not replace the PVR allocator or texture transfer APIs. It adds
+only bounded residency state:
+
+- slot and surface arrays are supplied in main RAM by the caller;
+- initialization performs one contiguous `pvr_mem_malloc()` allocation;
+- every slot has the exact layout of one unbound surface prototype;
+- lookups, reservation, publication, pinning, and eviction allocate nothing;
+- no thread, transfer queue, decompressor, source buffer, or periodic task is
+  created; and
+- all public operations require external serialization in ordinary thread
+  context.
+
+This makes the facility pay-for-use and leaves asset storage, compression,
+prefetch prediction, and frame policy with the application.
+
+### Loading contract
+
+A miss is handled in two phases:
+
+1. `pvr_txr_residency_reserve()` selects an empty slot or the oldest ready
+   unpinned slot. The returned slot enters `PVR_TXR_RESIDENCY_LOADING` with one
+   caller-owned pin.
+2. The caller fills the standard `pvr_txr_surface_t` using a synchronous or
+   asynchronous checked upload. After the transfer is terminal, it calls
+   `pvr_txr_residency_publish()` on success or
+   `pvr_txr_residency_abort()` on failure or cancellation.
+
+Publication retains the original pin. The application can therefore compile a
+material and submit geometry immediately without a gap in which another cache
+operation could evict the newly loaded texture.
+
+A loading identifier is not visible as ready: acquisition reports `EAGAIN`.
+An aborted partial upload becomes empty and cannot be sampled. The associated
+asynchronous request must be terminal before either publish or abort, because
+the residency layer deliberately does not own request lifetime.
+
+### Sampling and eviction safety
+
+`pvr_txr_residency_acquire()` returns a generation-checked handle and increments
+the slot pin count. `pvr_txr_residency_unpin()` must not run until every render
+which may sample the surface has completed. A render ticket or the established
+PVR completion wait can provide that boundary.
+
+Pinned and loading slots are never eviction candidates. If every slot is in
+one of those states, reservation reports `EBUSY`. Reusing an old handle after
+its slot has been replaced reports `ESTALE`, preventing it from unpinning a
+different texture which later occupied the same VRAM.
+
+Recent use is recorded on successful acquisition and publication. Empty slots
+are selected by index before eviction begins; full caches choose the ready,
+unpinned slot with the oldest stamp. Cumulative hit, miss, eviction, loading,
+and pin counts are available through `pvr_txr_residency_get_status()`.
+
+### Integration
+
+Every resident slot is an ordinary checked surface. While its handle remains
+pinned it can be used with normal polygon contexts, Chunk model texture
+binding tables, compact VQ sampling addresses, synchronous transfers, or the
+existing interrupt-driven asynchronous DMA requests.
+
+A PCM2 `PTX1` image can initialize the same surface description with
+`pvr_chunk_texture_image_surface_init()`. Homogeneous image sets can use that
+descriptor as the residency prototype, then reserve, upload the admitted image
+bytes, and publish through the existing two-phase contract. Mixed dimensions
+or formats remain separate caches or individually allocated surfaces; the
+serialized asset does not weaken the cache's fixed-layout guarantee.
+
+The cache uses identical slot layouts intentionally. Fixed-size slices avoid
+runtime VRAM fragmentation and make replacement deterministic. Applications
+which need mixed texture sizes can create several residency caches for size or
+format classes, or continue using individual surfaces and general contiguous
+reservations.
+
+## Compact VQ codebooks
+
+The PVR texture format reserves a 2,048-byte address window for 256 VQ
+codebook entries before the index data. A texture does not need to store all
+256 entries when its indices use only a smaller contiguous range at the high
+end of that table.
+
+KOS represents this layout with a normal `pvr_txr_surface_t` initialized by
+`pvr_txr_surface_init_vq()`, `pvr_txr_surface_alloc_vq()`, or
+`pvr_txr_surface_bind_vq()`. For `N` stored entries:
+
+- the physical codebook size is `N * 8` bytes;
+- the first legal index is `256 - N`;
+- stored index data follows the compact codebook immediately; and
+- the texture-header address is the storage address minus `2048 - N * 8`.
+
+For example, a nonmipmapped 64x64 VQ texture with 16 entries stores 128 bytes
+of codebook and 1,024 bytes of indices. Its encoded storage is therefore 1,152
+bytes instead of the 3,072 bytes occupied by the full codebook. Its indices
+must be 240 through 255, and its texture-header address is 1,920 bytes before
+the stored codebook.
+
+### Two addresses, two roles
+
+`surface.vram` always identifies the first byte physically owned by the
+surface: the stored compact codebook. Allocation, upload, readback,
+reservation bounds, and release all use this storage address.
+
+`pvr_txr_surface_get_texture_address()` returns the address encoded in a
+polygon or sprite texture header. It is earlier for compact VQ because the PVR
+still locates index data at a fixed 2,048-byte displacement. The omitted low
+codebook slots may overlap preceding VRAM content because correctly biased
+indices never select them.
+
+The checked constructors reject a compact binding whose adjusted texture
+address would fall outside PVR RAM. A caller packing textures manually should
+therefore validate the complete binding rather than calculating the adjusted
+address itself.
+
+### Encoding and transfer
+
+`pvr_txr_surface_get_vq_index_base()` reports the required index bias. Content
+tools should add this value to every local codebook index and write only the
+selected high-entry range. Runtime VQ encoding remains outside the kernel.
+
+The stored representation is contiguous, so ordinary surface uploads and
+readback work unchanged. A complete DMA upload additionally requires the
+source, destination, and byte count to satisfy the existing 32-byte transfer
+contract. Some codebook entry counts make the index-data boundary unsuitable
+for an independent DMA range even though a complete transfer is aligned; CPU
+range transfers remain available for those segments.
+
+Compact surfaces can be placed in a contiguous texture reservation and used
+through Chunk model texture bindings. The reservation owns only stored
+bytes, while material resolution automatically selects the adjusted sampling
+address.
+
+Compact codebooks are independent from the
+[per-texture VQ palette layout](#per-texture-palettes-through-vq). The palette layout retains
+all 256 entries and repurposes them as independent 16-bit colors; compact VQ
+reduces the number of entries physically stored.
+
+## Per-texture palettes through VQ
+
+The PVR's VQ codebook can represent a private 256-color palette for one
+texture. Each VQ entry contains four 16-bit texels. Repeating one color across
+all four positions makes the entry behave as a single indexed color when the
+hardware texture is declared at twice the logical width and height.
+
+For a logical `W` by `H` byte index image:
+
+- initialize an ordinary VQ surface at `2W` by `2H`;
+- build its full 2048-byte codebook with `pvr_txr_vq_palette_build()`;
+- store the `W * H` indices in the ordinary twiddled VQ index order; and
+- compile the texture header with the surface's doubled dimensions.
+
+A logical 256x256 texture therefore uses a 512x512 VQ surface containing a
+2048-byte private palette and 65536 index bytes. The equivalent ordinary
+16-bit 256x256 texture occupies 131072 bytes. Global palette-bank state is not
+used, although each private color has the selected surface format's 16-bit
+precision rather than the wider global palette modes.
+
+This layout uses all 256 hardware codebook entries. It is separate from compact
+codebook storage, which changes the physical codebook size and requires biased
+VQ indices and a correspondingly adjusted texture address. See the
+[compact VQ codebook guide](#compact-vq-codebooks) for that layout.

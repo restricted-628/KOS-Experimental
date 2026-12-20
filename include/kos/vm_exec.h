@@ -15,7 +15,7 @@
     error wakes. Handle operations/destruction require external serialization
     and joining; consumed handle aliases are invalid.
 
-    See doc/resident-vm.md for phases, accounting and executable publication.
+    See doc/manual/virtual.md for phases, accounting and executable publication.
 */
 #ifndef KOS_VM_EXEC_H
 #define KOS_VM_EXEC_H

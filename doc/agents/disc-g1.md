@@ -19,10 +19,7 @@ G1 arbitration, direct/BIOS routing, range/request/stream lifetimes, CDDA and IS
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/disc-backend-defaults.md`
-- `doc/direct-gdrom-dma-invariants.md`
-- `doc/g1-bus-ownership.md`
-- `doc/direct-dma-examples.md`
+- `doc/manual/disc.md`
 
 ## Preserve these boundaries
 

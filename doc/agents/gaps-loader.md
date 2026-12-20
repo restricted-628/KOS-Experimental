@@ -15,7 +15,7 @@ Shared BBA bridge SRAM ownership, leases, copy-engine claims and dcload service 
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/gaps-ownership.md`
+- `doc/manual/transfer.md`
 
 ## Preserve these boundaries
 

@@ -90,7 +90,7 @@ is selected by `pvr.rend=5`. The CPU interpreter/dynarec choice is independent.
 for presorted transparency. The production-order fixture consequently fails
 its translucent color checks there, even with the per-pixel renderer selected.
 Do not interpret its separate submission/PVR-fault PASS marker as image proof.
-See the [recipe guide](../../../../doc/pvr-material-recipes.md).
+See the [recipe guide](../../../../doc/manual/geometry.md#compound-material-recipes).
 
 The September 10 Vulkan regression run also measured opaque trilinear red at
 213 rather than 204, just outside the unchanged tolerance of eight. The prior

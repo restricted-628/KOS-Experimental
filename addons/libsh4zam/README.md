@@ -260,7 +260,7 @@ helper at every 16-bit angle against a strict, double-precision reference in
 C strict/fast-math/Ofast and C++ fast-math modes, plus a constant quarter-turn
 in each of these eight lanes. The smaller direct-API reproducer is retained.
 
-See the [standalone regression report](../../doc/sh4zam-0.8.1-fast-trig.md)
+See the [standalone regression report](../../doc/history/sh4zam-0.8.1-fast-trig.md)
 for cardinal-angle results and reproduction instructions.
 
 ## Historical 0.8.1 upgrade validation

@@ -5,6 +5,9 @@ Copyright (C) 2024-2026 Donald Haase
 Copyright (C) 2025 Eric Fradella  
 Copyright (C) 2026 Joseph Black
 
+For current APIs use the [programmer’s manual](README.md). These release
+notes preserve the terminology and scope of the versions they describe.
+
 UNRELEASED DREAMCAST CAPABILITY WORK
 ------------------------------------
 
@@ -69,7 +72,7 @@ lifecycle and naming conventions.
   selection; `cdrom_bios_sector_range_open` and
   `cdrom_bios_stream_session_start` preserve the previous constructor paths.
   There is no automatic BIOS fallback. Legacy BIOS convenience APIs and boot
-  initialization are not rerouted by this change. See `disc-backend-defaults.md`
+  initialization are not rerouted by this change. See [disc backend selection](manual/disc.md#disc-backend-selection)
   for migration details and outstanding hardware-validation limits.
 
 * Added a load-time packaged-image check for auxiliary Compact material layers.
@@ -539,7 +542,7 @@ lifecycle and naming conventions.
   loader device calls are guarded while KOS owns the bridge. BBA teardown now
   retains ownership on failed drain/release. G1-to-BBA DMA remains available
   under NETWORK ownership; only competing staging is excluded. See
-  `doc/gaps-ownership.md` for API migration and loader/hardware limitations.
+  `doc/manual/transfer.md` for API migration and loader/hardware limitations.
 * Extended G2 DMA root-bus endpoints to both PVR-RAM apertures with explicit
   region status and cache behavior. Direct optical DMA likewise accepts
   system or PVR RAM, and adds synchronous/asynchronous reads into leased
@@ -1010,7 +1013,7 @@ RELEASE NOTES for 2.2.0
 There are three major changes in v2.2.0 compared to prior releases. The first
 is that it didn't take 10 years! Other than that, we have a new implementation
 of [POSIX threading](./RELNOTES.md#libpthreads) and have updated the default
-[Floating-point ABI](./RELNOTES.md#floating-point-ABI) to `m4-single`. A more 
+[Floating-point ABI](#floating-point-abi) to `m4-single`. A more
 thorough explanation of each can be found below the rest of the high-level
 changes.
 

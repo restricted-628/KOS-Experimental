@@ -33,10 +33,10 @@ ARM command firmware, SH-4 transport, sound RAM, playback/DSP, PCM streams and b
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/audio-capability-audit.md`
-- `doc/sound-output-audit.md`
-- `doc/stereo-sq-upload.md`
-- `doc/sound-input-audit.md`
+- `doc/history/audio-capability-audit.md`
+- `doc/history/sound-output-audit.md`
+- `doc/manual/audio.md`
+- `doc/history/sound-input-audit.md`
 
 ## Preserve these boundaries
 

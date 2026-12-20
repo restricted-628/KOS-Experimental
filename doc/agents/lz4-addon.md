@@ -11,7 +11,7 @@ Read root `AGENTS.md` and relevant `notes.md` decisions first. Owning lane:
 - `addons/include/kos/pvr_chunk_asset_lz4*.h`: fork decode/service contracts.
 - `addons/include/kos/lz4_block_service.h`: persistent raw Block workers,
   caller-owned job lifetime and reusable workspace.
-- `addons/liblz4/README.md` and `doc/lz4-dreamcast-port-plan.md`: recheck claims
+- `addons/liblz4/README.md` and `doc/history/lz4-dreamcast-port-plan.md`: recheck claims
   against current source; a plan does not establish implementation.
 - `utils/lz4-adapter-test`: inspect its Makefile and allocation fixtures before
   running focused tests in an assigned isolated checkout.

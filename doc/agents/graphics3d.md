@@ -63,13 +63,9 @@ Chunk models/scenes, transforms, culling, collision, deformation, skeleton/skin/
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/high-level-3d-capability-audit.md`
-- `doc/pvr-chunk-model.md`
-- `doc/pvr-chunk-rendering.md`
-- `doc/pvr-deformation.md`
-- `doc/pvr-lighting.md`
-- `doc/pvr-material-recipes.md`
-- `doc/animation.md`
+- `doc/history/high-level-3d-capability-audit.md`
+- `doc/manual/chunk.md`
+- `doc/manual/geometry.md`
 
 ## Preserve these boundaries
 

@@ -1,0 +1,27 @@
+# Design and verification history
+
+The [programmer’s manual](../README.md) describes the integrated interfaces. Use these records to reconstruct earlier design decisions or interpret an old result. Version numbers, paths, support limits and proposals here refer to their original snapshots.
+
+- [Earlier verification records](verification.md)
+- [Audio capability audit](audio-capability-audit.md)
+- [KOS background execution policy and audit](background-execution-audit.md)
+- [Camera driver audit](camera-driver-audit.md)
+- [Expansion, G2, and external-interrupt audit](expansion-g2-audit.md)
+- [Dreamcast flash configuration audit](flash-configuration-audit.md)
+- [Graphics integration checkpoint: 2026-09-08](graphics-update-2026-09.md)
+- [High-level 3D capability audit](high-level-3d-capability-audit.md)
+- [Low-level capability reconciliation](low-level-capability-reconciliation.md)
+- [SH7091-informed LZ4 port plan](lz4-dreamcast-port-plan.md)
+- [PVR capability closure audit](pvr-capability-audit.md)
+- [Dreamcast RTC audit](rtc-audit.md)
+- [SCIF serial audit](serial-audit.md)
+- [SH4ZAM 0.8.1 u16 fast-math regression](sh4zam-0.8.1-fast-trig.md)
+- [SH4ZAM consumer audit: checked animation matrices and skinning](sh4zam-consumer-audit.md)
+- [Dreamcast sound-input capability audit](sound-input-audit.md)
+- [Low-level sound-output audit](sound-output-audit.md)
+- [GCC 16.2.0 clock-library refresh](toolchain-clock-refresh.md)
+- [Upstream integration: September 10, 2026](upstream-integration-2026-09-10.md)
+- [Upstream integration: September 12, 2026](upstream-merge-2026-09-12.md)
+- [Dreamcast video and cable audit](video-cable-audit.md)
+- [Earlier KallistiOS overview and project history](overview.md)
+- [Earlier frequently asked questions](questions.md)

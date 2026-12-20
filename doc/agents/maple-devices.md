@@ -15,9 +15,9 @@ Enumeration, queues/IRQs, controller/keyboard/mouse/lightgun/rumble, MIE, Dreame
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/camera-driver-audit.md`
-- `doc/sound-input-audit.md`
-- `doc/background-execution-audit.md`
+- `doc/history/camera-driver-audit.md`
+- `doc/history/sound-input-audit.md`
+- `doc/history/background-execution-audit.md`
 
 ## Preserve these boundaries
 

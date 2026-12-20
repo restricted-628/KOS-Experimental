@@ -1,5 +1,7 @@
 /** \defgroup video Video
     \brief          Graphics, rendering, and video APIs
+
+    See @ref manual_video, @ref manual_textures, @ref manual_sprites, @ref manual_geometry, @ref manual_chunk.
 */
 
 /** \defgroup video_fonts Fonts

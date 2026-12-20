@@ -1,5 +1,7 @@
 /** \defgroup system System
     \brief    Miscellaneous DC architecture and system-related APIs
+
+    See @ref manual_system, @ref manual_memory and @ref manual_virtual.
 */
 
 /** \defgroup system_posix  POSIX

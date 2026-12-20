@@ -39,7 +39,7 @@ live in [addons/include/dc](../include/dc). Run
 `python3 utils/check-pvr-math.py` after building to check archive ownership,
 private state access and direct math imports.
 
-[Chunk](../../doc/pvr-chunk-model.md) is the model family. Existing
+[Chunk](../../doc/manual/chunk.md#chunk-model-streams) is the model family. Existing
 `pvr_chunk_*` APIs and stored asset formats are unchanged. The SH4DER
 [Chunk example](../../examples/dreamcast/pvr/sh4der_chunk) and
 [effects tests](../../utils/sh4der-chunk-effects-test) use the new name.

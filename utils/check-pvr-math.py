@@ -7,7 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCH = ROOT / "kernel/arch/dreamcast"
-# See doc/sh4zam-consumer-audit.md for the precision boundaries.
+# See doc/history/sh4zam-consumer-audit.md for the precision boundaries.
 ROTATION = {"_sinf", "_cosf", "_sincosf"}
 ALLOWED = {
     "animation.o": {"_floor", "_fmod", "_fmodf"},

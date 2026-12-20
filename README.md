@@ -1,37 +1,10 @@
-<!-- FORK BRANCH DESCRIPTION -->
-> **Integrated experimental KallistiOS fork** — `master` (integrated sdk).
->
-> Development home for the combined OS, direct-I/O, graphics and service work. This is not the official KallistiOS master branch or a single upstream pull request.
->
-> Read [this branch's scope and dependencies](BRANCH.md),
-> [the complete branch guide](https://github.com/restricted-628/KallistiOS/blob/master/BRANCHES.md), and
-> [how integrated master differs from upstream](https://github.com/restricted-628/KallistiOS/blob/master/FORK.md).
-> This is a branch of an experimental fork, not the official KallistiOS release.
-<!-- END FORK BRANCH DESCRIPTION -->
+# KOS Experimental
 
-<!-- PROJECT LOGO -->
-<div align="center">
-  <h1 align="center"><strong>KallistiOS — Integrated Experimental Fork</strong></h1>
-  <p align="center">
-    Independent SDK for the Dreamcast
-    <br />
-    <a href="https://kos-docs.dreamcast.wiki"><strong>Explore the docs »</strong></a>
-  </p>
-</div>
+Dreamcast SDK based on [KallistiOS](https://github.com/KallistiOS/KallistiOS). This repository is an independent fork.
 
-## About this fork
+**[Programmer’s manual](doc/README.md)** · [First build](doc/manual/system.md) · [Examples](examples/dreamcast/readme.md) · [Fork differences](FORK.md) · [Change history](CHANGELOG.fork.md)
 
-This master combines native OS improvements, direct-default disc access,
-Compact 2D/3D graphics, SH4ZAM integration, fibers and services. Its default
-Dreamcast initialization also enables the MMU. These are fork additions and
-policy choices, not features attributed to standard upstream KOS.
-
-Start with the [integrated feature and API guide](BRANCH.md) and
-[what changes and what remains experimental](FORK.md), then
-[choose an integrated bundle or a focused contribution branch](BRANCHES.md).
-[Fork APIs and runnable examples](doc/fork-quickstart.md) are indexed by task.
-High-level graphics extraction is still in progress. Existing upstream
-credits, licensing and baseline setup documentation are retained below.
+The integrated build enables the MMU, uses direct optical I/O by default and separates the PVR driver from the higher-level libPVR addon. Use the manual for this checkout when selecting APIs and build flags.
 
 ## Upstream KallistiOS foundation
 
@@ -73,16 +46,11 @@ KallistiOS also features a package manager called [**_kos-ports_**](https://gith
 ### Hardware Modification Support
 * IDE hard drive, 32MB RAM upgrade, custom BIOS flashROMs
 
-## Getting Started
-A beginner's guide to development for the Dreamcast along with detailed instructions for installing KOS and the required toolchains can be found on [dreamcast.wiki](https://dreamcast.wiki/Getting_Started_with_Dreamcast_development). Additional documentation can be found in the docs folder.
+## Getting started
 
-This branch uses a pinned SH4ZAM submodule. Clone with `--recurse-submodules`,
-or run `git submodule update --init --recursive` in an existing checkout before
-building, then verify pristine upstream source with
-`python3 utils/check-sh4zam-source.py`.
-After changing revisions, follow [the SH4ZAM build adapter](addons/libsh4zam/README.md)
-to retire an older alignment patch and select the pinned dependency; do not discard
-local changes. Builds never modify dependency source.
+Clone with `--recurse-submodules`. Follow the [build instructions](doc/manual/system.md) for compiler setup, environment settings and a first ELF. Run `gmake docs` with that environment active to build the searchable reference in `doc/reference/html/index.html`.
+
+See [branch scope](BRANCH.md) and [earlier branch history](BRANCHES.md) for migration context.
 
 ## Licensing
 KallistiOS itself is licensed under the BSD-like **KOS License**. **Attribution is not optional**. Additionally, this distribution contains code licensed under various free software licenses.

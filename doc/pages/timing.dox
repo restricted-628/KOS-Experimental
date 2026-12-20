@@ -1,6 +1,8 @@
 /** \defgroup timing Timing
     \brief    APIs and drivers pertaining to date and time
 
-    In addition to the low-level timing-related drivers, KOS supports
-    all of the standard C, C++, and POSIX timing APIs. 
+    Use a monotonic interval for elapsed time and the real-time clock
+    for calendar values.
+
+    See @ref manual_events.
 */

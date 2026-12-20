@@ -36,7 +36,7 @@ failure unless all 45 samples match. The clear cases use Daniel Fairchild's
 reported Dreamcast background-plane behavior, not the earlier assumption
 that only depth changed. Earlier Flycast runs disagreed even at the center
 pixel; they did not test these revised outer samples. See the
-[recorded limitation](../../../../doc/pvr-multipass-design.md#depth-boundary-validation).
+[recorded limitation](../../../../doc/manual/video.md#depth-boundary-validation).
 
 A PASS validates this fixture, not physical-console depth precision, overflow
 timing, modifier interaction, or all rendering backends. This is not yet a

@@ -16,10 +16,7 @@ Cell sprites/assets, tilemaps, sprite geometry, particles and their showcase con
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/pvr-cell-sprites.md`
-- `doc/pvr-cell-assets.md`
-- `doc/pvr-tilemaps.md`
-- `doc/pvr-particles.md`
+- `doc/manual/sprites.md`
 
 ## Preserve these boundaries
 

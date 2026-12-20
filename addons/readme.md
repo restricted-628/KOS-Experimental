@@ -1,31 +1,32 @@
-# KallistiOS Addons
+# Dreamcast addons
 
-The Addons system allows the creation of standalone addon packages, similar to the ports in the kos-ports system. 
+[Programmer’s manual](../doc/README.md) · [Build and link](../doc/manual/system.md)
 
-## Installing addons
-The aggregate [Makefile](Makefile) discovers addons with a matching
-`kos/$(KOS_ARCH).cnf`. A directory under `addons/` alone does **not** opt it
-into the build. For an explicitly built archive, follow its own build, install
-and link instructions; do not assume it is part of the kernel or was installed
-by building KOS.
+The [aggregate Makefile](Makefile) discovers packages by `kos/$(KOS_ARCH).cnf`. **Aggregate** means the Dreamcast build discovers the package. Check the application link group separately. **Explicit** means follow the component instructions for its build and dependencies. Host tools run on the development machine.
 
-A few addons are supplied with KallistiOS. These include:
+| Library | Build | Purpose |
+| --- | --- | --- |
+| [libPVR](libPVR/README.md) | Aggregate | High-level graphics, animation, Chunk, cells and texture residency |
+| [libconio](libconio/README.md) | Aggregate | Console input and output |
+| [libfiber_disc](libfiber_disc/README.md) | Aggregate | Cooperative waits for direct disc requests |
+| [libfiber_vblank](libfiber_vblank/README.md) | Aggregate | Deferred VBlank delivery |
+| [libgprof](libgprof/) | Aggregate | Call profiling |
+| [libkosdec](libkosdec/README.md) | Explicit | Codec, player and archive libraries |
+| [libkosext2fs](libkosext2fs/) | Aggregate | ext2 filesystem |
+| [libkosfat](libkosfat/) | Aggregate | FAT filesystem |
+| [libkosgcov](libkosgcov/) | Aggregate | Coverage instrumentation |
+| [libkosh](libkosh/README.md) | Aggregate | Interactive shell |
+| [libkosoverlay](libkosoverlay/README.md) | Explicit | Resident overlay runtime |
+| [libkosutils](libkosutils/) | Aggregate | Image, spline and configuration helpers |
+| [liblz4](liblz4/README.md) | Aggregate | Compression, decoding and bounded services |
+| [libnavi](libnavi/) | Aggregate | Navi flash and ATA support |
+| [libppp](libppp/) | Aggregate | Point-to-point networking |
+| [libpthread](libpthread/) | Aggregate | POSIX thread support |
+| [libsh4der](libsh4der/README.md) | Aggregate | CPU effects and rendering adapters |
+| [libsh4zam](libsh4zam/README.md) | Aggregate | SH-4 math and matrix operations |
+| [libvmdemand](libvmdemand/README.md) | Explicit | Read faults on admitted immutable disc data |
+| [libvq](libvq/README.md) | Explicit | Host texture encoding and codebooks |
 
-- [libVQ](libvq/README.md): optional host texture training and grouped-codebook tools.
+## Add a library
 
-- [libvmdemand](libvmdemand/README.md): opt-in read faults on admitted immutable disc-file ranges.
-- [KOSdec](libkosdec/README.md): independently buildable codec, player and archive components.
-- [libsh4der](libsh4der/README.md): effects and math adapters for the existing renderer.
-- [liblz4](liblz4/README.md): bounded decoding and cooperative service adapters.
-- [**libkosext2fs**](libkosext2fs/): A filesystem driver for the ext2 filesystem
-- [**libkosfat**](libkosfat/): A filesystem driver for FAT12, FAT16, and FAT32 filesystems, with long name support
-- [**libkosutils**](libkosutils/): Utilities: Functions for B-spline curve generation, MD5 checksum handling, image handling, network configuration management, and PCX images
-- [**libnavi**](libnavi/): A flashROM driver and G2 ATA driver, historically used with Megan Potter's Navi Dreamcast hacking project
-- [**libppp**](libppp/): Point-to-Point Protocol support for modem devices
-- [**libsh4zam**](libsh4zam/): SH-4-optimized scalar, vector, matrix,
-  quaternion, and XMTRX math routines
-- [**libfiber_disc**](libfiber_disc/): Optional cooperative direct-disc DMA
-  waits for application-owned fibers, without a service executor
-
-## Creating addons
-Although KallistiOS currently only supports the Dreamcast platform, the system is designed to support build quirks for various platforms. Each addon contains a `kos` directory, which would contain `$(KOS_ARCH).cnf` files (so, as of now, just `dreamcast.cnf`). The addon's `Makefile` contains build instructions to build the addon for KallistiOS, while the `dreamcast.cnf` contains quirks specific to building for the Dreamcast. If there are no platform-specific build quirks, an empty file named `dreamcast.cnf` still needs to exist for the build system to recognize that Dreamcast is a valid target platform for the addon.
+Use a package Makefile and a `kos/dreamcast.cnf` marker for automatic Dreamcast discovery. The marker can be empty. Keep public includes under `addons/include` for the normal SDK search path. Explicit components can have their own include roots and install targets. Document the archive name, dependencies and link order with the component.

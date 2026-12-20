@@ -2,7 +2,7 @@
 
 This is Joseph Black's experimental integrated fork of
 [KallistiOS](https://github.com/KallistiOS/KallistiOS), published as
-`restricted-628/KallistiOS`. It builds on the work of KOS and its contributors;
+`restricted-628/KOS-Experimental`. It builds on the work of KOS and its contributors;
 it is not the official KOS release or a drop-in compatibility promise.
 
 For the reviewed master revision and links by task, see [BRANCH.md](BRANCH.md).
@@ -19,11 +19,11 @@ in addons.
 | Area | What this integrated fork adds or changes | Current boundary |
 | --- | --- | --- |
 | Fibers and services | Cooperative continuations within a KOS thread, synchronization, optional XMTRX preservation and integrated Fiber Service Executor support | Fibers share their carrier thread's TLS, errno and address space; they are not isolated processes |
-| Disc access | Direct SPI/Holly paths are the default for /cd and the migrated generic disc APIs; explicit BIOS APIs remain | No silent BIOS fallback; legacy BIOS stream callers must migrate; automatic mount/CDDA selection stays low-density |
+| Disc access | Direct SPI/Holly paths are the default for /cd and the migrated generic disc APIs; explicit BIOS APIs remain | Both ISO9660 backends select high density for recognized GD-ROMs. Track CDDA stays low-density. BIOS streams need explicit migration. |
 | DMA and GAPS | G1/G2 ownership, request retirement, SRAM owner/lease/transfer lifetimes and BBA/resident-loader protection | Not a complete dynamic BBA/dcload driver-switching system or hardware DMA proof |
 | Memory and time | Checked cache/SQ/MMU lifetimes, caller-backed heaps, exclusive TMU1 use, workqueue/filesystem lifetime fixes and clock argument corrections | Each mechanism has caller-ownership requirements; no blanket constant-time or memory-protection claim |
 | Startup policy | Dreamcast INIT_DEFAULT_ARCH includes INIT_MMU | This is a fork default, not part of the narrow MMU contribution; applications using explicit flags must choose deliberately |
-| 2D/3D graphics | Chunk asset/model/scene pipeline, animation, skinning/morphing, lighting, toon/wire paths, particles, cells and tilemaps, with host asset tools | Much of this high-level code is still integrated into libkallisti; addon extraction is unfinished |
+| 2D/3D graphics | Chunk asset/model/scene pipeline, animation, skinning/morphing, lighting, toon/wire paths, particles, cells and tilemaps, with host asset tools | [libPVR](addons/libPVR/README.md) owns the high-level graphics library. The driver remains in libkallisti. |
 | Graphics math | Direct SH4ZAM integration, including affine 3x4 hierarchy/skeleton work and fast-power specular lighting | Not a global removal of legacy KOS math or a measured hardware speed/precision guarantee |
 | File-backed VM | Optional immutable direct-disc read faults with per-carrier admission and reclaim of idle pages from the same file | No writeback, process isolation or paging on arbitrary stacks |
 | Tile passes | Per-pass region entries, sort policy, mixed direct/buffered registration and ticketed async list flush | An async transfer borrows the source; its ticket does not retire the rendered scene |
@@ -36,30 +36,15 @@ physical NAOMI 2.
 
 ## Choose the right checkout
 
-- Use `master` for combined experimental development.
-- Use `pr/core-fibers` for a complete SDK with only the core fiber provider and
-  no Service Executor.
-- Use `addon/fiber-service-sh4zam` for a complete SDK with the sole SH4ZAM fiber
-  provider and Service Executor.
-- Use `pr/core-fibers-submission` for narrow upstream fiber review.
-
-The two complete fiber bundles are alternatives, not layers. Do not link both
-providers or mix archives/installed headers from different checkouts. SH4ZAM
-can still be required by unrelated graphics in the core-fiber bundle.
-
-Clone integrated checkouts with `--recurse-submodules`, and run
-`git submodule update --init --recursive` after revision changes.
-Point `KOS_BASE` at that checkout and rebuild when changing providers.
-[SH4ZAM's adapter](addons/libsh4zam/README.md) consumes a pinned upstream
-submodule; its source, authorship, license and history remain upstream-owned.
+Use `master` for the integrated SDK. The [branch map](BRANCHES.md) describes earlier review topics. Build one complete fiber provider and use matching headers and libraries. After updating the checkout, refresh all submodules and [rebuild](doc/manual/system.md).
 
 ## Read before migrating
 
-- [Direct-default APIs and explicit BIOS migration](doc/disc-backend-defaults.md)
-- [Direct DMA examples and remaining adapters](doc/direct-dma-examples.md)
-- [GAPS/BBA/resident-loader ownership](doc/gaps-ownership.md)
-- [Direct graphics math](doc/sh4zam-direct-graphics-math.md)
-- [Affine skeleton integration](doc/sh4zam-affine-skeleton.md)
+- [Direct-default APIs and explicit BIOS migration](doc/manual/disc.md#disc-backend-selection)
+- [Direct DMA examples and remaining adapters](doc/manual/disc.md#transfer-examples-by-destination)
+- [GAPS/BBA/resident-loader ownership](doc/manual/transfer.md#gaps-bridge-ownership)
+- [Direct graphics math](doc/manual/geometry.md#direct-sh4zam-graphics-math)
+- [Affine skeleton integration](doc/manual/geometry.md#affine-skeletons)
 - [LZ4 memory and stepping contracts](addons/liblz4/README.md)
 
 ## Validation and contribution status
@@ -69,15 +54,7 @@ builds establish compilation/linking, and emulator runs establish behavior in
 that emulator configuration. None alone proves physical-console timing,
 appearance, electrical DMA behavior, 32 MiB RAM-mod compatibility or performance.
 
-No blanket test pass is implied by this description pass. Follow the test
-instructions and evidence limits attached to each component. Hardware gates
-remain open. APIs and defaults can change while the fork is being separated.
-
-The `pr/*` topics are review candidates, not statements of upstream acceptance;
-`pr/core-fibers` is the explicitly documented complete-bundle exception.
-Fork-specific default choices and high-level graphics/services must not be
-submitted wholesale as kernel fixes. Documentation/navigation commits can be
-left out when preparing the final focused upstream patch series.
-
-Licenses and original attribution remain in place. Private research and
-uncommitted experiments are outside the scope of these public descriptions.
+For a specific subsystem, use the [manual](doc/README.md) and its linked
+examples. Earlier [verification records](doc/history/verification.md) apply to
+the builds and configurations they describe. The [changelog](CHANGELOG.fork.md)
+tracks integration into this fork independently of upstream acceptance.

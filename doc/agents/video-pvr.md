@@ -18,11 +18,10 @@ Scanout/mode policy, PVR scene/TA/ISP/TSP state, render tickets, DMA submission 
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/pvr-capability-audit.md`
-- `doc/pvr-render-tickets.md`
-- `doc/pvr-vram-reservations.md`
-- `doc/video-cable-audit.md`
-- `doc/pvr-multipass-design.md`
+- `doc/history/pvr-capability-audit.md`
+- `doc/manual/video.md`
+- `doc/manual/textures.md`
+- `doc/history/video-cable-audit.md`
 
 ## Preserve these boundaries
 

@@ -19,14 +19,8 @@ SH-4 cache/TLB maintenance, address aliases, page lifetime, OCRAM and SQ ownersh
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/cache-maintenance.md`
-- `doc/cache-transition.md`
-- `doc/cache-whole.md`
-- `doc/icache-iix.md`
-- `doc/itlb-reset.md`
-- `doc/mmu-page-lifetime.md`
-- `doc/resident-vm.md`
-- `doc/store-queue-safety.md`
+- `doc/manual/memory.md`
+- `doc/manual/virtual.md`
 
 ## Preserve these boundaries
 

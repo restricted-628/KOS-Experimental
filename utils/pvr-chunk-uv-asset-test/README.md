@@ -34,5 +34,5 @@ An emulator PASS establishes target-side numerical behavior, not texture-image
 or physical-hardware correctness.
 
 The complete byte contract and explicit loading sequence are documented in
-`doc/pvr-chunk-uv-sources.md`. Explicit UV-aware scene loading is implemented
+`doc/manual/chunk.md`. Explicit UV-aware scene loading is implemented
 separately. Auxiliary material import is not enabled by this test or codec.

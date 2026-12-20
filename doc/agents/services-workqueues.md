@@ -16,8 +16,8 @@ Optional service execution, thread workers, cancellation/drain and deadline even
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/background-execution-audit.md`
-- `doc/workqueue-safety.md`
+- `doc/history/background-execution-audit.md`
+- `doc/manual/execution.md`
 
 ## Preserve these boundaries
 

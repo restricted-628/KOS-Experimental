@@ -11,6 +11,6 @@ and link `-lfiber_vblank`.
 - [Service Executor variant](../../examples/dreamcast/basic/threading/fiber-vblank-service/):
   register a persistent service, wake from IRQ, and stop before freeing state.
 
-Use the [ordering and shutdown contract](../../doc/fiber-vblank.md) to decide
+Use the [ordering and shutdown contract](../../doc/manual/execution.md#deferred-vblank-callbacks) to decide
 which callbacks may be deferred. Work that must happen during blanking still
 belongs in a bounded IRQ handler.

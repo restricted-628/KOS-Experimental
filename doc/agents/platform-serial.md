@@ -18,9 +18,9 @@ Architecture init/shutdown, boot flags, expansion probing, BIOS/syscall boundari
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/low-level-capability-reconciliation.md`
-- `doc/serial-audit.md`
-- `doc/expansion-g2-audit.md`
+- `doc/history/low-level-capability-reconciliation.md`
+- `doc/history/serial-audit.md`
+- `doc/history/expansion-g2-audit.md`
 
 ## Preserve these boundaries
 

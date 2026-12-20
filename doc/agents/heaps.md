@@ -14,7 +14,7 @@ Independent arenas, allocation lifetimes, validation and memory budgets.
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/independent-heaps.md`
+- `doc/manual/memory.md`
 
 ## Preserve these boundaries
 

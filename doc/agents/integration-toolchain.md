@@ -26,6 +26,7 @@ Build policy, exports/build aggregation, dependency pins, branch integration and
   carrier/callback lifetime, context admission and failure-held cleanup fixture.
   P1 remains independent of VM; no demand-paged execution is implied.
 - `utils/run-host-tests.sh`
+- [Manual](../README.md), [Doxygen input](../Doxyfile) and [link checks](../../utils/check-docs.py). Follow [the documentation guide](../DOCGUIDE.md) when changing a public interface.
 - `.github/workflows/autobuild.yml`
 - `BRANCHES.md`
 
@@ -33,7 +34,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 - `FORK.md`
 - `BRANCHES.md`
-- `doc/toolchain-clock-refresh.md`
+- `doc/history/toolchain-clock-refresh.md`
 
 ## Preserve these boundaries
 

@@ -13,4 +13,4 @@ uses the debug console directly. No disc, networking, fiber runtime, SH4ZAM,
 or proprietary firmware/assets are required. Flycast was tested using REIOS
 and 16 MiB RAM in interpreter and dynarec modes; physical hardware is untested.
 
-See `doc/fs-object-lifetime.md` for ownership and validation limits.
+See `doc/manual/storage.md` for ownership and validation limits.

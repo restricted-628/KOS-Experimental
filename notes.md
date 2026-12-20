@@ -64,8 +64,8 @@ symbol/link audits and header/archive provenance in the actual target bundle.
 **Accepted:** Direct access is the fork default for `/cd` and migrated generic
 disc APIs, including the legacy migration. BIOS paths remain explicitly named
 and deliberately selected; no silent fallback. Breaking old BIOS-stream callers
-is acceptable when migration is explicit. Anchors: `doc/disc-backend-defaults.md`,
-`doc/direct-dma-examples.md`.
+is acceptable when migration is explicit. See [disc backend selection](doc/manual/disc.md#disc-backend-selection)
+and [transfer examples](doc/manual/disc.md#transfer-examples-by-destination).
 
 **2026-12-19:** Following upstream `e7b433ed`, both fork ISO9660 backends
 select the high-density TOC for recognized GD-ROMs. CD and CD-R mounts
@@ -80,7 +80,7 @@ staging are deliberately separate driver roles; do not borrow live NIC buffers.
 Owner-authorized G1-to-BBA SRAM remains allowed under NETWORK ownership. Do not
 confuse software ownership with hardware addressability. A complete resident
 loader detach/restore and driver-switch protocol is not yet established.
-Anchor: `doc/gaps-ownership.md`; current research is outside this repository.
+Anchor: `doc/manual/transfer.md`; current research is outside this repository.
 
 ## D05 — Failure must not release a live DMA destination
 
@@ -110,13 +110,13 @@ source/history through the pinned dependency. Approximate power is accepted for
 specular lighting; approximation alone is not a bug. Judge remainder and other
 helpers against their stated domains and an actual rendering use case. Do not
 silently substitute KOS math, add blanket clobbers, or claim unmeasured speedups.
-Anchor: `addons/libsh4zam/README.md`, `doc/sh4zam-direct-graphics-math.md`.
+Anchor: `addons/libsh4zam/README.md`, `doc/manual/geometry.md`.
 
 **Checked consumer range, 2026-11-27:** Frustum projection and clipping use
 direct division when the quotient, but not the denominator squared, must be
 representable. Checked 2D rotation uses libm outside the ordinary SH4ZAM
 phase range chosen by the fork. These are consumer fixes at the existing
-pin, not changes to the dependency. See [range and rebuild checks](doc/sh4zam-consumer-audit.md).
+pin, not changes to the dependency. See [range and rebuild checks](doc/history/sh4zam-consumer-audit.md).
 
 **Scoped exception, 2026-10-11:** The owner authorizes a fork-local SH4ZAM
 matrix-alignment correction without upstream coordination. Preserve the
@@ -176,7 +176,7 @@ repreparation adopts changes. Sample checks, point-light work, ordered arithmeti
 packed output and valid-prefix failures retain their contracts. This is native
 runtime state, not a host-cooked asset format. The scene workload demonstrates
 per-frame reuse; FTRV batching and hardware-performance claims are not included.
-Anchor: `doc/pvr-lighting.md`, `dc/pvr_lighting.h` prepared API family.
+Anchor: `doc/manual/geometry.md`, `dc/pvr_lighting.h` prepared API family.
 
 **SH4DER-PVR integration, 2026-11-11:** The owner requests a pinned dependency
 feeding the fork renderer, not a competing standalone renderer. The first slice
@@ -210,7 +210,7 @@ remain unchanged; individual consumers may explicitly select newer standards.
 or prove RAM-mod compatibility. Preserve legacy VBlank registration order;
 explicit-priority callbacks use lower priority first, equal priority newest
 first. Optional fiber adapters must remain usable without the service executor.
-Anchor: `doc/vblank-callback-safety.md`.
+Anchor: `doc/manual/events.md`.
 
 ## D10 — NetBSD port scope
 
@@ -477,7 +477,7 @@ capabilities. Validation must distinguish source, host, target and hardware resu
 reserve, zeroed commit, protect, decommit, release, copied query and empty-space
 destruction. Arenas exclude OCRAM. The application owns context/ASID selection
 and must quiesce raw-pointer users before mutation; ordinary allocation and P1
-access remain unchanged. See `doc/resident-vm.md` for the complete contract.
+access remain unchanged. See `doc/manual/virtual.md` for the complete contract.
 
 Host regressions/sanitizers, GCC 16.2.0 kernel/probe builds and translated-data
 execution across core fibers/carrier preemption pass in both modes of a private
@@ -494,7 +494,7 @@ backing and page-table storage in thread context. The exception path may publish
 only that prepared resident mapping for an eligible interrupted state; it does
 not allocate, block, perform I/O or suspend a fiber. Ticket lifetime and mapped
 page lifetime remain distinct. Unarmed and ineligible faults retain fatal policy.
-See `doc/resident-vm.md` for admission, ownership and query contracts.
+See `doc/manual/virtual.md` for admission, ownership and query contracts.
 
 Production-code host checks, GCC 16.2.0 builds/links, resident recovery/state
 probes and complete core/exclusive-addon provider tests pass in the recorded
@@ -516,7 +516,7 @@ describe exact useful CPU-physical bytes, not device bus addresses or presumed
 contiguity. Copied metadata grants no independent lease. The final owner must
 close admission and retire all handle users and memory/device consumers before
 release; cancellation, callback completion or fiber destruction alone is not
-retirement. See `doc/resident-vm.md` for the API and failure-order contract.
+retirement. See `doc/manual/virtual.md` for the API and failure-order contract.
 
 Actual-source host/sanitizer regressions, GCC 16.2.0 build/link and recorded
 core/exclusive-addon pin and carrier-blocking emulator probes pass. Provider
@@ -544,7 +544,7 @@ uses ISO9660 /cd through direct GD-ROM, not an embedded RAM filesystem.
 Provider probes reuse accepted archives with a fresh VM object. Emulator
 optical-source results do not certify physical media, cache/DMA visibility,
 real-loader return or timing; no ISO mount-drain result is claimed.
-See `doc/resident-vm.md` for source, close and memory-accounting contracts.
+See `doc/manual/virtual.md` for source, close and memory-accounting contracts.
 
 This is explicit residency, not transparent page-fault I/O, compressed paging,
 writeback, managed stacks or executable overlays. Ordinary allocation, P1
@@ -918,7 +918,7 @@ does not return ownership. This is a DMA boundary, not a render ticket.
 Earlier sealed passes catch up in order; mixed submission does not require
 an early flush in pass zero. Smaller overflow budgets and modifier-bin
 sharing are opt-in, not changes to existing scenes. See
-[`doc/pvr-multipass-design.md`](doc/pvr-multipass-design.md) for attribution,
+[`doc/manual/video.md`](doc/manual/video.md#multipass-registration) for attribution,
 configuration and the separate hardware-validation limits.
 
 ## D24 — Failure of mandatory G2 setup during boot

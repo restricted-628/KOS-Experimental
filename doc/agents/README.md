@@ -5,6 +5,10 @@ read related guides only when the assigned change crosses an interface.
 Do not load the entire guide collection into every chat or treat a guide as permission to
 implement a broad roadmap.
 
+[Programmer’s manual](../README.md) covers application use. The guides below
+locate implementation files, tests and cross-component review points. Check
+[earlier audit results](../history/README.md) against the selected revision.
+
 ## Choose a component
 
 Counts are unique inventoried paths assigned to a primary area, including

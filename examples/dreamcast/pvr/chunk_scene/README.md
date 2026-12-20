@@ -43,7 +43,7 @@ fused affine
 composition builds each prepared skin palette directly, eliminating separate
 position/normal palette arrays and their later import. Projection and the
 existing prepared skinning ABI remain unchanged. See
-[`sh4zam-affine-skeleton.md`](../../../../doc/sh4zam-affine-skeleton.md)
+[affine skeleton setup](../../../../doc/manual/geometry.md#affine-skeletons)
 for the lifetime contract, fallback, and validation scope.
 
 `chunk-skin-compact.elf` is an opt-in comparison variant of `chunk-skin-clip.elf`.

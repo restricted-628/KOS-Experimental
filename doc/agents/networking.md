@@ -18,8 +18,8 @@ KOS netif/driver lifecycle, BBA first, optional future adapters and the bounded 
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/background-execution-audit.md`
-- `doc/gaps-ownership.md`
+- `doc/history/background-execution-audit.md`
+- `doc/manual/transfer.md`
 
 ## Preserve these boundaries
 

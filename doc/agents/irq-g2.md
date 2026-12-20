@@ -16,9 +16,9 @@ IRQ/ASIC ownership, DMA range admission, G2 channel lifecycle and common transfe
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/asic-event-ownership.md`
-- `doc/g2-dma-safety.md`
-- `doc/expansion-g2-audit.md`
+- `doc/manual/events.md`
+- `doc/manual/transfer.md`
+- `doc/history/expansion-g2-audit.md`
 
 ## Preserve these boundaries
 

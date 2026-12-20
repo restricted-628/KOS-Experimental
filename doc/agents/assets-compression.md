@@ -16,7 +16,7 @@ and rendering integration contracts.
 - `addons/libPVR/src/pvr_chunk_resource_asset.c`
 - `addons/libPVR/src/pvr_chunk_texture_asset.c`
 - Standalone PTX1 archives and AFS integration in `utils/pvrtex/ptx.py`,
-  `dc/pvr_texture_archive.h` and [the archive guide](../pvr-texture-archives.md)
+  `dc/pvr_texture_archive.h` and [the archive guide](../manual/textures.md#standalone-ptx1-texture-archives)
 - `addons/libPVR/src/pvr_texture_residency.c`
 - `addons/liblz4`
 - `addons/libvq` host texture encoder and the `utils/pvrtex` frontends
@@ -26,12 +26,8 @@ and rendering integration contracts.
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/pvr-chunk-resources.md`
-- `doc/pvr-texture-residency.md`
-- `doc/pvr-vq-compact.md`
-- `doc/pvr-vq-palettes.md`
-- `doc/pvr-chunk-uv-sources.md`
-- `doc/pvr-chunk-layers.md`
+- `doc/manual/chunk.md`
+- `doc/manual/textures.md`
 
 ## Preserve these boundaries
 

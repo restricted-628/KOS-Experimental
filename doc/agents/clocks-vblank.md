@@ -17,10 +17,9 @@ RTC/calendar conversion, POSIX clocks, TMU channels, VBlank callback ordering an
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/rtc-audit.md`
-- `doc/tmu-channel-ownership.md`
-- `doc/vblank-callback-safety.md`
-- `doc/fiber-vblank.md`
+- `doc/history/rtc-audit.md`
+- `doc/manual/events.md`
+- `doc/manual/execution.md`
 
 ## Preserve these boundaries
 

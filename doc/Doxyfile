@@ -42,13 +42,13 @@ DOXYFILE_ENCODING      = UTF-8
 # title of most generated pages and in a few other places.
 # The default value is: My Project.
 
-PROJECT_NAME           = KallistiOS
+PROJECT_NAME           = "KOS Experimental"
 
 # The PROJECT_NUMBER tag can be used to enter a project or revision number. This
 # could be handy for archiving the generated documentation or if some version
 # control system is used.
 
-PROJECT_NUMBER         = "##version##"
+PROJECT_NUMBER         =
 
 # Using the PROJECT_BRIEF tag one can provide an optional one line description
 # for a project that appears at the top of each page and should give viewer a
@@ -343,6 +343,7 @@ EXTENSION_MAPPING      =
 # The default value is: YES.
 
 MARKDOWN_SUPPORT       = YES
+MARKDOWN_ID_STYLE      = GITHUB
 
 # When the TOC_INCLUDE_HEADINGS tag is set to a non-zero value, all headings up
 # to that level are automatically included in the table of contents, even if
@@ -910,96 +911,16 @@ WARN_LOGFILE           =
 INPUT                  = $(KOS_BASE)/include \
                          $(KOS_BASE)/kernel/arch/$(KOS_ARCH)/include \
                          $(KOS_BASE)/addons/include \
-                         $(KOS_BASE)/README.md \
-                         $(KOS_BASE)/doc/license/LICENSE.KOS \
-                         $(KOS_BASE)/doc/LICENSE.md \
-                         $(KOS_BASE)/doc/FAQ.md \
+                         $(KOS_BASE)/addons/libkosdec/libACX/include \
+                         $(KOS_BASE)/addons/libkosdec/libADX/include \
+                         $(KOS_BASE)/addons/libkosdec/libAFS/include \
+                         $(KOS_BASE)/addons/libkosdec/libAHX/include \
+                         $(KOS_BASE)/addons/libkosdec/libDuck/include \
+                         $(KOS_BASE)/addons/libkosdec/libKVX/include \
+                         $(KOS_BASE)/addons/libkosdec/libMP2/include \
+                         $(KOS_BASE)/addons/libkosdec/libSFD/include \
+                         $(KOS_BASE)/addons/libkosdec/libTM2X/include \
                          $(KOS_BASE)/doc/README.md \
-                         $(KOS_BASE)/doc/fork-quickstart.md \
-                         $(KOS_BASE)/doc/workqueue-safety.md \
-                         $(KOS_BASE)/doc/background-execution-audit.md \
-                         $(KOS_BASE)/doc/cache-maintenance.md \
-                         $(KOS_BASE)/BRANCH.md \
-                         $(KOS_BASE)/BRANCHES.md \
-                         $(KOS_BASE)/notes.md \
-                         $(KOS_BASE)/CHANGELOG.fork.md \
-                         $(KOS_BASE)/FORK.md \
-                         $(KOS_BASE)/addons/libfiber_disc/README.md \
-                         $(KOS_BASE)/addons/libfiber_vblank/README.md \
-                         $(KOS_BASE)/addons/libconio/README.md \
-                         $(KOS_BASE)/addons/libkosh/README.md \
-                         $(KOS_BASE)/addons/libkosoverlay/README.md \
-                         $(KOS_BASE)/addons/libkosdec/README.md \
-                         $(KOS_BASE)/addons/libkosdec/PROVENANCE.md \
-                         $(KOS_BASE)/addons/libkosdec/libACX/README.md \
-                         $(KOS_BASE)/addons/libkosdec/libADX/COEFFICIENTS.md \
-                         $(KOS_BASE)/addons/libkosdec/libADX/FORMATS.md \
-                         $(KOS_BASE)/addons/libkosdec/libADX/NATIVE_MIDDLEWARE.md \
-                         $(KOS_BASE)/addons/libkosdec/libADX/README.md \
-                         $(KOS_BASE)/addons/libkosdec/libAFS/README.md \
-                         $(KOS_BASE)/addons/libkosdec/libAHX/README.md \
-                         $(KOS_BASE)/addons/libkosdec/libMP2/README.md \
-                         $(KOS_BASE)/addons/libkosdec/libSFD/README.md \
-                         $(KOS_BASE)/addons/libkosdec/tools/README.md \
-                         $(KOS_BASE)/addons/liblz4/README.md \
-                         $(KOS_BASE)/addons/libvq/README.md \
-                         $(KOS_BASE)/addons/libPVR/README.md \
-                         $(KOS_BASE)/addons/libsh4der/COVERAGE.md \
-                         $(KOS_BASE)/addons/libsh4der/README.md \
-                         $(KOS_BASE)/addons/libsh4zam/README.md \
-                         $(KOS_BASE)/doc/CHANGELOG.md \
-                         $(KOS_BASE)/doc/disc-backend-defaults.md \
-                         $(KOS_BASE)/doc/gaps-ownership.md \
-                         $(KOS_BASE)/doc/animation.md \
-                         $(KOS_BASE)/doc/fiber-vblank.md \
-                         $(KOS_BASE)/doc/flash-configuration-audit.md \
-                         $(KOS_BASE)/doc/fs-object-lifetime.md \
-                         $(KOS_BASE)/doc/license/TRADEMARKS.md \
-                         $(KOS_BASE)/doc/pvr-cell-assets.md \
-                         $(KOS_BASE)/doc/pvr-cell-sprites.md \
-                         $(KOS_BASE)/doc/pvr-chunk-model.md \
-                         $(KOS_BASE)/doc/pvr-chunk-layers.md \
-                         $(KOS_BASE)/doc/pvr-chunk-rendering.md \
-                         $(KOS_BASE)/doc/pvr-chunk-resources.md \
-                         $(KOS_BASE)/doc/pvr-chunk-uv-sources.md \
-                         $(KOS_BASE)/doc/pvr-deformation.md \
-                         $(KOS_BASE)/doc/pvr-lighting.md \
-                         $(KOS_BASE)/doc/pvr-material-recipes.md \
-                         $(KOS_BASE)/doc/pvr-particles.md \
-                         $(KOS_BASE)/doc/pvr-render-tickets.md \
-                         $(KOS_BASE)/doc/pvr-tilemaps.md \
-                         $(KOS_BASE)/doc/pvr-vram-reservations.md \
-                         $(KOS_BASE)/doc/rtc-audit.md \
-                         $(KOS_BASE)/doc/serial-audit.md \
-                         $(KOS_BASE)/doc/sh4zam-0.8.1-fast-trig.md \
-                         $(KOS_BASE)/doc/sh4zam-affine-skeleton.md \
-                         $(KOS_BASE)/doc/sh4zam-consumer-audit.md \
-                         $(KOS_BASE)/doc/sh4zam-direct-graphics-math.md \
-                         $(KOS_BASE)/doc/stereo-sq-upload.md \
-                         $(KOS_BASE)/doc/sound-input-audit.md \
-                         $(KOS_BASE)/doc/sound-output-audit.md \
-                         $(KOS_BASE)/doc/tmu-channel-ownership.md \
-                         $(KOS_BASE)/doc/mmu-page-lifetime.md \
-                         $(KOS_BASE)/doc/resident-vm.md \
-                         $(KOS_BASE)/addons/libvmdemand/README.md \
-                         $(KOS_BASE)/doc/direct-gdrom-dma-invariants.md \
-                         $(KOS_BASE)/doc/direct-dma-examples.md \
-                         $(KOS_BASE)/doc/pvr-multipass-design.md \
-                         $(KOS_BASE)/doc/store-queue-safety.md \
-                         $(KOS_BASE)/doc/independent-heaps.md \
-                         $(KOS_BASE)/doc/vblank-callback-safety.md \
-                         $(KOS_BASE)/doc/asic-event-ownership.md \
-                         $(KOS_BASE)/doc/g2-dma-safety.md \
-                         $(KOS_BASE)/doc/g1-bus-ownership.md \
-                         $(KOS_BASE)/doc/pvr-vq-palettes.md \
-                         $(KOS_BASE)/doc/pvr-vq-compact.md \
-                         $(KOS_BASE)/doc/pvr-texture-residency.md \
-                         $(KOS_BASE)/doc/video-cable-audit.md \
-                         $(KOS_BASE)/addons/readme.md \
-                         $(KOS_BASE)/utils/readme.md \
-                         $(KOS_BASE)/examples \
-                         $(KOS_BASE)/utils/kos-chain/README.md \
-                         $(KOS_BASE)/utils/kos-chain/doc \
                          $(KOS_BASE)/doc/pages
 
 # This tag can be used to specify the character encoding of the source files
@@ -1040,7 +961,7 @@ INPUT_FILE_ENCODING    =
 # comment), *.py, *.pyw, *.f90, *.f95, *.f03, *.f08, *.f18, *.f, *.for, *.vhd,
 # *.vhdl, *.ucf, *.qsf and *.ice.
 
-FILE_PATTERNS          =
+FILE_PATTERNS          = *.h *.hpp *.dox *.md
 
 # The RECURSIVE tag can be used to specify whether or not subdirectories should
 # be searched for input files as well.
@@ -1147,7 +1068,8 @@ INPUT_FILTER           =
 # need to set EXTENSION_MAPPING for the extension otherwise the files are not
 # properly processed by doxygen.
 
-FILTER_PATTERNS        =
+# Assemble the handbook once from doc/README.md and its chapters.
+FILTER_PATTERNS        = "*.md=python3 $(KOS_BASE)/doc/doxygen-links.py"
 
 # If the FILTER_SOURCE_FILES tag is set to YES, the input filter (if set using
 # INPUT_FILTER) will also be used to filter the input files that are used for
@@ -1169,7 +1091,7 @@ FILTER_SOURCE_PATTERNS =
 # (index.html). This can be useful if you have a project on for instance GitHub
 # and want to reuse the introduction page also for the doxygen output.
 
-USE_MDFILE_AS_MAINPAGE = $(KOS_BASE)/README.md
+USE_MDFILE_AS_MAINPAGE =
 
 # The Fortran standard specifies that for fixed formatted Fortran code all
 # characters from position 72 are to be considered as comment. A common
@@ -2352,14 +2274,17 @@ INCLUDE_FILE_PATTERNS  = *.h
 # recursively expanded use the := operator instead of the = operator.
 # This tag requires that the tag ENABLE_PREPROCESSING is set to YES.
 
-PREDEFINED             = _arch_$(KOS_ARCH)=1 \
+# Read the public SH4ZAM types without recursively parsing the pinned
+# inline backend through the SH4DER adapter.
+PREDEFINED             = SHZ_LINALG_INL_ \
+                         _arch_$(KOS_ARCH)=1 \
                          __BEGIN_DECLS= \
                          __END_DECLS= \
                          __extension__= \
                          __packed__= \
                          __attribute__(x)= \
                          __deprecated= \
-                         __depr(x)= 
+                         __depr(x)=
 
 # If the MACRO_EXPANSION and EXPAND_ONLY_PREDEF tags are set to YES then this
 # tag can be used to specify a list of macro names that should be expanded. The

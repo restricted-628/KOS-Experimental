@@ -27,7 +27,7 @@ priority; the compiler does not invent cross-list depth or sorting policy.
 The example reserves 256 KiB of vertex storage and 512 draw descriptors for
 its bounded workload. Those are example choices, not library allocations.
 Compilation checks exact required capacity before changing either buffer.
-See [the API guide](../../../../doc/pvr-tilemaps.md) for smaller storage sizing.
+See [the API guide](../../../../doc/manual/sprites.md#bounded-scrolling-tile-maps) for smaller storage sizing.
 
 After the sequence, serial output reports `RESULT: PASS` if API assertions
 and PVR fault checks succeeded. The final image remains for ten seconds

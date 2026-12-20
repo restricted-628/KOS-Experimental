@@ -24,9 +24,8 @@ source and retain the alignment regressions. Do not reapply historical overlays.
 Relevant existing documentation (dated claims must be rechecked):
 
 - `addons/libsh4zam/README.md`
-- `doc/sh4zam-direct-graphics-math.md`
-- `doc/sh4zam-affine-skeleton.md`
-- `doc/sh4zam-consumer-audit.md`
+- `doc/manual/geometry.md`
+- `doc/history/sh4zam-consumer-audit.md`
 
 ## Preserve these boundaries
 

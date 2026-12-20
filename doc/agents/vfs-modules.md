@@ -19,7 +19,7 @@ Descriptor/open-file references, handler publication/removal, mount teardown and
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `doc/fs-object-lifetime.md`
+- `doc/manual/storage.md`
 
 ## Preserve these boundaries
 

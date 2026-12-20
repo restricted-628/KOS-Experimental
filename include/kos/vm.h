@@ -26,7 +26,7 @@
     bytes; they do not authorize DMA or change existing driver admission. Fault-driven commitment requires an
     explicitly prepared one-page ticket; see vm_fault_arm(). Direct aliases
     bypass protection. Never pass a returned P0 pointer to free(). Resident
-    pages can still miss in the TLB. See doc/resident-vm.md for the full contract.
+    pages can still miss in the TLB. See doc/manual/virtual.md for the full contract.
 */
 #ifndef __KOS_VM_H
 #define __KOS_VM_H
@@ -88,7 +88,7 @@ typedef struct {
     uint64_t offset;             /**< Source offset; offset+bytes <= INT32_MAX. */
     size_t bytes;                /**< Nonzero useful length; last page zero padded. */
     size_t resident_limit;       /**< Maximum READY + LOADING pages, in [1,pages]. */
-    size_t budget_bytes;         /**< VM payload envelope; see resident-vm.md. */
+    size_t budget_bytes;         /**< VM payload envelope; see doc/manual/virtual.md. */
 } vm_file_options_t;
 
 typedef struct {
@@ -170,7 +170,7 @@ typedef struct {
     EINVAL; any ticket EBUSY; any uncommitted page ENOENT; write protection EACCES;
     counter/allocation arithmetic EOVERFLOW; allocation ENOMEM. Outputs unchanged
     on failure. Space/context/ASID and resident caller state outlive the token.
-    See doc/resident-vm.md for the complete ownership/transfer/cache contract. */
+    See doc/manual/virtual.md for the complete ownership/transfer/cache contract. */
 int vm_pin_acquire(vm_space_t *space, const void *address, size_t bytes,
                    vm_pin_access_t access, vm_pin_t **result);
 int vm_pin_query(vm_pin_t *pin, vm_pin_info_t *result);
@@ -243,7 +243,7 @@ typedef struct {
     Saved MD=1/RB=0/BL=0/IMASK=0 and direct P1 code/valid stack are required;
     raw gUSA is rejected before logical-SP conversion. Direct child stacks are
     eligible without provider scans. Masked hooks/destructors must not fault on
-    armed pages. See doc/resident-vm.md for caller-owned lifetime requirements. */
+    armed pages. See doc/manual/virtual.md for caller-owned lifetime requirements. */
 int vm_fault_arm(vm_space_t *space, void *page, vm_fault_kind_t kind,
                  vm_prot_t protection, vm_fault_t **result);
 int vm_fault_query(vm_fault_t *ticket, vm_fault_info_t *result);

@@ -17,4 +17,4 @@ destruction, static-map validation/capacity, and legacy void source signatures.
 
 `--source PATH` selects an alternate production file for negative controls.
 No private references, special host packages, target hardware or emulator are
-needed. See `doc/mmu-page-lifetime.md` for separate target validation gates.
+needed. See `doc/manual/virtual.md` for separate target validation gates.
