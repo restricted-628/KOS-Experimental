@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build/verify DCo@ v1 packages for the restricted static-C overlay profile.
+"""Build/verify fixed-linked DCo@ packages with optional startup tables.
 
 This is build-time admission for trusted code, not an instruction verifier,
 runtime loader, signature scheme or proof of application ABI compatibility.
@@ -33,7 +33,7 @@ def cstring(table, offset):
         raise ValueError("non-ASCII ELF name in static-C profile") from error
 
 
-def static_c_plan(image, base, size, profile=PROFILE_P1):
+def static_c_plan(image, base, size, profile=PROFILE_P1, imports=None):
     """Narrow unstripped GNU SH4 ELF profile; no runtime import/relocation action."""
     require(profile in (PROFILE_P1, PROFILE_VM), "unsupported ABI profile")
     low, high, granule = ((0x8c000000, 0x8e000000, 32) if profile == PROFILE_P1
@@ -65,6 +65,9 @@ def static_c_plan(image, base, size, profile=PROFILE_P1):
     require(sections[names_index][1:3] == (3, 0), "invalid section name table")
     names = data(sections[names_index])
     require(names.startswith(b"\0"), "invalid section names")
+    tables, exports, functions = {}, {}, set()
+    imports = {} if imports is None else imports
+    require(isinstance(imports, dict), "invalid static imports")
     symtabs, allocated = [], []
     for i, s in enumerate(sections[1:], 1):
         name = cstring(names, s[0])
@@ -72,13 +75,21 @@ def static_c_plan(image, base, size, profile=PROFILE_P1):
         require(align in (0, 1) or power_of_two(align), "invalid section alignment")
         if kind != 8:
             data(s)
+        if name in (".debug_str", ".debug_line_str") and kind == 1 and flags == 0x30:
+            require(addr == 0 and stride == 1, "invalid DWARF strings")
+            continue
         require(flags & ~7 == 0, "unsupported section flags (including TLS)")
         if flags & 2:
             families = ((".text", 1, 6), (".rodata", 1, 2),
                         (".data", 1, 3), (".bss", 8, 3))
-            require(any((name == n or name.startswith(n + ".")) and
-                        kind == k and flags == f for n, k, f in families),
-                    "unsupported allocated section: " + name)
+            if name in (".ovl_init", ".ovl_fini"):
+                require(name not in tables and kind == 1 and flags == 3 and
+                        length and not (addr | length) & 3, "invalid lifecycle table")
+                tables[name] = s
+            else:
+                require(any((name == n or name.startswith(n + ".")) and
+                            kind == k and flags == f for n, k, f in families),
+                        "unsupported allocated section: " + name)
             require(link == 0 and info == 0 and stride == 0,
                     "unsupported allocated-section metadata")
             require(not length or align <= 1 or addr % align == 0,
@@ -139,58 +150,83 @@ def static_c_plan(image, base, size, profile=PROFILE_P1):
                     "invalid file symbol")
             continue
         if index == 0xfff1:
-            require(name == "SLOT_BASE" and kind == 0 and value == base and length == 0,
+            resident = (binding == 1 and name in imports and imports[name] == value and
+                        0x8c000000 <= value < 0x8e000000 and not base <= value < base + size)
+            require(kind == 0 and length == 0 and
+                    ((name == "SLOT_BASE" and value == base) or resident),
                     "unsupported absolute symbol: " + name)
             continue
         require(0 < index < count, "unsupported common/extended symbol index")
         owner = sections[index]
+        if kind == 3 and binding == 0 and not owner[2] & 2:
+            require(not name and not value and not length, "invalid metadata section symbol")
+            continue
+        require(binding == 0 or name not in imports, "member defines resident import: " + name)
         require(owner[2] & 2 and owner[3] <= value <= owner[3] + owner[5] and
                 length <= owner[3] + owner[5] - value, "symbol outside allocated section")
         if kind == 2:
             require(owner[2] & 4 and value % 2 == 0, "function outside aligned code")
+            if length >= 2:
+                functions.add(value)
+        if binding == 1 and kind in (1, 2) and length:
+            require(name not in exports, "duplicate exported symbol")
+            exports[name] = value - base
         if name == "_overlay_entry":
             require(binding == 1 and kind == 2 and value == base + plan["entry_offset"] and
                     length >= 2 and not entry_found, "invalid overlay entry symbol")
             entry_found = True
     require(entry_found, "missing typed _overlay_entry")
+    plan["exports"] = exports
+    plan["lifecycle"] = []
+    for name in (".ovl_init", ".ovl_fini"):
+        table = tables.get(name)
+        if table:
+            for (address,) in struct.iter_unpack("<I", data(table)):
+                require(address in functions, "lifecycle target outside typed code")
+            plan["lifecycle"].extend((table[3] - base, table[5] // 4))
+        else:
+            plan["lifecycle"].extend((0, 0))
     return plan
 
 
-def pack(image, base, size, profile=PROFILE_P1):
-    plan = static_c_plan(image, base, size, profile)
+def pack(image, base, size, profile=PROFILE_P1, imports=None):
+    plan = static_c_plan(image, base, size, profile, imports)
     segments = plan["segments"]
     elf_offset = HEADER.size + len(segments) * DESCRIPTOR.size
     total = elf_offset + len(image)
     require(total <= INT32_MAX, "package exceeds supported source length")
-    header = HEADER.pack(b"DCo@", 1, HEADER.size, 0, len(segments), base, size,
+    version = 2 if any(plan["lifecycle"]) else 1
+    header = HEADER.pack(b"DCo@", version, HEADER.size, 0, len(segments), base, size,
                          plan["entry_offset"], profile, elf_offset, len(image), total,
-                         DESCRIPTOR.size, bytes(16))
+                         DESCRIPTOR.size, struct.pack("<4I", *plan["lifecycle"]))
     descriptors = b"".join(DESCRIPTOR.pack(s["memory_offset"], s["file_size"],
                            s["memory_size"], s["file_offset"], s["elf_permissions"],
                            s["alignment"], bytes(8)) for s in segments)
     package = header + descriptors + image
-    manifest = {"schema": "kos-overlay-package", "version": 1,
+    manifest = {"schema": "kos-overlay-package", "version": version,
                 "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
                 "elf_bytes": len(image), "elf_sha256": plan["image_sha256"],
                 "execution_base": base, "slot_bytes": size,
                 "entry_offset": plan["entry_offset"], "abi_profile": profile}
+    if imports:
+        manifest["imports"] = imports
     return package, manifest
 
 
 def verify(package, expected):
-    require(expected.get("schema") == "kos-overlay-package" and expected.get("version") == 1,
+    require(expected.get("schema") == "kos-overlay-package" and expected.get("version") in (1, 2),
             "unsupported expected manifest")
     require(len(package) >= HEADER.size and len(package) == expected.get("package_bytes") and
             hashlib.sha256(package).hexdigest() == expected.get("package_sha256"),
             "package length/digest mismatch")
     h = HEADER.unpack_from(package)
-    require(h[0:4] == (b"DCo@", 1, HEADER.size, 0) and
+    require(h[0:4] == (b"DCo@", expected["version"], HEADER.size, 0) and
             1 <= h[4] <= MAX_SEGMENTS and h[8] in (PROFILE_P1, PROFILE_VM) and
             h[8] == expected.get("abi_profile") and
             h[9] == HEADER.size + h[4] * DESCRIPTOR.size and
             h[10] > 0 and h[9] + h[10] == h[11] == len(package) and
-            h[12] == DESCRIPTOR.size and h[13] == bytes(16), "invalid package header")
-    rebuilt, manifest = pack(package[h[9]:], h[5], h[6], h[8])
+            h[12] == DESCRIPTOR.size and (h[1] == 2 or h[13] == bytes(16)), "invalid package header")
+    rebuilt, manifest = pack(package[h[9]:], h[5], h[6], h[8], expected.get("imports"))
     require(rebuilt == package, "package metadata disagrees with admitted ELF")
     require(manifest == expected, "expected manifest disagrees with package")
     return manifest

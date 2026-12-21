@@ -8,6 +8,11 @@
 static volatile unsigned char payload[16384] = {[0 ... 16383] = MEMBER_ID};
 static volatile unsigned char zeros[8196];
 static volatile unsigned visits;
+#if MEMBER_ID == 2
+static volatile unsigned initialized;
+__attribute__((constructor)) static void start_member(void) { initialized = MEMBER_COOKIE; }
+__attribute__((destructor)) static void stop_member(void) { initialized = 0; }
+#endif
 static PAGE(4) int page4(member_context_t *c) {
     return c->service(MEMBER_ID, visits, c->mode) + 4;
 }
@@ -17,6 +22,9 @@ static PAGE(1) int page1(member_context_t *c) { return page2(c) + 1; }
 PAGE(0) int overlay_entry(void *opaque) {
     member_context_t *c = opaque;
     if(c->cookie != MEMBER_COOKIE) return -1;
+#if MEMBER_ID == 2
+    if(initialized != MEMBER_COOKIE) return -5;
+#endif
     for(unsigned i = 0; i < sizeof(payload); ++i)
         if(payload[i] != MEMBER_ID) return -2;
     for(unsigned i = 0; i < sizeof(zeros); ++i)

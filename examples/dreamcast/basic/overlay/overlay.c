@@ -25,6 +25,7 @@ static ovl_token_t running_token;
 static ovl_token_t escaped_token;
 static ovl_view_t running_view;
 static kfiber_t *main_fiber;
+volatile unsigned overlay_events __attribute__((section(".ovl_shared")));
 static unsigned failures, loaded, unloaded, yields, blocked, calls;
 static bool finished;
 static int returned;
@@ -99,6 +100,7 @@ static void run_suspended(int expected, uint64_t generation) {
 }
 
 int main(int argc, char **argv) {
+    overlay_events = 0;
     (void)argc; (void)argv;
     printf("OVL2 START slot=%p bytes=%u heap=%p\n", SLOT_BASE,
            (unsigned)SLOT_BYTES, end);
@@ -124,15 +126,23 @@ int main(int argc, char **argv) {
     ovl_view_t view;
     if(ovl_acquire(slot, &token, &view) < 0) { CHECK(false); goto done; }
     CHECK(view.generation == 1);
+    CHECK(!dco_project_symbol(&view, DCO_MEMBER_B, "_read_value"));
     member_context_t context = {yield_to_resident, MEMBER_COOKIE, 0};
     CHECK(view.entry(&context) == 102); /* Preparation failure retained A's BSS. */
     ++calls;
     CHECK(ovl_release(slot, &token) == 0);
     if(load_member("/cd/B.DCO", DCO_MEMBER_B) < 0) goto done;
+    CHECK(overlay_events == 1);
+    if(ovl_acquire(slot, &token, &view) < 0) { CHECK(false); goto done; }
+    volatile unsigned *value = dco_project_symbol(&view, DCO_MEMBER_B, "_member_value");
+    unsigned (*read_value)(void) = dco_project_symbol(&view, DCO_MEMBER_B, "_read_value");
+    CHECK(value && *value == 42 && read_value && read_value() == 42);
+    CHECK(ovl_release(slot, &token) == 0);
     run_suspended(201, 2);
     if(failures) goto done;
     CHECK(ovl_load(slot, "/cd/BADHASH.DCO", &dco_project_members[DCO_MEMBER_A].expected, &result) == -1);
     CHECK(!result.image_admitted && result.error == ENOEXEC && !result.source_close_error);
+    CHECK(overlay_events == 2); /* B finalized before the failed replacement. */
     CHECK(ovl_acquire(slot, &token, &view) == -1 && errno == ENOENT);
     if(load_member("/cd/A.DCO", DCO_MEMBER_A) < 0) goto done;
     run_suspended(101, 3); /* Exact BSS reinitialized, new generation. */

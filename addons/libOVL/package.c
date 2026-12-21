@@ -36,10 +36,16 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     uint32_t low = expected_profile == OVL_PROFILE_P1 ? 0x8c000000u : 0x1000u;
     uint32_t high = expected_profile == OVL_PROFILE_P1 ? 0x8e000000u : 0x7c000000u;
     uint32_t mask = expected_profile == OVL_PROFILE_P1 ? 31u : 4095u;
-    if(memcmp(h, "DCo@", 4) || little_endian(h + 4) != 0x00400001 ||
+    uint32_t format = little_endian(h + 4);
+    if(memcmp(h, "DCo@", 4) || (format != 0x00400001 && format != 0x00400002) ||
        little_endian(h + 8) || little_endian(h + 28) != expected_profile ||
-       little_endian(h + 44) != OVL_DESCRIPTOR_BYTES || !zero_bytes(h + 48, 16))
+       little_endian(h + 44) != OVL_DESCRIPTOR_BYTES ||
+       (format == 0x00400001) != zero_bytes(h + 48, 16))
         return invalid();
+    p->init_offset = little_endian(h + 48);
+    p->init_count = little_endian(h + 52);
+    p->fini_offset = little_endian(h + 56);
+    p->fini_count = little_endian(h + 60);
     p->profile = expected_profile;
     p->count = little_endian(h + 12);
     p->base = little_endian(h + 16);
@@ -60,6 +66,21 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
        little_endian(h + 40) != expected_bytes)
         return invalid();
     return 0;
+}
+
+/* Tables contain linked SH-4 function pointers, entirely in initialized
+   non-executable data. Reject holes, zero tails and arithmetic wrap. */
+static bool table_valid(const ovl_package_t *p, uint32_t start, uint32_t count) {
+    if(!count) return !start;
+    if(start & 3) return false;
+    for(uint32_t i = 0; i < p->count; ++i) {
+        const ovl_segment_t *s = &p->segments[i];
+        uint32_t offset = start - s->memory_offset;
+        if(start >= s->memory_offset && s->permissions == 6 &&
+           offset < s->file_bytes && count <= (s->file_bytes - offset) / 4)
+            return true;
+    }
+    return false;
 }
 
 int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
@@ -101,7 +122,13 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
            s->file_bytes - (p->entry_offset - s->memory_offset) >= 2)
             entry_found = true;
     }
-    return entry_found ? 0 : invalid();
+    if(!entry_found || !table_valid(p, p->init_offset, p->init_count) ||
+       !table_valid(p, p->fini_offset, p->fini_count) ||
+       (p->init_count && p->fini_count &&
+        p->init_offset < p->fini_offset + 4 * p->fini_count &&
+        p->fini_offset < p->init_offset + 4 * p->init_count))
+        return invalid();
+    return 0;
 }
 
 void ovl_package_scatter(const ovl_package_t *p, uint8_t *slot,
@@ -113,8 +140,8 @@ void ovl_package_scatter(const ovl_package_t *p, uint8_t *slot,
         uint32_t last = s->file_offset + s->file_bytes;
         if(last > end) last = end;
         if(first < last)
-            memcpy(slot + s->memory_offset + first - s->file_offset,
-                   data + first - offset, last - first);
+            memcpy(slot + s->memory_offset + (first - s->file_offset),
+                   data + (first - offset), last - first);
     }
 }
 

@@ -50,12 +50,12 @@ checks only; the fixture linker script is not a complete application script.
 
 Layout semantics follow the [System V ELF program-header specification](https://refspecs.linuxfoundation.org/elf/gabi4+/ch5.pheader.html).
 
-## DCo@ v1 packaging
+## DCo@ packaging
 
 `dco_pack.py` adds stricter build-time admission and a deterministic package for
 the P1 runtime profile and an explicit translated-VM profile. It leaves the
 layout-only planner unchanged. Runtime loading is implemented separately in
-the optional `libkosoverlay` addon.
+the optional `libOVL` addon.
 
 ```sh
 python3 dco_pack.py pack member.elf member.dco member.json \
@@ -74,7 +74,7 @@ expected length/digest values, not a target JSON parser. Do not fetch the expect
 digest from the untrusted package it is meant to check. This is corruption/
 identity checking for trusted application code, not authentication or a sandbox.
 
-### Restricted static-C profile
+### Fixed-linked C and freestanding C++
 
 Use unstripped ELF32 little-endian GNU SH4 ET_EXEC, ELF flags exactly 9,
 System V ABI/version 0, a fixed execution address, and readable non-WX load segments.
@@ -95,17 +95,25 @@ consumer is implemented and its combined emulator/lifetime tests pass; see the
 addon README for evidence and the remaining hardware validation limits.
 
 Profile selection is explicit, never inferred from a package's address. Unknown
-profiles and expected-manifest/profile mismatches are rejected. Profile 1's
-serialized bytes and its 32-byte coverage rule remain unchanged.
+profiles and expected-manifest/profile mismatches are rejected. The P1 coverage unit remains 32 bytes.
 
 Allowed allocated sections are `.text`, `.rodata`, `.data`, `.bss` and their
 dot-suffixed subsections with matching type/flags and PT_LOAD byte mapping.
 Metadata is restricted to `.symtab`, `.strtab`, `.shstrtab`, `.comment` and
 nonallocated `.debug*` PROGBITS. Require one full symbol table and a defined
 global function `_overlay_entry` at the ELF entry. Reject undefined/weak/common/
-TLS symbols, arbitrary absolute imports (only `SLOT_BASE` is allowed), remaining
-relocations, constructors/destructors, dynamic linking and unwind sections.
-This intentionally rejects otherwise valid ELF outside the initial profile.
+TLS symbols, undeclared absolute imports, remaining relocations, dynamic linking
+and unwind sections. Absolute references are limited to `SLOT_BASE` and explicitly
+declared resident imports.
+
+The optional `.ovl_init` and `.ovl_fini` sections contain aligned SH-4 function
+addresses in initialized writable data. Use the linked tables in [fixture.ld](fixture.ld)
+and the [example build flags](../../examples/dreamcast/basic/overlay/build.py).
+SH GCC emits `.ctors` and `.dtors`. Disable exceptions, RTTI, thread-safe
+local statics and C++ atexit registration. Use C linkage for the entry and
+public bindings. Hooks must have signature `void(void)`. The packer checks
+each target against defined function addresses. The runtime verifies its
+alignment and executable span before calling it.
 
 The source-level entry contract is `int overlay_entry(void *context)`, with
 resident services supplied through the application-defined context. A symbol
@@ -125,7 +133,7 @@ the independent version field.
 | Offset | Header field |
 | --- | --- |
 | 0 | bytes `44 43 6f 40` (`DCo@`) |
-| 4 | u16 version 1, u16 header length 64 |
+| 4 | u16 version 1 or 2, u16 header length 64 |
 | 8 | u32 flags 0 |
 | 12 | u32 segment count, 1–16 |
 | 16 | u32 execution base |
@@ -136,7 +144,10 @@ the independent version field.
 | 36 | u32 original ELF length |
 | 40 | u32 total package length, at most INT32_MAX |
 | 44 | u32 descriptor length 32 |
-| 48 | sixteen zero bytes |
+| 48 | v1 has sixteen zero bytes. v2 has four u32 values for init offset, init count, fini offset and fini count. |
+
+Offsets are slot-relative byte offsets. Counts measure pointers. An absent table
+uses two zeros. Members without tables retain the v1 format in either profile.
 
 Each descriptor is six u32 values: memory offset, initialized file bytes,
 memory bytes, original-ELF file offset, ELF permissions and alignment; then
@@ -152,8 +163,8 @@ means the same input bytes and slot produce the same output; the packer does
 not normalize paths/debug metadata already present in the input ELF. Review
 input debug/file-symbol information before distributing it.
 
-The optional [runtime](../../addons/libkosoverlay) consumes/hash-checks
-the whole package once via bounded staging, copies admitted file extents and
+The optional [runtime](../../addons/libOVL) consumes/hash-checks
+the whole package once from disc or memory, copies admitted file extents and
 initializes exact BSS tails. Its `check_runtime.py` tests compile the actual C
 with host OS/I/O shims under ASan/UBSan; they do not execute SH-4 code. Runtime
 execution is checked separately by the P1 and explicit-VM examples; hardware
@@ -166,9 +177,7 @@ are target compile/link and host packaging checks, not translated execution.
 ## Explicit game projects
 
 `project.py` coordinates multiple fixed-linked members without choosing when the
-game loads them. It reuses the existing DCo@ packer; neither package bytes nor
-runtime APIs change. No compiler driver, ABI negotiation, asynchronous loading,
-compression or demand paging is added.
+game loads them. Each slot holds one active member. Distinct slots can coexist.
 
 Create a project manifest next to the game's build inputs:
 
@@ -195,8 +204,8 @@ tool, not a filesystem sandbox. Numeric fields accept integers or hex strings.
 1. `python3 project.py layout overlays.json build/layout`
 
    Generates `member_menu.ld`, `member_play.ld`, and `slots.ld`. Include the
-   member's fragment before its normal member section script: it defines
-   `SLOT_BASE`, not relocations or a new entry ABI. Continue using the documented
+   member's fragment before its normal member section script to define
+   `SLOT_BASE` and any declared resident imports. Continue using the documented
    restricted compilation profile and link-time section layout.
 
    Include `slots.ld` **inside the resident linker's SECTIONS**, after ordinary
@@ -257,3 +266,40 @@ Validation: `python3 -B -m unittest test_project.py test_package.py test_plan.py
 `python3 -B check_project_target.py --tool-prefix sh-elf-` checks actual SH-4
 links and generated catalog compilation, including invalid final-link bounds.
 These are host and compile/link checks, not new emulator or hardware evidence.
+
+### Group size and symbols
+
+After linking members, optionally run `python3 project.py fit overlays.json fitted.json`
+beside the inputs. Each configured size is a hard ceiling. The result retains
+the bases and rounds the largest linked extent including gaps and BSS up to
+32 bytes for P1 or 4096 bytes for VM. Use the fitted file for the final layout,
+package and resident check. Refit whenever members change.
+
+An optional project-level `"imports": {"_overlay_events": "0x8c0fffe0"}` maps
+ELF names to fixed resident addresses. The generated member scripts provide
+those bindings. The final resident check requires every import to resolve at
+the declared address as a defined global object or function with a valid extent.
+Reserve its position in the resident script and share matching declarations.
+An optional member-level `"exports": ["_read_value", "_member_value"]` generates
+`dco_project_symbol(&view, DCO_MEMBER_B, "_read_value")` in the catalog header.
+Lookup checks the slot and package digest. Keep the acquisition live through
+the last use of the returned pointer and supply its exact type.
+
+### Debugging a shared slot
+
+Open the resident ELF in a Python-enabled SH-4 GDB from the SDK root. Register
+each matching ELF and trusted manifest before running the target.
+
+```gdb
+source utils/kos-overlay/ovl_gdb.py
+ovl-register build/a.elf build/packages/member_a.json
+ovl-register build/b.elf build/packages/member_b.json
+set breakpoint pending on
+break read_value
+```
+
+The script breaks at the first instruction of `ovl_debug_event`. It uses the
+SH-4 argument registers to match the slot and digest, adds the member symbols
+before initialization and removes them after finalization. Use named source
+breakpoints so GDB can resolve them again on reload. Keep the registered
+ELFs unchanged. Unregistered members run without member symbols.

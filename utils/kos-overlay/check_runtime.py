@@ -50,7 +50,7 @@ def main():
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     root = here.parent.parent
-    addon = root / "addons/libkosoverlay"
+    addon = root / "addons/libOVL"
     with tempfile.TemporaryDirectory(prefix="kos-overlay-runtime-") as directory:
         temp = Path(directory)
         (temp / "test_os.h").write_text(STUB)

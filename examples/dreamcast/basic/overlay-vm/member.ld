@@ -13,8 +13,11 @@ SECTIONS {
     .text.page3 : { *(.text.page3) } :code
     . = SLOT_BASE + 16384;
     .text.page4 : { *(.text.page4) } :code
+    .text : { *(.text .text.*) } :code
     . = SLOT_BASE + 20480;
     .data : { *(.data .data.*) } :data
+    .ovl_init ALIGN(4) : { KEEP(*(.ctors)) } :data
+    .ovl_fini ALIGN(4) : { KEEP(*(.dtors)) } :data
     .bss (NOLOAD) : { *(.bss .bss.*) *(COMMON) } :data
     /DISCARD/ : { *(.comment) *(.note.GNU-stack) }
 }

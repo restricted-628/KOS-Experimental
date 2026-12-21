@@ -198,6 +198,28 @@ static void package_tests(void) {
     ovl_package_t plan;
     assert(!ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan));
     assert(!ovl_package_segments(image + 64, &plan));
+    uint8_t meta[64];
+    memcpy(meta, image, sizeof(meta));
+    write32(meta + 4, 0x00400002);
+    assert(ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan) < 0);
+    write32(meta + 48, 4096);
+    write32(meta + 52, 1);
+    assert(!ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan));
+    assert(!ovl_package_segments(image + 64, &plan));
+    uint32_t target, entry = plan.base;
+    assert(copy_hooks(&plan, &target, &entry, 0, 1) && target == entry);
+    entry = plan.base + 1;
+    assert(!copy_hooks(&plan, &target, &entry, 0, 1)); /* Unaligned. */
+    entry = plan.base + 4096;
+    assert(!copy_hooks(&plan, &target, &entry, 0, 1)); /* Data. */
+    plan.init_count = UINT32_MAX;
+    assert(ovl_package_segments(image + 64, &plan) < 0);
+    plan.init_count = 1;
+    plan.init_offset = 4100; /* BSS */
+    assert(ovl_package_segments(image + 64, &plan) < 0);
+    plan.init_offset = plan.fini_offset = 4096;
+    plan.fini_count = 1;
+    assert(ovl_package_segments(image + 64, &plan) < 0);
     /* Every constrained header field and every reserved byte. */
     const size_t fields[] = {0, 4, 6, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44};
     for(size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
@@ -454,6 +476,14 @@ static void runtime_tests(void) {
     in_irq = 0;
     assert(ovl_slot_destroy(slot) < 0 && errno == EBUSY);
     assert(!ovl_unload(slot) && unloads == 1);
+    assert(!ovl_unload(slot) && unloads == 1);
+    reset_io();
+    assert(ovl_load_memory(slot, ram, image_bytes, &trusted, &result) < 0 && errno == EINVAL);
+    assert(ovl_load_memory(slot, image, image_bytes - 1, &trusted, &result) < 0);
+    assert(!ovl_load_memory(slot, image, image_bytes, &trusted, &result));
+    assert(!opens && !closes && !reads && !allocations && loads == 1 && result.image_admitted);
+    expect_active(slot, ++generation);
+    reset_io();
     assert(!ovl_unload(slot) && unloads == 1);
     assert(!ovl_slot_destroy(slot));
     assert(!munmap(ram, 8192));

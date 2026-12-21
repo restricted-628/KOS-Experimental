@@ -1,10 +1,12 @@
 {
   "version": 1,
+  "imports": {"_overlay_events": "0x8c0fffe0"},
   "slots": [
     {"name": "game", "profile": "p1", "base": "0x8c100000", "bytes": 8192}
   ],
   "members": [
     {"name": "a", "slot": "game", "elf": "a.elf"},
-    {"name": "b", "slot": "game", "elf": "b.elf"}
+    {"name": "b", "slot": "game", "elf": "b.elf",
+     "exports": ["_member_value", "_read_value"]}
   ]
 }

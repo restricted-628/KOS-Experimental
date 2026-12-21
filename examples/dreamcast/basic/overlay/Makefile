@@ -2,7 +2,7 @@
 PYTHON ?= python3
 OUT ?= .build
 all:
-	$(MAKE) -C $(KOS_BASE)/addons/libkosoverlay
+	$(MAKE) -C $(KOS_BASE)/addons/libOVL
 	$(PYTHON) -B build.py --out $(OUT)
 
 # Provider selection comes from the complete KOS link environment, never from

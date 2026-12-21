@@ -8,6 +8,17 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — libOVL resident overlays
+
+- Rename the optional overlay addon to `libOVL`. Link with `-lOVL`.
+  Existing entry points and v1 packages remain supported.
+- Add in-memory loading, checked static resident imports, named member
+  functions and data, slot sizing, C++ initialization and teardown, and
+  an SH GDB symbol helper. Update the P1 and translated examples.
+- Host sanitizer checks, GCC 16.2 SH-4 links and both examples passed in
+  Flycast interpreter and dynarec. GDB symbol switching passed in batch.
+  Live remote debugging and physical Dreamcast behavior remain unverified.
+
 ## 2026-12-20 — Writable paging and opt-in user programs
 
 - Check G1 ATA capacity, partition-relative bounds, data readiness and final

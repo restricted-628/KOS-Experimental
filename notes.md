@@ -774,6 +774,19 @@ format and provider behavior remain unchanged. No MMU dependency is introduced;
 hardware cache/timing/boot and memory high-water validation remain open. OVL4
 remains deferred.
 
+### D20 milestone — libOVL and fixed-linked member lifetime
+
+**Accepted, 2026-12-20.** Build the optional addon in `addons/libOVL` and
+link `-lOVL`. Keep `<kos/overlay.h>`, the token contract and both explicit
+resident profiles. A caller may supply an immutable complete package in
+memory. Fixed-address resident references require a final link check. Keep
+a live acquisition for named member functions and objects.
+
+DCo@ v2 adds bounded startup and teardown tables for freestanding C and C++.
+Ordinary members still use v1. The debugger follows slot and package identity.
+This supersedes the earlier restriction on constructors. No exception
+unwinding, live relocation, vendor file compatibility or overlay paging.
+
 ## D21 — KOSdec libADX delivery boundary
 
 **Accepted, 2026-11-11:** Publish KOSdec's reviewed native ADX music foundation

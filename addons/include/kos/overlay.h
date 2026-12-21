@@ -12,7 +12,7 @@
 
 __BEGIN_DECLS
 
-/** Optional, fixed-linked resident overlays; link -lkosoverlay. Explicit P1 or
+/** Optional, fixed-linked resident overlays; link -lOVL. Explicit P1 or
  * executable-VM ownership; no relocation, implicit fiber adapter or scheduler.
  * All calls require a normal thread with interrupts enabled, outside blocking-
  * prohibited contexts. Objects, stacks, callbacks and arguments must be resident
@@ -97,6 +97,15 @@ int ovl_slot_create_vm(vm_space_t *space, const ovl_slot_options_t *options,
  */
 int ovl_load(ovl_slot_t *slot, const char *path, const ovl_expected_t *expected,
              ovl_load_result_t *result);
+
+/** Load a complete trusted package from a resident immutable buffer.
+ * Keep it disjoint from the destination and live until return. Both load
+ * paths run initializers before notification and admission. Finalizers run
+ * once in reverse order before retirement. Hooks must return normally and
+ * keep the selected context stable. Same-slot reentry returns EBUSY.
+ */
+int ovl_load_memory(ovl_slot_t *slot, const void *image, size_t bytes,
+                    const ovl_expected_t *expected, ovl_load_result_t *result);
 
 /** Acquire before publishing entry/data pointers, creating a fiber or arming a
  * callback. Hold across resident helper calls, suspension and preemption. Each

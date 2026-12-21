@@ -1,21 +1,22 @@
-# Fixed-slot resident overlays
+# libOVL — fixed-slot resident overlays
 
-Optional `libkosoverlay.a` loads the independent `DCo@` v1 packages produced by
+Optional `libOVL.a` loads `DCo@` v1 and v2 packages produced by
 [`utils/kos-overlay`](../../utils/kos-overlay). The bounded software milestone
 passes host and emulator tests; physical Dreamcast validation remains open.
 It is deliberately not included in default addon discovery. Build explicitly
-with `make -C addons/libkosoverlay` in the selected KOS environment, then link
-`-lkosoverlay`. Public declarations are in `<kos/overlay.h>`.
+with `make -C addons/libOVL` in the selected KOS environment, then link
+`-lOVL`. Public declarations are in `<kos/overlay.h>`.
 
 ## Supported scope
 
 The established profile uses one caller-reserved P1 RAM slot, 32-byte aligned and
 at most 1 MiB. Prove reservation in the linker map before the heap boundary,
 below the kernel-stack reserve, and outside all resident code, data, stacks and
-other slots. Address validation does not reserve memory. There is no
-relocation, dynamic linking, TLS, constructor, unwind registration
-or cross-overlay import mechanism. The host packager's restricted static-C
-profile and original build recipe remain required.
+other slots. Address validation does not reserve memory. Each member uses
+a fixed link address. The [project tools](../../utils/kos-overlay) support
+named resident imports, token-scoped member exports and freestanding C++
+startup and teardown. Relocation, TLS, exception unwinding and automatic
+dependencies between independently replaceable members remain unsupported.
 
 For the optional translated consumer, create explicitly with
 `ovl_slot_create_vm(space, &options, &slot)`. It owns a `vm_exec` reservation at
@@ -33,7 +34,12 @@ observers must not change selection. All controls and arguments remain directly
 mapped and physically disjoint from managed backing; numerical P0/P1 addresses
 cannot prove that physical exclusion.
 
-The source is immutable regular `/cd` content on the direct ISO9660 backend.
+Use `ovl_load_memory()` for an immutable, complete package already held by
+the application, including a member extracted from an archive. Retain the
+source through return and keep it physically separate from the destination.
+The loader reads the buffer directly without allocating a disc staging buffer.
+
+For `ovl_load()` the source is immutable regular `/cd` content on the direct ISO9660 backend.
 Keep the mount, media, backend and VFS lifetime stable until return. Do not
 perform global descriptor teardown, foreign error wakes or forced carrier/fiber
 destruction. These restrictions ensure the private descriptor reaches detach;
@@ -63,6 +69,21 @@ own operation. Same-slot API calls during notification return `EBUSY`.
 All APIs require thread context with interrupts enabled and permit short locks
 and allocation; they are not usable under SQ/allocator/provider hooks.
 
+## Member lifetime
+
+After verification, BSS clearing, source close and cache publication, libOVL
+signals the debugger, runs initializers in table order and notifies the observer.
+Only then can an acquisition succeed. On retirement it runs finalizers in
+reverse order before debugger removal and the unloaded notification. Both
+tables are checked and copied into resident memory before the first call.
+A failed replacement after finalization leaves the slot empty. Cleanup retries
+cannot rerun destructors.
+
+Hooks must return normally, keep the selected VM context stable and leave
+no outstanding work or references into the slot. They run on the calling
+thread with admission closed. Same-slot operations return `EBUSY`. Keep a
+token live for every pointer obtained from `dco_project_symbol()`.
+
 ## Replacement and failure
 
 Admission closes while a load owns the operation. Live tokens or another
@@ -90,8 +111,7 @@ The loader retains/hashes the exact checked prefix, consumes the original ELF
 once, hashes **all** bytes (including non-loadable metadata), scatters admitted
 initialized spans and zeros exact BSS tails. Reordered/shared source extents
 are allowed; overlapping destination spans are rejected. After digest verification
-and close, it synchronizes the full slot's caches once, notifies loaded, and
-reopens admission. I/O, allocation, free and observers run outside the mutex.
+and close, the P1 loader synchronizes the full slot before startup. I/O, allocation, free and observers run outside the mutex.
 
 The VM path prepares a copied page plan before the unloaded notification, then
 begins irreversible replacement. It scatters and zeros through synchronous
@@ -101,7 +121,9 @@ publication. It reuses Kernel cache/TLB retirement instead of P1's full-slot syn
 The page-plan scratch is bounded to 256 bytes for a 1 MiB slot; Kernel-owned
 backing/table/metadata and failure-held resources add to the costs below.
 
-Memory is one 32 KiB aligned staging allocation per active load, bounded local
+Each active disc load needs 32 KiB of aligned staging. Each image with hooks
+also needs four bytes per table entry until retirement, with both generations
+charged during preparation. Allow for bounded local
 prefix/descriptors/hash state and small slot metadata. Tokens are caller-owned;
 there is no whole-image staging or allocation per nested call. This excludes
 VFS/ISO9660/driver buffers, thread/fiber stacks and caller data. Full-slot cache
@@ -121,11 +143,11 @@ boundaries and a million-byte message. Parser mutation testing is not exhaustive
 
 The original [`basic/overlay` example](../../examples/dreamcast/basic/overlay)
 proves its resident linker reservation and loads two real fixed-linked members
-through direct `/cd`. Its core and SH4ZAM-backed provider executables each pass
-Flycast interpreter and dynarec runs: suspension retains residency, escaped
+through direct `/cd`. Flycast interpreter and dynarec checks cover the following behavior.
+Fiber suspension retains residency, escaped
 references block unload, replacement resets BSS, preparation failure preserves
 the previous image, and digest failure after retirement leaves EMPTY.
-These are separate complete provider links, not a mixed-provider executable.
+Member B also exercises a C++ object, a resident import and named exports.
 
 Physical hardware/cache/timing tests remain open, as do hardware boot/shutdown
 and measured stack/memory high-water marks. The REIOS fixture does not establish
@@ -134,8 +156,7 @@ those properties. No shared Kernel, Fibers or Storage interface is changed.
 The VM consumer also passes actual-loader host fault injection against a modeled
 VM boundary, including PREPARED abort followed by held retirement/retry. The
 separate [`basic/overlay-vm` fixture](../../examples/dreamcast/basic/overlay-vm)
-executes real profile-2 packages through actual VM ownership in both complete
-providers, in Flycast interpreter/dynarec. It covers A/B/A backing changes,
+executes real profile-2 packages through actual VM ownership in Flycast interpreter and dynarec. It covers A/B/A backing changes,
 page/staging crossings, independent-carrier preemption, suspended fiber returns,
 retained yielding callbacks, context admission negatives and actual-VM cleanup
 with link-time fault injection. Its README records the component memory costs

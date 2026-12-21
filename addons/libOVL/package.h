@@ -23,6 +23,7 @@ typedef struct ovl_segment {
 
 typedef struct ovl_package {
     uint32_t count, base, slot_bytes, entry_offset, elf_offset, elf_bytes, profile;
+    uint32_t init_offset, init_count, fini_offset, fini_count;
     ovl_segment_t segments[OVL_MAX_SEGMENTS];
 } ovl_package_t;
 

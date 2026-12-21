@@ -7,8 +7,8 @@ from pathlib import Path
 import re
 import sys
 
-from dco_pack import SECTION, SYMBOL, PROFILE_P1, PROFILE_VM, pack, verify
-from elf_plan import ELF_HEADER, load_plan, require
+from dco_pack import SECTION, SYMBOL, PROFILE_P1, PROFILE_VM, pack, verify, static_c_plan
+from elf_plan import ELF_HEADER, require
 
 
 def fields(value, names, label):
@@ -39,7 +39,17 @@ def unique_pairs(pairs):
 
 
 def project(raw):
-    fields(raw, ("version", "slots", "members"), "project")
+    fields(raw, ("version", "slots", "members", "imports") if isinstance(raw, dict)
+           and "imports" in raw else ("version", "slots", "members"), "project")
+    declared = raw.get("imports", {})
+    require(isinstance(declared, dict), "imports must map ELF names to P1 addresses")
+    imports = {}
+    for symbol, value in sorted(declared.items()):
+        require(re.fullmatch(r"_[A-Za-z0-9_]+", symbol) and symbol != "_overlay_entry",
+                "invalid resident ELF name")
+        address = number(value)
+        require(0x8c000000 <= address < 0x8e000000, "resident import outside P1")
+        imports[symbol] = address
     require(type(raw["version"]) is int and raw["version"] == 1, "unsupported version")
     require(isinstance(raw["slots"], list) and raw["slots"], "slots must be a nonempty list")
     require(isinstance(raw["members"], list) and raw["members"], "members must be a nonempty list")
@@ -60,7 +70,12 @@ def project(raw):
                     for s in slots.values()), "distinct slots overlap")
         slots[key] = dict(name=key, profile=row["profile"], base=base, bytes=size)
     for row in raw["members"]:
-        fields(row, ("name", "slot", "elf"), "member")
+        fields(row, ("name", "slot", "elf", "exports") if isinstance(row, dict)
+               and "exports" in row else ("name", "slot", "elf"), "member")
+        exports = row.get("exports", [])
+        require(isinstance(exports, list) and all(isinstance(x, str) and
+                re.fullmatch(r"_[A-Za-z0-9_]+", x) for x in exports) and
+                len(set(exports)) == len(exports), "invalid or duplicate member exports")
         key, slot = name(row["name"]), name(row["slot"])
         require(key not in members, "duplicate member name")
         require(slot in slots, "unknown member slot")
@@ -69,9 +84,12 @@ def project(raw):
                 "ELF path must be a nonempty string")
         require(not Path(source).is_absolute() and ".." not in Path(source).parts,
                 "ELF path must stay relative to project directory")
-        members[key] = dict(name=key, slot=slot, elf=source)
+        members[key] = dict(name=key, slot=slot, elf=source, exports=sorted(exports))
     require({m["slot"] for m in members.values()} == set(slots), "slot has no members")
-    return {"version": 1, "slots": sorted(slots.values(), key=lambda s: s["name"]),
+    for slot in slots.values():
+        require(not any(slot["base"] <= value < slot["base"] + slot["bytes"]
+                        for value in imports.values()), "resident import overlaps slot")
+    return {"version": 1, "imports": imports, "slots": sorted(slots.values(), key=lambda s: s["name"]),
             "members": sorted(members.values(), key=lambda m: m["name"])}
 
 
@@ -88,20 +106,43 @@ def layout(config):
         slot = slots[member["slot"]]
         result["member_" + member["name"] + ".ld"] = (
             "/* Include before the application's member section script. */\n"
-            f'SLOT_BASE = 0x{slot["base"]:08x};\n').encode()
+            f'SLOT_BASE = 0x{slot["base"]:08x};\n' +
+            "".join(f"PROVIDE({k} = 0x{v:08x});\n" for k, v in config["imports"].items())
+        ).encode()
     return result
+
+
+def fit(config, root):
+    """Size each group from linked member extents, keeping explicit bases and budgets."""
+    slots = {s["name"]: s for s in config["slots"]}
+    sizes = {key: 0 for key in slots}
+    for member in config["members"]:
+        key = member["slot"]
+        slot = slots[key]
+        profile = PROFILE_P1 if slot["profile"] == "p1" else PROFILE_VM
+        image = (root / member["elf"]).read_bytes()
+        plan = static_c_plan(image, slot["base"], slot["bytes"], profile, config["imports"])
+        end = max(s["memory_offset"] + s["memory_size"] for s in plan["segments"])
+        unit = 32 if profile == PROFILE_P1 else 4096
+        sizes[key] = max(sizes[key], (end + unit - 1) // unit * unit)
+    return dict(config, slots=[dict(s, bytes=sizes[s["name"]]) for s in config["slots"]])
 
 
 def packages(config, root):
     slots = {s["name"]: (i, s) for i, s in enumerate(config["slots"])}
-    outputs, rows, crows = {}, [], []
+    outputs, rows, crows, lookups = {}, [], [], []
     for member in config["members"]:
         index, slot = slots[member["slot"]]
         image = (root / member["elf"]).read_bytes()
         profile = PROFILE_P1 if slot["profile"] == "p1" else PROFILE_VM
-        data, identity = pack(image, slot["base"], slot["bytes"], profile)
+        data, identity = pack(image, slot["base"], slot["bytes"], profile, config["imports"])
         verify(data, identity)
-        plan = load_plan(image, slot["base"], slot["bytes"], 32 if profile == PROFILE_P1 else 4096)
+        plan = static_c_plan(image, slot["base"], slot["bytes"], profile, config["imports"])
+        for symbol in member["exports"]:
+            require(symbol in plan["exports"], "missing member export: " + symbol)
+            lookups.append('    if(id == DCO_MEMBER_%s && !strcmp(symbol, "%s")) '
+                           'return (char *)view->base + %d;' %
+                           (member["name"].upper(), symbol, plan["exports"][symbol]))
         spans = plan["segments"]
         used_end = max(s["memory_offset"] + s["memory_size"] for s in spans)
         filename = "member_" + member["name"] + ".dco"
@@ -115,6 +156,7 @@ def packages(config, root):
         crows.append('    {%d, "%s", {%d, {%s}}}' % (index, filename, len(data), digest))
     header = ["/* Generated; one overlay project catalog per application. */",
               "#ifndef DCO_PROJECT_H", "#define DCO_PROJECT_H", "#include <kos/overlay.h>",
+              "#include <string.h>", "__BEGIN_DECLS",
               "enum dco_slot_id {"]
     header += [f'    DCO_SLOT_{s["name"].upper()} = {i},' for i, s in enumerate(config["slots"])]
     header += [f'    DCO_SLOT_COUNT = {len(slots)}', "};", "enum dco_member_id {"]
@@ -125,7 +167,18 @@ def packages(config, root):
                "extern const ovl_slot_options_t dco_project_slots[DCO_SLOT_COUNT];",
                "/* 1 = P1 constructor; 2 = explicit VM constructor. No automatic choice. */",
                "extern const unsigned dco_project_profiles[DCO_SLOT_COUNT];",
-               "extern const dco_project_member_t dco_project_members[DCO_MEMBER_COUNT];", "#endif"]
+               "extern const dco_project_member_t dco_project_members[DCO_MEMBER_COUNT];"]
+    if lookups:
+        header += [
+            "/* Keep the acquired view and its token live through every use. */",
+            "static inline void *dco_project_symbol(const ovl_view_t *view, unsigned id,",
+            "                                       const char *symbol) {",
+            "    if(!view || !symbol || id >= DCO_MEMBER_COUNT) return NULL;",
+            "    const dco_project_member_t *m = &dco_project_members[id];",
+            "    if(view->base != dco_project_slots[m->slot].base ||",
+            "       memcmp(view->identity.sha256, m->expected.sha256, 32)) return NULL;",
+            *lookups, "    return NULL;", "}"]
+    header += ["__END_DECLS", "#endif"]
     source = ['#include "dco_project.h"', "const ovl_slot_options_t dco_project_slots[DCO_SLOT_COUNT] = {"]
     source += [f'    {{.base = (void *)0x{s["base"]:08x}u, .bytes = {s["bytes"]}}},'
                for s in config["slots"]]
@@ -164,7 +217,7 @@ def resident_check(config, image, ram_end, stack_bytes, heap_symbol):
     require(sections[h[13]][1] == 3, "invalid section names")
     names = data(sections[h[13]])
     named = [(string(names, s[0]), s) for s in sections]
-    heaps = []
+    heaps, resolved = [], set()
     for s in sections:
         if s[1] != 2:
             continue
@@ -174,8 +227,21 @@ def resident_check(config, image, ram_end, stack_bytes, heap_symbol):
         symbols = data(s)
         for offset in range(0, s[5], SYMBOL.size):
             sym = SYMBOL.unpack_from(symbols, offset)
-            if string(strings, sym[0]) == heap_symbol and sym[5] != 0:
+            key = string(strings, sym[0])
+            if key in config["imports"] and sym[3] >> 4 == 1 and sym[5]:
+                require(key not in resolved and config["imports"][key] == sym[1] and
+                        sym[3] & 15 in (1, 2) and 0 < sym[5] < len(sections),
+                        "resident import mismatch: " + key)
+                owner = sections[sym[5]]
+                require(owner[2] & 2 and owner[3] <= sym[1] < owner[3] + owner[5] and
+                        0 < sym[2] <= owner[3] + owner[5] - sym[1], "invalid import extent")
+                if sym[3] & 15 == 2:
+                    require(owner[2] & 4 and not sym[1] & 1 and sym[2] >= 2,
+                            "resident function outside aligned code")
+                resolved.add(key)
+            if key == heap_symbol and sym[5] != 0:
                 heaps.append(sym[1])
+    require(resolved == set(config["imports"]), "missing resident imports")
     require(len(heaps) == 1, "expected one defined heap-start symbol")
     heap = heaps[0]
     require(0x8c000000 <= heap <= ram_end - stack_bytes, "heap overlaps reserved stack or exceeds RAM")
@@ -220,7 +286,7 @@ def write_new(directory, outputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("layout", "package"):
+    for command in ("layout", "fit", "package"):
         p = sub.add_parser(command)
         p.add_argument("project", type=Path)
         p.add_argument("output", type=Path)
@@ -233,7 +299,13 @@ def main():
     args = parser.parse_args()
     try:
         config = project(json.loads(args.project.read_text(), object_pairs_hook=unique_pairs))
-        if args.command == "check-resident":
+        if args.command == "fit":
+            require(args.output.parent.resolve() == args.project.parent.resolve(),
+                    "keep fitted project beside the input for relative ELF paths")
+            data = json_bytes(fit(config, args.project.parent))
+            with args.output.open("xb") as output:
+                output.write(data)
+        elif args.command == "check-resident":
             report = resident_check(config, args.resident.read_bytes(), args.ram_end,
                                     args.stack_bytes, args.heap_symbol)
             sys.stdout.buffer.write(json_bytes(report))

@@ -8,7 +8,7 @@ import unittest
 
 from dco_pack import SECTION, SYMBOL, pack
 from elf_plan import ELF_HEADER
-from project import project, layout, packages, resident_check, unique_pairs, write_new
+from project import project, layout, fit, packages, resident_check, unique_pairs, write_new
 from test_package import member
 from test_plan import BASE
 
@@ -116,6 +116,45 @@ class ProjectTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 write_new(out, result)
             self.assertEqual((out / "member_menu.dco").read_bytes(), result["member_menu.dco"])
+
+    def test_fit_largest_extent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "menu.elf").write_bytes(member(data_offset=4160))
+            (root / "play.elf").write_bytes(member())
+            parsed = project(config())
+            fitted = project(fit(parsed, root))
+            self.assertEqual(fitted["slots"][0]["bytes"], 4192)
+            self.assertEqual(parsed["slots"][0]["bytes"], 8192)
+            packages(fitted, root)
+            (root / "play.elf").write_bytes(member(data_offset=8192))
+            with self.assertRaises(ValueError):
+                fit(parsed, root)
+
+    def test_named_symbols(self):
+        raw = config()
+        raw["imports"] = {"_resident": BASE}
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            project(raw)
+        raw["imports"]["_resident"] = BASE - 32
+        raw["members"][0]["exports"] = ["_state", "_overlay_entry"]
+        parsed = project(raw)
+        self.assertIn(b"PROVIDE(_resident =", layout(parsed)["member_menu.ld"])
+        with self.assertRaisesRegex(ValueError, "missing resident"):
+            resident_check(parsed, resident(), 0x8d000000, 65536, "_end")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for title in ("menu", "play"):
+                (root / (title + ".elf")).write_bytes(member())
+            header = packages(parsed, root)["dco_project.h"]
+            self.assertIn(b"dco_project_symbol", header)
+            self.assertIn(b'"_state"', header)
+            raw["members"][0]["exports"].append("_missing")
+            with self.assertRaisesRegex(ValueError, "missing member"):
+                packages(project(raw), root)
+            raw["imports"]["_state"] = BASE - 64
+            with self.assertRaisesRegex(ValueError, "defines resident"):
+                packages(project(raw), root)
 
     def test_vm_and_output_name_collisions(self):
         raw = config()

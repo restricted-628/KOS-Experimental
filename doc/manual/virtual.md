@@ -12,7 +12,7 @@ Start with the least complex mechanism that can describe the lifetime of the mem
 | Page writable data to reserved sectors | [Block backing](#writable-pages-and-anonymous-swap) | Device, exclusive range and carrier |
 | Run a private user program | [User processes](#user-processes) | Carrier and optional paging provider |
 | Publish executable pages | [Executable VM](../../include/kos/vm_exec.h) | Reservation and all users of published code |
-| Alternate code members in one slot | [Overlay runtime](../../addons/libkosoverlay/README.md) | Resident owner, active member and tokens |
+| Alternate code members in one slot | [Overlay runtime](../../addons/libOVL/README.md) | Resident owner, active member and tokens |
 
 ## Lifetime of a mapped range
 

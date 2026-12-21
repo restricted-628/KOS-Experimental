@@ -41,9 +41,19 @@ def main():
              "-fno-pic", "-fno-PIE", "-fno-common", "-fno-unwind-tables",
              "-fno-asynchronous-unwind-tables", "-DMEMBER_ID=" + str(number),
              "-c", HERE / "member.c", "-o", obj])
+        extra = []
+        if name == "b":
+            extra.append(out / "objects.o")
+            run([tools / (prefix + "g++"), "-std=gnu++17", "-O2", "-g", "-ml",
+                 "-fdebug-prefix-map=" + str(ROOT) + "=.",
+                 "-m4-single", "-Wa,--isa=sh4", "-Wall", "-Wextra", "-Werror",
+                 "-ffreestanding", "-fno-pic", "-fno-PIE", "-fno-exceptions",
+                 "-fno-rtti", "-fno-use-cxa-atexit", "-fno-threadsafe-statics",
+                 "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+                 "-c", HERE / "objects.cpp", "-o", extra[0]])
         run([tools / (prefix + "ld"), "-m", "shlelf", "--fatal-warnings",
              "-T", layout / ("member_" + name + ".ld"),
-             "-T", ROOT / "utils/kos-overlay/fixture.ld", obj, "-o", elf])
+             "-T", ROOT / "utils/kos-overlay/fixture.ld", obj, *extra, "-o", elf])
     run(project + ["package", config, packages])
 
     # Preserve provider selection; replace only the known default script.
@@ -61,6 +71,7 @@ def main():
         raise ValueError("expected one resident heap boundary")
     resident_script = out / "resident.ld"
     resident_script.write_text(script.replace(boundary,
+                              ".ovl_shared 0x8c0fffe0 (NOLOAD) : { KEEP(*(.ovl_shared)) }\n" +
                               (layout / "slots.ld").read_text() + boundary))
     env = dict(os.environ, KOS_LDFLAGS=" ".join(flags))
     common = ["kos-cc", "-std=gnu17", "-Wextra", "-Werror",
@@ -70,7 +81,7 @@ def main():
     run(common + ["-c", packages / "dco_project.c", "-o", catalog])
     final = out / "overlay.elf"
     run(["kos-cc", "-T", resident_script, "-Wl,-Map," + str(out / "overlay.map"),
-         "-o", final, app, catalog, ROOT / "addons/lib/dreamcast/libkosoverlay.a"], env=env)
+         "-o", final, app, catalog, ROOT / "addons/lib/dreamcast/libOVL.a"], env=env)
     checked = json.loads(run(project + ["check-resident", config, final,
                                        "--ram-end", "0x8d000000", "--stack-bytes", "65536"]))
     (out / "overlay.nm").write_text(run([tools / (prefix + "nm"), "-S", "-n", final], quiet=True))

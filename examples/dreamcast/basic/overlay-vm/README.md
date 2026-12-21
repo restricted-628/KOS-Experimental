@@ -1,12 +1,12 @@
 # Explicit translated overlay fixture
 
-This original test composes `libkosoverlay`, the resident executable VM owner,
+This original test composes `libOVL`, the resident executable VM owner,
 direct ISO9660 `/cd` reads and one complete fiber provider. It does not replace
 the [P1 example](../overlay), require VM for P1 overlays, or add demand paging.
 Build the optional addon first, in an isolated configured checkout:
 
 ```sh
-make -C addons/libkosoverlay
+make -C addons/libOVL
 python3 -B examples/dreamcast/basic/overlay-vm/build.py --out /tmp/overlay-vm-build
 python3 -B examples/dreamcast/basic/overlay/make-disc.py \
   /tmp/overlay-vm-build/overlay-vm.bin /tmp/overlay-vm-disc \
@@ -23,7 +23,8 @@ the providers. Build metadata retains compiler/commands and artifact hashes.
 
 - Explicit profile-2 packages at `0x101ff000`, twelve 4 KiB pages. Five functions
   occupy separate instruction pages; four pages of initialized data and BSS
-  spanning three pages are checked on every invocation. Packages exceed the
+  spanning three pages are checked on every invocation. B also checks its
+  startup hook before executing the payload. Packages exceed the
   loader's 32 KiB staging size. No overlay page is manually preloaded into a TLB.
 - Direct-disc A/B/A execution, fresh BSS and physical-backing changes. Temporary
   allocations force an A-to-B backing change; final A permits physical reuse.
@@ -51,7 +52,7 @@ Assertions panic rather than release a live continuation or failed cleanup owner
 The successful final line has zero failures, 5 loads/unloads, 6 calls, 3 fiber
 yields, 3 callbacks, 24 busy refusals, 3 preemption observations, 3 admission
 negatives, 22 context samples, direct=1, at least one remap and 2 cleanup cases.
-Core and exclusive SH4ZAM links pass Flycast interpreter and dynarec. This is
+The fixture passes in Flycast interpreter and dynarec. This is
 software execution evidence, not hardware cache/IIX, DMA, performance, media
 failure, real boot or loader-shutdown certification.
 
@@ -63,12 +64,12 @@ GCC 16.2 SH-4 layout, excluding allocator overhead:
 | --- | --- |
 | Executable backing | 49,152 bytes; failure-held pages remain charged |
 | Loader staging | 32,768 bytes per active load |
-| Overlay slot | 92 bytes |
+| Overlay slot | 100 bytes plus 8 bytes for B’s two lifecycle entries |
 | VM executable/reservation/page metadata | 264 bytes; 300 while holding load/plan |
 | Two-table capacity | 12,288 bytes; existing live tables may coexist with another 12,288 bytes of preparation fallback shells |
 | VM space and root context | 4,144 + 4,100 bytes, separate from region charges |
 | Tokens/views | 16/56 bytes each, caller-owned |
-| Loader function's compiled stack frame | 1,480 bytes, **not** full call-chain peak |
+| Loader function's compiled stack frame | 1,492 bytes for `load_image` plus 12 for the wrapper, excluding callees |
 | Fixture child stack | 16,384 bytes, plus provider context/control allocations |
 | Extra ordinary thread stack | 32,768 bytes; heartbeat and callback carriers are joined sequentially |
 

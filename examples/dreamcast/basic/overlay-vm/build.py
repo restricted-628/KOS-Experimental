@@ -70,7 +70,7 @@ def main():
     elf = out / "overlay-vm.elf"
     run(["kos-cc", "-Wl,-Map," + str(out / "overlay-vm.map"), "-o", elf,
          "-Wl,--wrap=vm_exec_begin,--wrap=vm_exec_abort,--wrap=vm_exec_retire,--wrap=vm_exec_write",
-         *objects, ROOT / "addons/lib/dreamcast/libkosoverlay.a"])
+         *objects, ROOT / "addons/lib/dreamcast/libOVL.a"])
     run([tool / (prefix + "objcopy"), "-O", "binary", elf, out / "overlay-vm.bin"])
     original = (out / "A.DCO").read_bytes()
     for name, offset in (("BADHEAD.DCO", 0), ("BADHASH.DCO", len(original) - 1)):
