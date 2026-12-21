@@ -20,6 +20,11 @@ lz4_seek_iso_t *lz4_seek_iso_open(file_t fd, uint32_t base, uint32_t span,
                                   lz4_block_service_t *decoder, uint32_t timeout);
 uint32_t lz4_seek_iso_size(const lz4_seek_iso_t *stream);
 
+/** Synchronous positioned reader for parsing directories, including PTX1.
+    Pass the stream as context. Clips at EOF and returns bytes copied, or
+    -1 with errno. Reuses the DMA arena and rejects an active range (EBUSY). */
+ptrdiff_t lz4_seek_iso_read_at(void *context, uint64_t offset, void *dst, size_t bytes);
+
 /** Start one exact decoded range. Returns 0 on acceptance or -1 with errno.
     Borrow dst (ordinary main RAM) until poll returns nonzero. A failed or
     cancelled range may have modified dst. Discard it in full. */

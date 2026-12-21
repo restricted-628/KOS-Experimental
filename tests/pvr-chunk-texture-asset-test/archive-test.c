@@ -181,6 +181,20 @@ int main(void) {
         assert(entry.image.identifier == id && !entry.image.data);
         transferred = 0;
         assert(!pvr_txr_archive_find(&archive, id, &entry));
+        uint32_t offset;
+        size_t bytes;
+        assert(!pvr_txr_archive_range(&archive, id, &offset, &bytes));
+        assert(bytes == image.data_size && bytes <= sizeof(staging));
+        assert(!memcmp(disc + member.offset + offset, image.data, bytes));
+        memcpy(staging, image.data, bytes);
+        assert(pvr_txr_archive_finish(&archive, id, staging, bytes - 1, &entry) < 0 &&
+               errno == EILSEQ && !entry.image.data);
+        staging[0] ^= 1;
+        assert(pvr_txr_archive_finish(&archive, id, staging, bytes, &entry) < 0 &&
+               errno == EILSEQ && !entry.image.data);
+        staging[0] ^= 1;
+        assert(!pvr_txr_archive_finish(&archive, id, staging, bytes, &entry));
+        assert(entry.image.data == staging && !transferred);
         assert(!pvr_txr_archive_read(&archive, id, staging, sizeof(staging), &entry));
         assert(transferred == image.data_size && entry.image.data == staging);
         assert(!memcmp(staging, image.data, image.data_size));

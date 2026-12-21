@@ -108,6 +108,43 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
    Publish the slot on success. Abort a reservation on submission failure or
    terminal failure. Unpin after the last render using it retires.
 
+### Streaming a compressed archive to VRAM
+
+Wrap the finished PTX1 archive with the [KLS1 packer](../../addons/liblz4/README.md#seekable-assets).
+Keep the original PTX1 when the extra compression saves too little space.
+The same range API works with a packed file or a sector-aligned AFS member.
+
+```sh
+make -C utils/lz4pack
+utils/lz4pack/lz4pack level.ptx level.kls
+```
+
+Link `-llz4` and include `<kos/lz4_seek_iso.h>`. Open the stream on a
+dedicated ISO file description with the game's running block decoder.
+Use `lz4_seek_iso_read_at` as the PTX1 reader, the stream as context and
+`lz4_seek_iso_size(stream)` as the decoded length. Opening the directory
+is synchronous and reuses the stream's arena. It reads the blocks covering
+the directory. Keep that directory and the stream alive during use.
+
+1. Call `pvr_txr_archive_range(&archive, id, &offset, &bytes)`. Check the
+   staging capacity before `lz4_seek_iso_start(stream, offset, staging, bytes)`.
+2. Pump `lz4_seek_iso_poll(stream)`. On cancellation or error drain the
+   range through its terminal result and discard the bytes. On success,
+   `pvr_txr_archive_finish(&archive, id, staging, bytes, &entry)` verifies
+   the image CRC in the calling thread without another read.
+3. Submit the checked entry with `pvr_txr_archive_upload_async` when the
+   layout permits. A second range may start in separate RAM during upload.
+   Observe the upload retirement and residency rules above. Keep each
+   staging buffer immutable until its own DMA retires.
+
+The [disc probe](../../tests/lz4-seek-test/texture.c) compares two uploads
+with VRAM readback. Encode two 256×256 images with `pvrtex-libvq -f rgb565`
+using the default twiddled layout, pack IDs 7 and 8 with `ptx.py`, then
+wrap the result as `level.kls`. Place this file in the disc root. Compile
+the probe with `kos-cc` and link with `-llz4`. Its two staging buffers and
+readback buffer belong to the probe. A game can reuse one staging buffer
+by waiting for upload retirement before starting another range.
+
 ### Layout and checks
 
 PTX1 offsets are archive-relative. The 64-byte header and sorted 32-byte

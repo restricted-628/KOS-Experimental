@@ -185,6 +185,10 @@ driver request allocations and the caller's output. Stream long assets in
 bounded ranges. The [disc probe](../../tests/lz4-seek-test/dreamcast.c)
 demonstrates cancellation, retry and byte comparison.
 
+For [PTX1 texture streaming](../../doc/manual/textures.md#streaming-a-compressed-archive-to-vram),
+use `lz4_seek_iso_read_at` while the stream is idle to parse the directory.
+Then queue individual texture ranges by their decoded offsets.
+
 ### KLS1 layout
 
 All integers are little-endian 32-bit words. Both packed and decoded lengths

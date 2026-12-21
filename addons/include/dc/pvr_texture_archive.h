@@ -52,6 +52,18 @@ int pvr_txr_archive_get(const pvr_txr_archive_t *archive, size_t index,
 int pvr_txr_archive_find(const pvr_txr_archive_t *archive, uint16_t id,
                          pvr_txr_archive_entry_t *entry);
 
+/** Get an image's byte range relative to the start of the decoded archive.
+    Use with positioned or asynchronous I/O. Keep the directory immutable. */
+int pvr_txr_archive_range(const pvr_txr_archive_t *archive, uint16_t id,
+                          uint32_t *offset, size_t *bytes);
+
+/** Verify a completed range without reading the source again. Pass the
+    exact byte count, not the capacity. On success entry borrows staging
+    and the directory under the same rules as pvr_txr_archive_read(). */
+int pvr_txr_archive_finish(const pvr_txr_archive_t *archive, uint16_t id,
+                           const void *staging, size_t bytes,
+                           pvr_txr_archive_entry_t *entry);
+
 /** Read one image by identifier and check its CRC. On error the staging
     contents are unspecified and no entry is published. For asynchronous DMA
     both the staging address and the encoded length must be 32-byte aligned.

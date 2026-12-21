@@ -8,6 +8,12 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Compressed texture archive streaming
+
+- [Read PTX1 ranges from KLS1](doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
+  and verify each image before upload. The disc probe starts the next read
+  in separate RAM while the previous upload is outstanding.
+
 ## 2026-12-21 — SH4ZAM forward and inverse FFT
 
 - Move the SH4ZAM pin from `45f72343` to `1565dfde`. Rebuild callers and

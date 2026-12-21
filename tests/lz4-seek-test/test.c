@@ -193,6 +193,9 @@ int main(int argc, char **argv) {
     assert(!lz4_seek_open(read_at, packed, span - 1));
     assert(!lz4_seek_read(f, 0, out, size, scratch, block));
     assert(!memcmp(out, source, size));
+    assert(lz4_seek_iso_read_at(s, UINT64_MAX, out, 1) == 0);
+    assert(lz4_seek_iso_read_at(s, 0, out, size + 1) == (ptrdiff_t)size);
+    assert(!memcmp(out, source, size));
     check(f, s, size, 0);
     assert(lz4_seek_iso_start(s, size, out, 1) < 0 && errno == EINVAL);
     assert(lz4_seek_read(f, 1, out, SIZE_MAX, scratch, sizeof(scratch)) < 0);
@@ -211,6 +214,7 @@ int main(int argc, char **argv) {
         for(int i = 0; i < 30 && !(job && dma.active); ++i)
             assert(!lz4_seek_iso_poll(s));
         assert(job && dma.active);
+        assert(lz4_seek_iso_read_at(s, 0, out, 1) < 0 && errno == EBUSY);
         assert(!lz4_seek_iso_cancel(s) && cancelled);
         assert(lz4_seek_iso_close(s) < 0 && errno == EBUSY);
         assert(lz4_seek_iso_start(s, 0, out, 1) < 0 && errno == EBUSY);

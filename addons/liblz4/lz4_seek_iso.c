@@ -74,6 +74,22 @@ uint32_t lz4_seek_iso_size(const lz4_seek_iso_t *s) {
     return s->file->size;
 }
 
+ptrdiff_t lz4_seek_iso_read_at(void *context, uint64_t offset, void *dst, size_t bytes) {
+    lz4_seek_iso_t *s = context;
+    if(!s || (!dst && bytes))
+        return kls_fail(EINVAL);
+    if(s->active)
+        return kls_fail(EBUSY);
+    if(offset >= s->file->size)
+        return 0;
+    size_t left = s->file->size - offset;
+    if(bytes > left)
+        bytes = left;
+    if(lz4_seek_read(s->file, offset, dst, bytes, s->arena, 2 * s->window))
+        return -1;
+    return (ptrdiff_t)bytes;
+}
+
 int lz4_seek_iso_close(lz4_seek_iso_t *s) {
     if(!s)
         return 0;

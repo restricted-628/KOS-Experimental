@@ -454,10 +454,13 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
     return 0;
 }
 
-static int archive_entry(const pvr_txr_archive_t *archive, size_t index,
-                         pvr_txr_archive_entry_t *entry, void *staging,
-                         size_t capacity) {
+int pvr_txr_archive_get(const pvr_txr_archive_t *archive, size_t index,
+                        pvr_txr_archive_entry_t *entry) {
     pvr_txr_archive_entry_t result = {0};
+    if(!archive || !archive->entries || !entry) {
+        errno = EINVAL;
+        return -1;
+    }
     if(index >= archive->count) {
         errno = ENOENT;
         return -1;
@@ -472,56 +475,97 @@ static int archive_entry(const pvr_txr_archive_t *archive, size_t index,
         if(result.color_count)
             result.colors = archive->palettes + read_le32(p);
     }
-    if(staging) {
-        size_t bytes = result.image.data_size;
-        if(capacity < bytes) {
-            errno = ENOSPC;
-            return -1;
-        }
-        if(read_exact(archive->read_at, archive->context, read_le32(row + 12),
-                      staging, bytes) < 0)
-            return -1;
-        if(crc32_bytes(staging, bytes) != read_le32(row + 20)) {
-            errno = EILSEQ;
-            return -1;
-        }
-        result.image.data = staging;
-    }
     *entry = result;
     return 0;
 }
 
-int pvr_txr_archive_get(const pvr_txr_archive_t *archive, size_t index,
-                        pvr_txr_archive_entry_t *entry) {
-    if(!archive || !archive->entries || !entry) {
+static const uint8_t *archive_lookup(const pvr_txr_archive_t *archive,
+                                     uint16_t id, size_t *index) {
+    if(!archive || !archive->entries || !archive->read_at) {
         errno = EINVAL;
-        return -1;
+        return NULL;
     }
-    return archive_entry(archive, index, entry, NULL, 0);
-}
-
-static int archive_lookup(const pvr_txr_archive_t *archive, uint16_t id,
-                          pvr_txr_archive_entry_t *entry, void *staging,
-                          size_t capacity) {
-    if(!archive || !archive->entries || !archive->read_at || !entry) {
-        errno = EINVAL;
-        return -1;
+    *index = find_index(archive->entries, archive->count, id);
+    if(*index == archive->count) {
+        errno = ENOENT;
+        return NULL;
     }
-    size_t i = find_index(archive->entries, archive->count, id);
-    return archive_entry(archive, i, entry, staging, capacity);
+    return archive->entries + *index * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES;
 }
 
 int pvr_txr_archive_find(const pvr_txr_archive_t *archive, uint16_t id,
                          pvr_txr_archive_entry_t *entry) {
-    return archive_lookup(archive, id, entry, NULL, 0);
+    size_t index;
+    if(!entry) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(!archive_lookup(archive, id, &index))
+        return -1;
+    return pvr_txr_archive_get(archive, index, entry);
+}
+
+int pvr_txr_archive_range(const pvr_txr_archive_t *archive, uint16_t id,
+                          uint32_t *offset, size_t *bytes) {
+    size_t index;
+    if(!offset || !bytes) {
+        errno = EINVAL;
+        return -1;
+    }
+    const uint8_t *row = archive_lookup(archive, id, &index);
+    if(!row)
+        return -1;
+    *offset = read_le32(row + 12);
+    *bytes = read_le32(row + 16);
+    return 0;
+}
+
+static int finish_entry(const pvr_txr_archive_t *archive, size_t index,
+                        const uint8_t *row, const void *staging, size_t bytes,
+                        pvr_txr_archive_entry_t *entry) {
+    if(bytes != read_le32(row + 16) ||
+       crc32_bytes(staging, bytes) != read_le32(row + 20)) {
+        errno = EILSEQ;
+        return -1;
+    }
+    if(pvr_txr_archive_get(archive, index, entry))
+        return -1;
+    entry->image.data = staging;
+    return 0;
+}
+
+int pvr_txr_archive_finish(const pvr_txr_archive_t *archive, uint16_t id,
+                           const void *staging, size_t bytes,
+                           pvr_txr_archive_entry_t *entry) {
+    size_t index;
+    if(!staging || !entry) {
+        errno = EINVAL;
+        return -1;
+    }
+    const uint8_t *row = archive_lookup(archive, id, &index);
+    if(!row)
+        return -1;
+    return finish_entry(archive, index, row, staging, bytes, entry);
 }
 
 int pvr_txr_archive_read(const pvr_txr_archive_t *archive, uint16_t id,
                          void *staging, size_t capacity,
                          pvr_txr_archive_entry_t *entry) {
-    if(!staging) {
+    size_t index;
+    if(!staging || !entry) {
         errno = EINVAL;
         return -1;
     }
-    return archive_lookup(archive, id, entry, staging, capacity);
+    const uint8_t *row = archive_lookup(archive, id, &index);
+    if(!row)
+        return -1;
+    size_t bytes = read_le32(row + 16);
+    if(capacity < bytes) {
+        errno = ENOSPC;
+        return -1;
+    }
+    if(read_exact(archive->read_at, archive->context, read_le32(row + 12),
+                  staging, bytes) < 0)
+        return -1;
+    return finish_entry(archive, index, row, staging, bytes, entry);
 }
