@@ -4,6 +4,24 @@ Use `<libpvr.h>` for the high-level graphics API or include individual
 headers such as `<dc/pvr_chunk_model.h>` and `<dc/pvr_geometry.h>`.
 The Dreamcast `<kos.h>` umbrella includes both the driver and libPVR.
 
+## Movable bank textures
+
+Include `<dc/pvr_bank.h>` explicitly and link `-lPVR -lOVL`. Give
+`pvr_bank_target` a dedicated movable heap, zeroed records and immutable
+layout prototypes. Identical IDs, layout and content can share a published
+record across generations. Keep the registry alive through final retirement.
+Linear input for single-level twiddled layouts uses `linear_source`. Native
+encoded VQ goes to the physical storage address. The driver computes its
+sampling address separately. Indexed layouts require a declared ARGB8888
+palette dependency and exclusive ownership of the corresponding entries.
+
+Begin a scene with sorted texture IDs and a live bank token. Bind its table
+to Chunk materials for that scene. After a successful tracked finish, pass
+the exact ticket to `pvr_bank_scene_track` and retire at COMPLETE. Discard
+only unsubmitted bindings. An uncertain submission must retain the pins.
+Use `pvr_bank_compact_step` between scenes and rebuild each subsequent
+table and header. See [overlay_banks](../../examples/dreamcast/pvr/overlay_banks).
+
 ## Driver and addon boundary
 
 The comparison uses KallistiOS `4ed1b9e4` and KOS Experimental `f37e5146`.
