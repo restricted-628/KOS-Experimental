@@ -1,0 +1,63 @@
+/* KallistiOS ##version##
+   Opt-in SH-4 user programs on a KOS carrier thread. */
+#ifndef KOS_VM_PROCESS_H
+#define KOS_VM_PROCESS_H
+#include <kos/vm.h>
+#include <stdint.h>
+#include <stddef.h>
+__BEGIN_DECLS
+
+#define VM_PROCESS_CODE 0x10000000u
+#define VM_PROCESS_DATA 0x10100000u
+#define VM_PROCESS_TOP  0x10200000u
+#define VM_PROCESS_PAGED 0x10201000u
+
+/** Optional private demand area. Choose exactly one provider. A direct
+    ISO path is immutable. A dedicated block device supplies zero-filled
+    anonymous swap discarded on exit. Options.requested must be NULL. */
+typedef struct {
+    const char *path;
+    struct kos_blockdev *swap;
+    vm_file_options_t options;
+} vm_process_paging_t;
+
+/** Flat SH-4 image. Code starts at VM_PROCESS_CODE, data at VM_PROCESS_DATA.
+    All image pointers are borrowed kernel pointers. The user receives only
+    the argument in r4, data address in r5, and initial stack pointer in r15. */
+typedef struct {
+    const char *name;
+    const void *code;
+    size_t code_bytes, entry_offset;
+    const void *data;
+    size_t data_bytes, bss_bytes, stack_bytes;
+    uint32_t argument;
+    const vm_process_paging_t *paging;
+} vm_process_image_t;
+
+/** trapa #0x78, operation in r0, scalar input in r4, result in r0.
+    EXIT returns to the kernel caller. PUTC collects bounded output. */
+typedef enum {
+    VM_SYS_EXIT, VM_SYS_GETPID, VM_SYS_YIELD, VM_SYS_PUTC
+} vm_process_call_t;
+
+typedef struct {
+    uint32_t pid, status;
+    uint32_t exception, pc, address;
+    int paging_error;
+    size_t length;
+    char output[128];
+} vm_process_result_t;
+
+typedef struct {
+    uint32_t pid, asid, pages, demand_pages;
+    char name[32];
+} vm_process_info_t;
+
+/** Synchronously run on an ordinary thread with INIT_MMU. Returns -1 on
+    launch error. On return 0, inspect result.exception before using status.
+    The application must preserve the default MMU and IRQ handlers. */
+int vm_process_run(const vm_process_image_t *image, vm_process_result_t *result);
+/** Copy a live process by carrier thread ID. Returns 1 if found, 0 if absent. */
+int vm_process_snapshot(int tid, vm_process_info_t *out);
+__END_DECLS
+#endif

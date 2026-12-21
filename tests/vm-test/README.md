@@ -85,3 +85,16 @@ success it prints `DP1PAIR PASS shared=1 different=1 foreign=2 optical=2`.
 Defining `DP1_FAULT_CONTROL=1` injects EIO on the parked read; value 2
 cancels the file while two owners are retained. Those two intentional
 fail-stop tests require an independent observer; their ARMED line is not a pass.
+
+## User-mode target regression
+
+With the kernel, libkosh and libconio built, run from the SDK root
+`kos-cc tests/vm-test/process.c -o process.elf -lkosh -lconio`.
+Use a full-MMU target. The test checks private data and stacks across a
+yield, process-local faults, synthetic swap, a failed flush and opt-in KOSH
+dispatch. The success marker is `ISOLATE RESULT PASS`.
+
+For the direct ISO variant, add `-DTEST_DISC`, convert the ELF to binary
+with `$KOS_OBJCOPY -O binary process.elf process.bin` and use the existing
+`examples/dreamcast/basic/mmu/resident-file/make-disc.py` fixture. Check for
+`User ISO read and protection PASS` as well. Neither variant writes a disk.

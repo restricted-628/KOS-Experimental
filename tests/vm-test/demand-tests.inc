@@ -34,14 +34,17 @@ static vm_demand_t *demand_begin_test(vm_file_t *f,unsigned carrier,size_t first
     demand_select(carrier);vm_demand_t *u=NULL;
     CHECK(!vm_file_demand_begin(f,first,count,&u));return u;
 }
-static void demand_save(vm_demand_t *u,unsigned i,size_t page) {
+static void demand_event(vm_demand_t *u,unsigned i,size_t page,irq_t event) {
     demand_select(i);irq_context_t frame={.pc=0x8c010000,.sr=0x40000000,.fpscr=0x2c0001};
     frame.r[15]=test_demand_sp;frame.r[6]=0x12345678;demand_original[i]=frame;errno=EDOM;
     irq_disable_scoped();
-    CHECK(vm_demand_defer(contexts[0],0x40,&frame,(uintptr_t)u->file->info.address+page*4096,
+    CHECK(vm_demand_defer(contexts[0],event,&frame,(uintptr_t)u->file->info.address+page*4096,
                          contexts[0]->asid,1));
     CHECK(u->state==VM_DP1_SAVED && !memcmp(&u->saved,&demand_original[i],sizeof(frame)));
     CHECK(frame.pc!=(uintptr_t)demand_original[i].pc && u->saved_errno==EDOM);
+}
+static void demand_save(vm_demand_t *u,unsigned i,size_t page) {
+    demand_event(u,i,page,EXC_DTLB_MISS_READ);
 }
 static void demand_retry(vm_demand_t *u,unsigned i) {
     demand_select(i);irq_context_t *s=NULL,*d=NULL;
@@ -398,7 +401,103 @@ static void demand_large_view(void) {
     file_under_test = NULL;
 }
 
+static unsigned char disk[3][4096];
+static unsigned reads, writes, flushes, fail_disk;
+static uint64_t disk_size(const kos_blockdev_t *d) {
+    (void)d;
+    return sizeof(disk) / 512;
+}
+static int disk_read(const kos_blockdev_t *d, uint64_t lba, size_t n, void *dst) {
+    CHECK(!irq_depth && (lba == 8 || lba == 16) && n == 8 && d);
+    ++reads;
+    if(fail_disk == 3) return vm_error(EIO);
+    memcpy(dst, disk[lba / 8], 4096);
+    return 0;
+}
+static int disk_write(const kos_blockdev_t *d, uint64_t lba, size_t n, const void *src) {
+    CHECK(!irq_depth && (lba == 8 || lba == 16) && n == 8 && d);
+    ++writes;
+    vm_file_t *f = file_under_test;
+    int e;
+    CHECK(vm_file_close(f, &e) < 0 && errno == EBUSY);
+    CHECK(vm_file_sync(f) < 0 && errno == EBUSY);
+    CHECK(vm_file_prefetch(f, 0) < 0 && errno == EBUSY);
+    if(fail_disk == 1) return vm_error(EIO);
+    memcpy(disk[lba / 8], src, 4096);
+    return 0;
+}
+static int disk_flush(kos_blockdev_t *d) {
+    CHECK(!irq_depth && d);
+    ++flushes;
+    return fail_disk == 2 ? vm_error(EIO) : 0;
+}
+static void disk_check(const unsigned char *p, size_t n) {
+    CHECK(n == 4096 && file_under_test->info.loading_pages);
+    size_t i = file_under_test->loading_page;
+    if(!file_under_test->swap || file_under_test->region->pages[i].stored)
+        CHECK(!memcmp(p, disk[i + 1], n));
+    else for(size_t j = 0; j < n; ++j) CHECK(!p[j]);
+}
+static void demand_block(void) {
+    kos_blockdev_t dev = { .l_block_size = 9, .count_blocks = disk_size,
+        .read_blocks = disk_read, .write_blocks = disk_write, .flush = disk_flush };
+    memset(disk, 0xef, sizeof(disk));
+    vm_file_t *f = demand_setup();
+    int e;
+    CHECK(!vm_file_close(f, &e));
+    check_page = disk_check;
+    vm_file_options_t o = file_options();
+    o.bytes = 8192;
+    o.resident_limit = 1;
+    CHECK(vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_SWAP, &f) < 0);
+    o.offset = 8192;
+    CHECK(vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_SWAP, &f) < 0);
+    o.offset = 4096;
+    CHECK(!vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_SWAP, &f));
+    file_under_test = f;
+    vm_demand_t *u = demand_begin_test(f, 0, 0, 2);
+    CHECK(vm_file_sync(f) < 0 && errno == EBUSY);
+    demand_event(u, 0, 0, EXC_DTLB_MISS_WRITE);
+    CHECK(!vm_demand_prepare(u));
+    demand_retry(u, 0);
+    vm_page_t *p = f->region->pages;
+    CHECK(p->dirty && p->protection == VM_READWRITE && !reads);
+    memset(p->backing, 0xa1, 4096);
+    demand_save(u, 0, 1);
+    CHECK(!vm_demand_prepare(u));
+    demand_retry(u, 0);
+    CHECK(!reads && writes == 1 && flushes == 1 && !p->backing && p->stored);
+    demand_save(u, 0, 0);
+    CHECK(!vm_demand_prepare(u));
+    demand_retry(u, 0);
+    CHECK(reads == 1 && !p->dirty && *(unsigned char *)p->backing == 0xa1);
+    demand_event(u, 0, 0, EXC_DTLB_PV_WRITE);
+    CHECK(!vm_demand_prepare(u));
+    demand_retry(u, 0);
+    CHECK(p->dirty);
+    memset(p->backing, 0xb2, 4096);
+    CHECK(!vm_file_demand_end(u));
+    CHECK(vm_file_close(f, &e) < 0 && errno == EBUSY);
+    fail_disk = 1;
+    CHECK(vm_file_evict(f, 0) < 0 && errno == EIO && p->dirty && p->backing);
+    fail_disk = 2;
+    CHECK(vm_file_sync(f) < 0 && errno == EIO && p->dirty && p->backing);
+    fail_disk = 0;
+    CHECK(!vm_file_sync(f) && !p->dirty && !vm_file_close(f, &e));
+    CHECK(disk[0][0] == 0xef && disk[1][4095] == 0xb2 && disk[2][0] == 0xef);
+    CHECK(!vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_WRITEBACK, &f));
+    file_under_test = f;
+    fail_disk = 3;
+    CHECK(vm_file_prefetch(f, 1) < 0 && errno == EIO && !f->info.resident_pages);
+    fail_disk = 0;
+    CHECK(!vm_file_prefetch(f, 1) && !vm_file_evict(f, 1));
+    CHECK(!vm_file_prefetch(f, 0));
+    file_end(f);
+    file_under_test = NULL;
+}
+
 static void demand_tests(void) {
+    demand_block();
     alarm(45);
     demand_admission();
     demand_reclaim();

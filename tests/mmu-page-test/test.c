@@ -65,6 +65,10 @@ static void mmu_ldtlb(int asid, uint32_t virt, uint32_t phys, int sz,
     CHECK(pr >= MMU_KERNEL_RDONLY && pr <= MMU_ALL_RDWR && (c == 0 || c == 1));
     ++loads; last_virt = virt; last_phys = phys;
 }
+static void mmu_ldtlb_quick(uint32_t h, uint32_t l) {
+    CHECK(irq_depth && (h & 255) == 225 && l);
+    ++loads;
+}
 #define PAGESIZE_BITS 12
 #define malloc test_malloc
 #define calloc test_calloc
@@ -229,8 +233,41 @@ static void static_maps(void) {
     CHECK(mmucr_register == before && !irq_depth);
 }
 
+static void private_contexts(void) {
+    nevents = loads = 0;
+    tlb_nb_static = 2;
+    map_func = map_virt;
+    mmucr_register = 1;
+    CHECK(!mmu_process_create() && errno == ENOTSUP);
+    mmucr_register = 0x201;
+    mmucontext_t *game = mmu_context_create(224);
+    CHECK(game && !mmu_page_map_ex(game, 1, 1, 1, MMU_ALL_RDONLY, MMU_CACHE_BACK, true, true));
+    CHECK(!mmu_process_create() && errno == EBUSY);
+    CHECK(!mmu_page_unmap_ex(game, 1, 1));
+    mmucontext_t *proc = mmu_process_create();
+    CHECK(proc && proc->asid == 225);
+    CHECK(!mmu_context_create(225) && errno == EBUSY);
+    CHECK(mmu_page_map_ex(game, 1, 1, 1, MMU_ALL_RDWR, MMU_CACHE_BACK, true, true) < 0);
+    CHECK(errno == EBUSY);
+    CHECK(!mmu_page_map_ex(proc, 2, 2, 1, MMU_ALL_RDONLY, MMU_CACHE_BACK, false, true));
+    {
+        irq_disable_scoped();
+        mmu_process_select(proc, 225);
+        CHECK(!mmu_process_refill(proc, 8192, true));
+        CHECK(!mmu_process_refill(proc, 0x80002000, false));
+        CHECK(mmu_process_refill(proc, 8192, false) && loads == 1);
+        CHECK(mmu_process_select(game, 224) == 225);
+    }
+    mmu_context_destroy(proc);
+    proc = mmu_context_create(225);
+    CHECK(proc && !process_count);
+    mmu_context_destroy(proc);
+    mmu_context_destroy(game);
+    CHECK(!live && !irq_depth);
+}
+
 int main(void) {
-    allocation_rollback(); lifecycle(); boundaries(); static_maps();
+    allocation_rollback(); lifecycle(); boundaries(); static_maps(); private_contexts();
     printf("MMU-PAGE: PASS checks=%u rollback=4 lifecycle=4 legacy=2 static=62\n", checks);
     return 0;
 }

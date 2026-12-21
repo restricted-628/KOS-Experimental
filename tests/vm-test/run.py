@@ -51,6 +51,7 @@ vm = vm.replace(sr, 'sr = test_sr;')
 with tempfile.TemporaryDirectory(prefix='kos-vm-test.') as td:
     tmp = Path(td)
     (tmp / 'kos').mkdir()
+    (tmp / 'kos/blockdev.h').symlink_to(root / 'include/kos/blockdev.h')
     (tmp / 'kos/vm.h').symlink_to(root / 'include/kos/vm.h')
     (tmp / 'kos/vm_demand.h').symlink_to(root / 'include/kos/vm_demand.h')
     (tmp / 'kos/vm_exec.h').symlink_to(root / 'include/kos/vm_exec.h')
@@ -96,6 +97,7 @@ static inline irq_mask_t irq_disable(void) { return disable_irq(); }
 static inline void irq_restore(irq_mask_t m) { restore_irq(&m); }
 #define EXC_DTLB_MISS_READ 0x40u
 #define EXC_DTLB_MISS_WRITE 0x60u
+#define EXC_DTLB_PV_WRITE 0xc0u
 static inline int irq_inside_int(void) { return test_irq; }
 ''')
     (tmp / 'vm-internal.h').symlink_to(root / 'kernel/mm/vm-internal.h')

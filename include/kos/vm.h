@@ -75,7 +75,7 @@ int vm_release(vm_space_t *space, void *reservation_base);
 /** Query any byte in the arena; free runs and reservation/page runs are distinct. */
 int vm_query(vm_space_t *space, const void *address, vm_info_t *result);
 
-/** Explicit read-only file residency. All file-wide caller/lifetime restrictions
+/** File and block-device residency. All file-wide caller/lifetime restrictions
     above apply. These synchronous operations may block a child fiber's carrier;
     they never dispatch siblings or initiate I/O from an exception. */
 typedef struct vm_file vm_file_t;
@@ -85,7 +85,7 @@ typedef enum {
 
 typedef struct {
     void *requested;             /**< NULL first fit, otherwise whole-page base. */
-    uint64_t offset;             /**< Source offset; offset+bytes <= INT32_MAX. */
+    uint64_t offset;             /**< Byte offset. For VFS, offset+bytes <= INT32_MAX. */
     size_t bytes;                /**< Nonzero useful length; last page zero padded. */
     size_t resident_limit;       /**< Maximum READY + LOADING pages, in [1,pages]. */
     size_t budget_bytes;         /**< VM payload envelope; see doc/manual/virtual.md. */
@@ -112,6 +112,21 @@ typedef struct {
     Outputs unchanged on failure; construction unwinds its private open once. */
 int vm_file_open(vm_space_t *space, const char *path,
                  const vm_file_options_t *options, vm_file_t **result);
+struct kos_blockdev;
+typedef enum {
+    VM_BACKING_WRITEBACK, /**< Read existing pages and persist edits. */
+    VM_BACKING_SWAP       /**< Start zeroed. Reload only pages written this session. */
+} vm_backing_mode_t;
+
+/** Borrow a live, exclusively reserved 512-byte-sector device range.
+    Both offset and length must be multiples of 4096. Writes replace whole
+    pages. Never use mounted storage. The caller owns shutdown after close. */
+int vm_file_open_blockdev(vm_space_t *space, struct kos_blockdev *device,
+                          const vm_file_options_t *options,
+                          vm_backing_mode_t mode, vm_file_t **result);
+/** After ending demand access, write dirty pages and flush. A failed page
+    stays resident and dirty for retry. Close refuses unsynced pages. */
+int vm_file_sync(vm_file_t *file);
 int vm_file_query(vm_file_t *file, vm_file_info_t *result);
 int vm_file_page_query(vm_file_t *file, size_t page,
                        vm_file_page_info_t *result);
@@ -121,11 +136,11 @@ int vm_file_page_query(vm_file_t *file, size_t page,
     eviction won the gap. ABSENT/LOADING accesses are fatal by default; for
     opt-in fault-driven reads from direct ISO media, see vm_file_demand_begin(). */
 int vm_file_prefetch(vm_file_t *file, size_t page);
-/** Evict one unpinned page; EBUSY for LOADING or pins. ABSENT is a no-op. */
+/** Evict an unpinned page, writing it back first if dirty. ABSENT is a no-op. */
 int vm_file_evict(vm_file_t *file, size_t page);
 /** Sticky logical cancellation; may block on mutex, never joins/aborts I/O. */
 int vm_file_cancel(vm_file_t *file);
-/** Final owner joins all callers/waiters/consumers first. Active load, admission or pins:
+/** Join all callers first. Loading, syncing, dirty pages, admissions or pins return
     EBUSY with ownership/output unchanged. Success consumes the object and writes
     backend close errno (or zero) separately; never retry a consumed handle/fd.
     Private descriptor ownership, no global descriptor drain/shutdown, no forced
@@ -133,22 +148,25 @@ int vm_file_cancel(vm_file_t *file);
     from construction through close. Generic fs_close errors need not consume. */
 int vm_file_close(vm_file_t *file, int *source_close_error);
 
-/** A range of immutable direct ISO9660 data admitted for fault-driven reads. */
+/** A demand range on direct ISO9660 (read) or a block device (read/write). */
 typedef struct vm_demand vm_file_demand_t;
 
 /** Admit count pages on the reading kernel thread. The first read of an
     absent page blocks outside the exception handler and retries after load.
     No prefetch is required. File offsets here are zero-based page numbers.
 
-    Ranges within resident_limit reserve capacity until end and can overlap.
+    Block mappings always require exclusive access. Their first write
+    promotes the mapping and marks the page dirty. Use vm_file_sync() after
+    ending demand access. Use the requested address for writable access.
+    ISO ranges within resident_limit reserve capacity and can overlap.
     Larger ranges use the same mapping with automatic replacement. They need
     exclusive use of the file, without pins, other readers or an active load.
     During that use, pin, prefetch, eviction and other admissions return EBUSY.
-    Leave room in budget_bytes for the handle and, for a larger range, one
+    Leave room in budget_bytes for the handle and, for an exclusive range, one
     size_t per resident slot. Insufficient capacity returns EAGAIN. Failure
     leaves *out and resident pages unchanged.
 
-    Retain immutable media, the selected MMU context, resident dependencies,
+    Retain the source, the selected MMU context, resident dependencies,
     polled SCIF and at least 8192 spare bytes of directly mapped thread stack
     at admission and each fault. No child fiber stacks, scheduler callbacks,
     shutdown or locks needed by recovery. An admitted I/O failure is fatal.

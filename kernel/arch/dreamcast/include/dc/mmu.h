@@ -213,9 +213,9 @@ void mmu_use_table(mmucontext_t *context);
 /** \brief   Allocate a new MMU context.
     \ingroup mmu
 
-    Each process should have exactly one of these, and these should not exist
-    without a process. Since KOS doesn't actually have a process model of its
-    own, that means you will only ever have one of these, if any.
+    Applications manage their own contexts and must keep active ASIDs unique.
+    The optional VM process runner leases unused ASIDs from 224 through 255.
+    Requesting a leased ASID fails with EBUSY until the process retires.
 
     \param  asid            The address space ID of this process (0 through
                             255).

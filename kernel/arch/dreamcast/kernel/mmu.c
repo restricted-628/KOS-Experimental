@@ -26,6 +26,7 @@
 #include "../../../mm/vm-demand-private.h"
 /* A normal VM user need not link disc recovery or its ISO dependencies. */
 #pragma weak vm_demand_defer
+#include "../../../mm/vm-process-private.h"
 
 #define MMU_IND_BITS 12                         /**< \brief Index bits */
 #define MMU_VIRTUAL_PAGES (MMU_PAGES * MMU_SUB_PAGES)
@@ -154,9 +155,20 @@ int mmu_vm_context_matches(mmucontext_t *c, unsigned asid) {
     return 0;
 }
 
+/* The high 32 ASIDs remain available to ordinary contexts. A process
+   exclusively leases one unused slot until its last translation retires. */
+#define PROCESS_FIRST 224
+#define PROCESS_LEASE 0xffffu
+static uint16_t asid_users[256 - PROCESS_FIRST];
+static unsigned process_count, shared_user_pages;
+
+static bool user_shared(const mmupage_t *page) {
+    return page->valid && page->shared && page->prkey >= MMU_ALL_RDONLY;
+}
+
 /* Allocate a page table shell; no actual sub-contexts will be allocated
    until a mapping is performed. */
-mmucontext_t *mmu_context_create(int asid) {
+static mmucontext_t *context_create(int asid, bool process) {
     mmucontext_t    *cont;
     int     i;
 
@@ -170,12 +182,43 @@ mmucontext_t *mmu_context_create(int asid) {
     if(cont == NULL)
         return NULL;
 
+    if(asid >= PROCESS_FIRST) {
+        int error = 0;
+        {
+            irq_disable_scoped();
+            if(process) {
+                while(asid < 256 && asid_users[asid - PROCESS_FIRST])
+                    ++asid;
+                if(asid == 256)
+                    error = EAGAIN;
+                else if(shared_user_pages)
+                    error = EBUSY;
+                else {
+                    asid_users[asid - PROCESS_FIRST] = PROCESS_LEASE;
+                    ++process_count;
+                }
+            }
+            else if(asid_users[asid - PROCESS_FIRST] >= PROCESS_LEASE - 1)
+                error = EBUSY;
+            else
+                ++asid_users[asid - PROCESS_FIRST];
+        }
+        if(error) {
+            free(cont);
+            errno = error;
+            return NULL;
+        }
+    }
     cont->asid = asid;
 
     for(i = 0; i < MMU_PAGES; i++)
         cont->sub[i] = NULL;
 
     return cont;
+}
+
+mmucontext_t *mmu_context_create(int asid) {
+    return context_create(asid, false);
 }
 
 /* Destroy an MMU context when a process is being destroyed. */
@@ -202,6 +245,8 @@ void mmu_context_destroy(mmucontext_t *context) {
                     mmupage_t *page = &context->sub[i]->page[j];
                     uint32_t virtpage = i * MMU_SUB_PAGES + j;
 
+                    if(user_shared(page))
+                        --shared_user_pages;
                     if(page->cache) {
                         uintptr_t physical =
                             (uintptr_t)page->physical << MMU_IND_BITS;
@@ -217,6 +262,15 @@ void mmu_context_destroy(mmucontext_t *context) {
 
         if(context == mmu_cxt_current)
             mmu_use_table(NULL);
+        if(context->asid >= PROCESS_FIRST && context->asid < 256) {
+            uint16_t *users = &asid_users[context->asid - PROCESS_FIRST];
+            if(*users == PROCESS_LEASE) {
+                *users = 0;
+                --process_count;
+            }
+            else if(*users)
+                --*users;
+        }
     }
 
     for(i = 0; i < MMU_PAGES; i++) {
@@ -401,6 +455,9 @@ int mmu_page_map_ex(mmucontext_t *context,
     {
         irq_disable_scoped();
 
+        if(process_count && share && prot >= MMU_ALL_RDONLY)
+            goto shared_conflict;
+
         /* An inactive context can retain dirty physical cache lines from its
            last use, so cache retirement cannot depend on current selection. */
         purge_cached_range(context, virtpage, count);
@@ -423,6 +480,8 @@ int mmu_page_map_ex(mmucontext_t *context,
             mmu_invalidate_tlb((uint32_t)page_id << MMU_IND_BITS,
                                context->asid);
 
+            if(user_shared(page))
+                --shared_user_pages;
             page->physical = physpage + i;
             page->prkey = prot;
             page_set_cache(page, cache);
@@ -430,12 +489,23 @@ int mmu_page_map_ex(mmucontext_t *context,
             page->blank = 0;
             page->shared = share;
             page->valid = 1;
+            if(user_shared(page))
+                ++shared_user_pages;
             page_compile(page, page_id);
         }
     }
 
     free(new_sub);
     return 0;
+
+shared_conflict:
+    if(new_sub) {
+        for(i = 0; i < top_count; ++i)
+            free(new_sub[i]);
+        free(new_sub);
+    }
+    errno = EBUSY;
+    return -1;
 }
 
 /* Preserve the original source and binary interface while giving new code an
@@ -602,6 +672,8 @@ int mmu_page_unmap_ex(mmucontext_t *context, int virtpage, int count) {
             if(page->valid) {
                 mmu_invalidate_tlb((uint32_t)page_id << MMU_IND_BITS,
                                    context->asid);
+                if(user_shared(page))
+                    --shared_user_pages;
                 memset(page, 0, sizeof(*page));
             }
         }
@@ -1080,6 +1152,9 @@ static void dtlb_pv_read(irq_t source, irq_context_t *context, void *data) {
 /* Data TLB protection violation (write) */
 static void dtlb_pv_write(irq_t source, irq_context_t *context, void *data) {
     (void)data;
+    if(map_func == map_virt && vm_demand_defer &&
+       vm_demand_defer(mmu_cxt_current, source, context, *tea, *pteh, *mmucr))
+        return;
     dbgio_printf("dtlb_pv_write\n");
     unhandled_mmu(source, context);
 }
@@ -1092,6 +1167,34 @@ static void initial_page_write(irq_t source, irq_context_t *context, void *data)
 }
 
 static const unsigned int page_mask[] = { 0x3ff, 0xfff, 0xffff, 0xfffff };
+
+mmucontext_t *mmu_process_create(void) {
+    if((*mmucr & 0x301u) != 0x201u || map_func != map_virt || tlb_nb_static != 2) {
+        errno = ENOTSUP;
+        return NULL;
+    }
+    return context_create(PROCESS_FIRST, true);
+}
+
+/* Only called with interrupts blocked. Preserve the hardware ASID even
+   when the kernel has no software refill table selected. */
+uint32_t mmu_process_select(mmucontext_t *context, uint32_t asid) {
+    uint32_t previous = *pteh & 255u;
+    mmu_use_table(context);
+    SET_PTEH(0, asid);
+    return previous;
+}
+
+bool mmu_process_refill(mmucontext_t *context, uint32_t address, bool write) {
+    if(address >= 0x80000000u || context != mmu_cxt_current)
+        return false;
+    mmupage_t *page = map_virt(context, address >> MMU_IND_BITS);
+    if(!page || page->shared || page->prkey < MMU_ALL_RDONLY ||
+       (write && page->prkey != MMU_ALL_RDWR))
+        return false;
+    mmu_ldtlb_quick(page->pteh | context->asid, page->ptel);
+    return true;
+}
 
 int mmu_page_map_static(uintptr_t virt, uintptr_t phys,
                         page_size_t page_size,
@@ -1127,6 +1230,10 @@ int mmu_page_map_static(uintptr_t virt, uintptr_t phys,
 
     irq_disable_scoped();
 
+    if(process_count) {
+        errno = EBUSY;
+        return -1;
+    }
     head = 0x3f - tlb_nb_static;
 
     SET_MMUCR(head, head, 1, 0, 0, 1);

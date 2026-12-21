@@ -8,6 +8,17 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Writable paging and opt-in user programs
+
+- Check G1 ATA capacity, partition-relative bounds, data readiness and final
+  device status before reporting successful blocking transfers and flushes.
+- Add writeback and zero-filled swap to the native pager. Reserve dedicated
+  block storage and sync dirty kernel views before closing.
+- Run flat SH-4 programs in private VM spaces with protected code, guarded
+  stacks, scalar system calls and local fault return. Use the same pager for
+  direct ISO data or private swap. KOSH can register named images and KUI
+  identifies their carrier threads. See the [VM manual](doc/manual/virtual.md).
+
 ## 2026-12-20 — Native VM file paging
 
 - Build file paging into the kernel. Rebuild and relink without the former

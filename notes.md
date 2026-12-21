@@ -506,7 +506,18 @@ fiber-local suspension, DMA pinning, reclamation policy and fault recovery need
 explicit contracts; no automatic scheduling or isolation guarantees follow.
 Do not silently replace malloc, require the Service Executor, import process
 slots, revive cross-system quarantine, or claim that arbitrary faults are safely
-recoverable. Kosh isolation remains a possible later design, not a prerequisite.
+recoverable. The opt-in process extension below applies only to explicitly
+launched applications.
+
+### D19 extension — private programs and writable backing
+
+**Accepted direction, 2026-12-20.** Keep one VM manager and pager. Writable
+views borrow a dedicated block range. Anonymous swap ignores previous
+contents. Optical media remain immutable. Games retain privileged threads
+and the ordinary allocator. An application may launch user-mode images with
+private address spaces on regular carriers and expose a named image list
+through KOSH. The kernel owns ASID selection, user fault return and teardown.
+See [the VM manual](doc/manual/virtual.md#user-processes) for limits.
 
 The original direction did not itself establish an implemented VM service or API.
 Kernel owns the phased implementation with named interface reviews. SDK research

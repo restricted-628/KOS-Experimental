@@ -21,6 +21,9 @@
 #include <kos/regfield.h>
 #include <kos/thread.h>
 #include <kos/timer.h>
+#include "../../../mm/vm-process-private.h"
+#pragma weak vm_process_exception
+#pragma weak vm_process_resume
 
 /* Macros for accessing related registers. */
 #define TRA    ( *((volatile uint32_t *)(0xff000020)) ) /* TRAPA Exception Register */
@@ -242,6 +245,7 @@ void irq_handle_exception(int code) {
     int handled = 0;
 
     if(__is_defined(__SH_ATOMIC_MODEL_SOFT_GUSA__)
+       && (irq_srt_addr->sr & 0x40000000u)
        && __predict_false((int32_t)irq_srt_addr->r[15] >= -128
                      && irq_srt_addr->pc != irq_srt_addr->r[0])) {
         /* The stack pointer has been altered: it means we are in the middle of
@@ -286,6 +290,10 @@ void irq_handle_exception(int code) {
        diagnostics returns if we try to do something in the int. */
     inside_int = ((code&0xf)<<16) | (evt&0xffff);
 
+    if(vm_process_exception &&
+       vm_process_exception(code, evt, irq_srt_addr, evt == EXC_TRAPA ? TRA >> 2 : 0))
+        goto done;
+
     /* If there's a global handler, call it */
     if(global_irq_handler.hdl) {
         global_irq_handler.hdl(evt, irq_srt_addr, global_irq_handler.data);
@@ -311,7 +319,10 @@ void irq_handle_exception(int code) {
         arch_panic("unhandled IRQ/Exception");
     }
 
+done:
     irq_disable();
+    if(vm_process_resume)
+        vm_process_resume();
     inside_int = 0;
 }
 

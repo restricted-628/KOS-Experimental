@@ -16,6 +16,7 @@ typedef enum { VM_DP1_IDLE, VM_DP1_SAVED, VM_DP1_WAITING,
 bool vm_demand_defer(mmucontext_t *, irq_t, irq_context_t *, uint32_t,
                      uint32_t, uint32_t);
 int vm_demand_prepare(vm_demand_t *);
+int vm_demand_user_page(vm_demand_t *, size_t page, irq_t event);
 /* Caller excludes IRQs and immediately uses the private return bridge on true.
    On false it must allow scheduling and prepare again before terminal entry. */
 bool vm_demand_retry_locked(vm_demand_t *, irq_context_t **, irq_context_t **);

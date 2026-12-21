@@ -111,6 +111,15 @@ _irq_save_regs:
 	sts.l		pr,@-r0		! save PR
 	stc.l		spc,@-r0	! save PC    0x00
 
+	! A user GBR belongs to the application. Restore the carrier TLS
+	! base before any kernel C code can access thread-local storage.
+	stc	ssr,r1
+	shll	r1
+	cmp/pz	r1
+	bf	1f
+	mov.l	_vm_process_kernel_gbr,r1
+	ldc	r1,gbr
+1:
 	! Before we enter the main C code again, re-enable exceptions
 	! (but not interrupts) so we can still debug inside handlers.
 	mov.l		irqd_and,r1
@@ -128,6 +137,9 @@ _irq_save_regs:
 	nop
 
 	.align 2
+	.global _vm_process_kernel_gbr
+_vm_process_kernel_gbr:
+	.long 0
 irqd_and:
 	.long	0xefffff0f
 irqd_or:

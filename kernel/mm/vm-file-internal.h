@@ -3,6 +3,7 @@
 #ifndef KOS_VM_FILE_INTERNAL_H
 #define KOS_VM_FILE_INTERNAL_H
 #include <kos/vm.h>
+#include <kos/blockdev.h>
 #include <kos/vm_exec.h>
 #include <kos/fs.h>
 #include <kos/mutex.h>
@@ -15,6 +16,7 @@ typedef struct vm_page {
     void *backing;
     uint8_t protection;
     uint8_t demand_refs; /* At most one per admitted carrier. */
+    bool dirty, stored;
     vm_fault_t *ticket;
     uint32_t pins;
 } vm_page_t;
@@ -34,6 +36,7 @@ typedef struct vm_fault_table {
 } vm_fault_table_t;
 
 struct vm_space {
+    bool user; /* Only set on private process spaces before first commit. */
     mmucontext_t *context;
     uintptr_t base;
     size_t bytes;
@@ -50,6 +53,8 @@ struct vm_file {
     vm_space_t *space;
     vm_region_t *region;
     file_t fd;
+    kos_blockdev_t *device;
+    bool swap, syncing;
     void *staging;
     vm_file_info_t info;
     size_t loading_page;
@@ -75,5 +80,7 @@ int vm_file_load(vm_file_t *file, size_t page, struct vm_demand *reader);
 /* These operations require the owning space mutex. */
 bool vm_file_page_occupied(vm_file_t *file, size_t page);
 bool vm_file_page_busy(vm_file_t *file, size_t page);
+int vm_file_writeback_locked(vm_file_t *file, size_t page);
+int vm_file_dirty_locked(vm_file_t *file, size_t page);
 void vm_file_evict_locked(vm_file_t *file, size_t page);
 #endif

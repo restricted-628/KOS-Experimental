@@ -5,7 +5,7 @@
 
 TARGET = libkosh.a
 .DEFAULT_GOAL := defaultall
-OBJS = builtin.o chdir.o kosh.o input.o command.o console.o serial.o debug.o
+OBJS = builtin.o chdir.o kosh.o input.o command.o console.o serial.o debug.o process.o
 KOS_CFLAGS += $(KOS_CSTD) -Iinclude -MD -MP
 LOCAL_CLEAN = $(OBJS:.o=.d)
 -include $(OBJS:.o=.d)

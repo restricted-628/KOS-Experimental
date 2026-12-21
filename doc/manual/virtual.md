@@ -9,6 +9,8 @@ Start with the least complex mechanism that can describe the lifetime of the mem
 | Manage page tables directly | [MMU](../../kernel/arch/dreamcast/include/dc/mmu.h) | Mapping context and backing pages |
 | Reserve and commit a range | [Resident VM](../../include/kos/vm.h) | Space, committed pages and active pins |
 | Read an immutable disc-file range on demand | [Demand pager](#disc-backed-demand-paging) | File, admitted range and participating carrier |
+| Page writable data to reserved sectors | [Block backing](#writable-pages-and-anonymous-swap) | Device, exclusive range and carrier |
+| Run a private user program | [User processes](#user-processes) | Carrier and optional paging provider |
 | Publish executable pages | [Executable VM](../../include/kos/vm_exec.h) | Reservation and all users of published code |
 | Alternate code members in one slot | [Overlay runtime](../../addons/libkosoverlay/README.md) | Resident owner, active member and tokens |
 
@@ -110,7 +112,9 @@ described below own executable reservations. For automatic reads use the
 [disc paging API](#disc-backed-demand-paging) on an open file mapping.
 It admits a specific file range and carrier, performs I/O outside the fault handler,
 then retries the read. Resident fault tickets and synchronous prefetch remain
-separate operations. There is no general swap, NX or process isolation.
+separate operations. [Writable paging](#writable-pages-and-anonymous-swap)
+and [user processes](#user-processes) are explicit choices. Ordinary
+allocations stay resident.
 
 Create an MMU context with a caller-assigned unique live ASID, then create one
 VM space borrowing that context and an empty arena. Space and raw reservation
@@ -568,6 +572,97 @@ recover from read errors. Paging covers immutable data only.
 The [disc example](../../examples/dreamcast/basic/mmu/demand-disc/README.md)
 exercises both cases with one resident slot. For emulation use a full MMU
 that honors invalidation. A stale translation can bypass the fault entirely.
+
+### Writable pages and anonymous swap
+
+Use `vm_file_open_blockdev()` with a live `kos_blockdev_t` and a **dedicated,
+unmounted** range. The block device must provide synchronous read, write,
+count and flush operations with 512-byte sectors. Offset and length are
+bytes relative to that device and must be multiples of 4096. The pager
+does not allocate disk space, inspect filesystem ownership or erase storage.
+
+For G1 ATA, initialize the drive and call
+`g1_ata_blockdev_for_partition(partition, dma, &dev, &type)`. Check that
+the partition is the intended scratch area before calling `dev.init(&dev)`.
+A nonzero DMA argument requests blocking DMA when supported. The device and
+G1 bus must remain available through the final close. Never put a filesystem
+or a second overlapping mapping on that range. A failed command can leave
+some sectors modified.
+
+| Mode | First read | After eviction |
+| --- | --- | --- |
+| `VM_BACKING_WRITEBACK` | Read existing sectors | Reload persisted contents |
+| `VM_BACKING_SWAP` | Return zeros | Read only pages written by this mapping |
+
+Use the same space, budget, carrier and stack rules as disc paging. Set
+`options.requested` to a free virtual page in the space. A writable view
+always has one owner and charges a FIFO slot per resident page. Access the
+requested address only between successful `vm_file_demand_begin()` and
+`vm_file_demand_end()` calls. The pager grants write permission on the first
+store and marks the page dirty. It retires the writable translation before
+copying into its aligned staging page. Dirty replacement writes eight sectors
+and flushes before freeing the victim. A read pin prevents eviction, and
+write pins on file mappings are refused.
+
+End the view and call `vm_file_sync()` before closing. A failed explicit
+sync or eviction retains the dirty page. Keep the device and mapping live
+and retry after resolving the error. Close returns EBUSY while dirty pages
+remain. Cancellation stops new loads and leaves sync available. After
+successful close the caller owns `dev.shutdown(&dev)`. Reopening anonymous
+swap starts a fresh zero-filled view. Previously written sectors can still
+contain data. Flush supplies no transaction or power-loss guarantee.
+Storage errors during an implicit kernel access remain fatal.
+
+### User processes
+
+[`<kos/vm_process.h>`](../../include/kos/vm_process.h) runs a flat SH-4 image
+synchronously on a regular kernel thread. Use `INIT_MMU`, the default mapper,
+the standard two SQ entries and the normal exception vectors. The application
+keeps those settings stable and serializes any manual MMU changes. Create
+independent carrier threads for concurrent programs. Child fibers and the
+Service Executor cannot enter a process. A process owns its carrier until
+return. Forced thread destruction fails with EBUSY during that interval.
+
+Each launch leases one free ASID from 224 through 255, skipping ordinary
+contexts. Shared user translations conflict with private processes. The
+scheduler restores the kernel table for device handlers and ordinary
+threads. Each return to a user thread selects its private table. The kernel
+and ordinary game threads keep privileged direct memory access.
+
+| User address | Image contents |
+| --- | --- |
+| `VM_PROCESS_CODE` | Read-only code, up to 1 MiB, even entry offset |
+| `VM_PROCESS_DATA` | Initialized bytes followed by zero-filled BSS |
+| Below `VM_PROCESS_TOP` | Downward-growing stack with at least one guard page below |
+| `VM_PROCESS_PAGED` | Optional immutable direct ISO range or anonymous block swap |
+
+Data, BSS, guard and stack share 1 MiB. The caller supplies a linked flat
+image with no unresolved imports. The kernel copies the image before entry.
+User code receives a scalar argument in r4 and the data base in r5. Use
+`trapa #0x78` with the operation in r0 and a scalar in r4. The operation
+returns in r0. `VM_SYS_GETPID` identifies the launch, `VM_SYS_YIELD` schedules,
+`VM_SYS_PUTC` appends one byte to the 127-byte result buffer and
+`VM_SYS_EXIT` returns the status from r4. Exit explicitly. There is no
+return trampoline, kernel pointer API, ELF loader or automatic time limit.
+
+Supply `image.paging` for one private demand range. Leave
+`options.requested` null. Use either a direct ISO path or an exclusive
+scratch block device. The kernel saves the user frame, switches back to the
+carrier and calls the same page preparation and replacement code as kernel
+views. A failed page operation ends that program. Process exit discards
+anonymous pages. Check the launch return value first, then
+`result.paging_error` and `result.exception` before using the exit status.
+Fault reports include the saved PC and the faulting address when applicable.
+SH-4 has no NX permission. Use trusted programs and avoid treating this
+interface as a complete security sandbox.
+
+KOSH applications opt in with `kosh_process_attach()` from
+[`<kosh/process.h>`](../../addons/libkosh/include/process.h). Keep the
+binding, images and providers live through detach. `run` lists the registered
+images and `run name` launches one on the console thread. Duplex serial
+clients can invoke registered commands. KUI labels a process carrier
+`PROC` and shows its PID, ASID and page counts. The
+[SH-4 regression](../../tests/vm-test/process.c) exercises this ABI.
 
 ### Executable reservations
 

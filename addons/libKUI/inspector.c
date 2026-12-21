@@ -11,6 +11,8 @@
 #include <kos/timer.h>
 #include <kos/thread.h>
 #include <kos/version.h>
+#include <kos/vm_process.h>
+#pragma weak vm_process_snapshot
 #include <sys/fenv.h>
 #include <errno.h>
 #include <malloc.h>
@@ -275,6 +277,7 @@ typedef struct thread_row {
     int tid, priority;
     kthread_state_t state;
     bool executor;
+    vm_process_info_t process;
     char label[21];
 } thread_row_t;
 
@@ -294,7 +297,10 @@ static int copy_thread(kthread_t *thread, void *data) {
     row->priority = thread->prio;
     row->state = thread->state;
     row->executor = (thread->flags & THD_SERVICE_EXECUTOR) != 0;
-    memcpy(row->label, thread->label, sizeof(row->label)-1);
+    if(vm_process_snapshot && vm_process_snapshot(row->tid, &row->process) == 1)
+        memcpy(row->label, row->process.name, sizeof(row->label)-1);
+    else
+        memcpy(row->label, thread->label, sizeof(row->label)-1);
     return scan->used == 6;
 }
 
@@ -374,12 +380,23 @@ static void thread_page(kui_inspector_t *p) {
         if(row->tid == wanted) list->value = i;
         p->thread_ids[i] = row->tid;
         snprintf(p->thread_text[i], sizeof(p->thread_text[i]), "%-4s %4d %-6s %.20s",
-                 row->executor ? "EXEC" : "THD", row->tid, states[row->state], row->label);
+                 row->process.asid ? "PROC" : row->executor ? "EXEC" : "THD",
+                 row->tid, states[row->state], row->label);
     }
     const thread_row_t *selected = &scan.rows[list->value];
     int tid = selected->tid;
     int part = p->selected_tid == tid ? p->controls[FIBER_PAGE].value : 1;
     p->selected_tid = tid;
+    if(selected->process.asid) {
+        const vm_process_info_t *proc = &selected->process;
+        pager(&p->controls[FIBER_PAGE], 1, false);
+        LINE(0, "User process #%lu   Thread #%d", proc->pid, tid);
+        LINE(1, "ASID %lu   %lu private pages", proc->asid, proc->pages);
+        LINE(2, "%.31s", proc->name);
+        if(proc->demand_pages)
+            LINE(3, "%lu demand pages", proc->demand_pages);
+        return;
+    }
     if(selected->executor) {
         service_page(p, selected, part);
         return;

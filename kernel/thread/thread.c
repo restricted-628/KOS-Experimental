@@ -37,6 +37,9 @@
 #include <arch/arch.h>
 #include <arch/stack.h>
 #include <arch/tls_static.h>
+#include "../mm/vm-process-private.h"
+#pragma weak vm_process_owns
+#pragma weak vm_process_resume
 
 /*
 
@@ -504,6 +507,11 @@ int thd_destroy(kthread_t *thd) {
     /* Make sure there are no ints */
     irq_disable_scoped();
 
+    if(vm_process_owns && vm_process_owns(thd)) {
+        errno = EBUSY;
+        return -1;
+    }
+
     /* If any threads were waiting on this one, then go ahead
        and unblock them. */
     genwait_wake_all(thd);
@@ -610,7 +618,8 @@ static inline void thd_schedule_inner(kthread_t *thd, timespec_t sample) {
 
     /* Validate the owned thread stack on the common path. Only a saved stack
        pointer outside it can consult an optional cooperative-context runtime. */
-    if(thd_current->stack && thd_current->stack_size) {
+    if(thd_current->stack && thd_current->stack_size &&
+       ((thd->context.sr & 0x40000000u) || !vm_process_owns || !vm_process_owns(thd))) {
         uintptr_t stack_base = (uintptr_t)thd_current->stack;
         /* An interrupted compiler atomic may keep a restart marker in the
            raw SP register. Validate the logical stack, including fibers. */
@@ -627,6 +636,10 @@ static inline void thd_schedule_inner(kthread_t *thd, timespec_t sample) {
     }
 
     irq_set_context(&thd_current->context);
+    /* thd_pass returns directly through irq_force_return. IRQ scheduling
+       instead selects the address space at the end of IRQ dispatch. */
+    if(vm_process_resume && !irq_inside_int())
+        vm_process_resume();
 }
 
 static inline prio_t thd_calc_prio(const kthread_t *thd, uint32_t now) {

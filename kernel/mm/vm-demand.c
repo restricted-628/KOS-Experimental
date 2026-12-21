@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Read-only file faults. Pulled from libkallisti by the admission API. */
+   File and block-device faults. Pulled from libkallisti by the admission API. */
 #include <assert.h>
 #include <stdlib.h>
 #include "vm-file-internal.h"
@@ -22,7 +22,7 @@ struct vm_demand {
     int *errno_location, saved_errno;
     vm_demand_state_t state;
     irq_context_t saved;
-    /* Only a range larger than the resident limit needs a replacement ring. */
+    /* Exclusive ranges use a bounded replacement ring. */
     size_t resident[];
 };
 #define VM_DEMAND_HEADROOM 8192u
@@ -81,9 +81,9 @@ static bool demand_plan_reclaim(vm_file_t *f, size_t first, size_t count,
    FIFO from existing pages, including pages outside the requested range. */
 static int demand_plan(vm_demand_t *u, size_t *reclaim) {
     vm_file_t *f = u->file;
-    if(f->window)
+    if(f->window || f->syncing)
         return EBUSY;
-    if(u->count <= f->info.resident_limit)
+    if(!f->device && u->count <= f->info.resident_limit)
         return demand_plan_reclaim(f, u->first, u->count, reclaim) ? 0 : EAGAIN;
     if(f->demand_uses || f->info.loading_pages)
         return EBUSY;
@@ -113,7 +113,7 @@ int vm_file_demand_begin(vm_file_t *f, size_t first, size_t count,
     if(error)
         return vm_error(error);
 #ifndef KOS_VM_DP1_HOST_TEST
-    if(fs_iso9660_validate_demand_source(f->fd) < 0)
+    if(!f->device && fs_iso9660_validate_demand_source(f->fd) < 0)
         return -1;
 #endif
     uintptr_t low = (uintptr_t)thd_current->stack;
@@ -125,11 +125,14 @@ int vm_file_demand_begin(vm_file_t *f, size_t first, size_t count,
        (raw & ~(uintptr_t)7) < low ||
        (raw & ~(uintptr_t)7) - low < VM_DEMAND_HEADROOM)
         return vm_error(ENOSPC);
-    if(mmu_vm_context_matches(f->space->context, f->space->context->asid) < 0)
+    /* User recovery runs on the carrier with its kernel table restored.
+       Only IRQ return selects the private user table. */
+    if(!f->space->user &&
+       mmu_vm_context_matches(f->space->context, f->space->context->asid) < 0)
         return -1;
 
     size_t limit = f->info.resident_limit;
-    size_t slots = count > limit ? limit : 0;
+    size_t slots = (f->device || count > limit) ? limit : 0;
     if(slots > (SIZE_MAX - sizeof(vm_demand_t)) / sizeof(size_t))
         return vm_error(EOVERFLOW);
     size_t charge = sizeof(vm_demand_t) + slots * sizeof(size_t);
@@ -251,19 +254,22 @@ int vm_file_demand_end(vm_file_demand_t *u) {
 bool vm_demand_defer(mmucontext_t *c, irq_t event, irq_context_t *frame,
                      uint32_t address, uint32_t pteh_value, uint32_t control) {
     /* Caller already excludes IRQs. No locks, allocation or provider lookup. */
-    if(!frame || !c || event!=EXC_DTLB_MISS_READ || c!=mmu_cxt_current ||
+    bool write = event == EXC_DTLB_MISS_WRITE || event == EXC_DTLB_PV_WRITE;
+    if(!frame || !c || (!write && event!=EXC_DTLB_MISS_READ) || c!=mmu_cxt_current ||
        c->asid<0 || c->asid>255 || (control&0x101u)!=1 ||
        (pteh_value&255)!=(unsigned)c->asid ||
        (frame->sr&0x700000f0u)!=0x40000000u ||
        !vm_direct(frame->pc) || (frame->pc&1) || !vm_direct(frame->r[15])) return false;
     for(unsigned i=0; i<VM_DP1_USERS; ++i) {
         vm_demand_t *u=demand_slots[i];
-        if(!u || u->carrier!=thd_current || u->context!=c || u->asid!=(unsigned)c->asid ||
+        if(!u || u->file->space->user || u->carrier!=thd_current || u->context!=c || u->asid!=(unsigned)c->asid ||
            u->state!=VM_DP1_IDLE || !demand_stack(u,frame->r[15])) continue;
         uintptr_t base=u->file->region->base+u->first*VM_PAGE_BYTES;
         if(address<base || address-base>=u->count*VM_PAGE_BYTES) continue;
         size_t page=(address-u->file->region->base)/VM_PAGE_BYTES;
-        if(u->file->region->pages[page].protection) return false;
+        unsigned prot = u->file->region->pages[page].protection;
+        if(write ? (!u->file->device || prot == VM_READWRITE) : prot != 0)
+            return false;
         u->saved=*frame; u->saved_errno=*u->errno_location;
         u->event=event; u->address=address; u->pteh=pteh_value; u->mmucr=control;
         u->page=page; u->state=VM_DP1_SAVED;
@@ -277,7 +283,8 @@ int vm_demand_prepare(vm_demand_t *u) {
     if(vm_caller()<0) return -1;
     if(!u || u->carrier!=thd_current || u->state==VM_DP1_IDLE) return vm_error(EINVAL);
     vm_file_t *f=u->file;
-    if(mmu_vm_context_matches(u->context,u->asid)<0) vm_demand_error(f,EBUSY);
+    if(!f->space->user && mmu_vm_context_matches(u->context,u->asid)<0)
+        vm_demand_error(f,EBUSY);
     for(;;) {
         if(mutex_lock(&f->space->mutex)<0) return -1;
         uint32_t generation; bool wait=false, ready=false; int error;
@@ -290,12 +297,23 @@ int vm_demand_prepare(vm_demand_t *u) {
             else if(f->region->pages[u->page].protection) { u->state=VM_DP1_RETRY; ready=true; }
             else u->state=VM_DP1_LOADING;
         }
+        if(ready && u->event != EXC_DTLB_MISS_READ &&
+           vm_file_dirty_locked(f, u->page) < 0) {
+            vm_demand_error(f, errno);
+            mutex_unlock(&f->space->mutex);
+            continue;
+        }
         /* The exclusive reader owns the FIFO through the load. Retire
            the oldest translation before allocating its replacement. */
         if(!error && !wait && !ready && f->window == u) {
             size_t index = f->info.resident_pages;
             if(index == f->info.resident_limit) {
                 index = u->next;
+                if(vm_file_writeback_locked(f, u->resident[index]) < 0) {
+                    vm_demand_error(f, errno);
+                    mutex_unlock(&f->space->mutex);
+                    continue;
+                }
                 vm_file_evict_locked(f, u->resident[index]);
                 if(++u->next == f->info.resident_limit)
                     u->next = 0;
@@ -315,6 +333,20 @@ int vm_demand_prepare(vm_demand_t *u) {
             vm_demand_error(f, errno);
     }
 }
+/* The process owns the saved frame and the full file range. The same
+   prepare loop performs loading, promotion, replacement and writeback. */
+int vm_demand_user_page(vm_demand_t *u, size_t page, irq_t event) {
+    if(!u || !u->file->space->user || u->carrier != thd_current ||
+       u->state != VM_DP1_IDLE || page >= u->count)
+        return vm_error(EINVAL);
+    u->event = event;
+    u->page = page;
+    u->state = VM_DP1_SAVED;
+    int rc = vm_demand_prepare(u);
+    u->state = VM_DP1_IDLE;
+    return rc;
+}
+
 bool vm_demand_terminal_locked(vm_demand_t *u) {
     return u && u->state==VM_DP1_FAILED && u->file->demand_error &&
            !u->file->info.loading_pages;

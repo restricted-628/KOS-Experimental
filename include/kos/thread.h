@@ -439,6 +439,7 @@ kthread_t *thd_create_ex(const kthread_attr_t *__RESTRICT attr,
 
     \param  thd             The thread to destroy.
     \retval 0               On success.
+    \retval -1              EBUSY while the thread owns a VM process.
 
     \sa thd_create
 */

@@ -71,10 +71,12 @@ static vm_region_t *vm_region_range(vm_space_t *s, uintptr_t base, size_t bytes)
 
 static int vm_map_page(vm_space_t *s, uintptr_t address, vm_page_t *p,
                        vm_prot_t prot) {
+    page_prot_t key = prot == VM_READ ? MMU_KERNEL_RDONLY : MMU_KERNEL_RDWR;
+    if(s->user)
+        key = prot == VM_READ ? MMU_ALL_RDONLY : MMU_ALL_RDWR;
     return mmu_page_map_ex(s->context, address / VM_PAGE_BYTES,
             ((uintptr_t)p->backing & MEM_AREA_CACHE_MASK) / VM_PAGE_BYTES, 1,
-            prot == VM_READ ? MMU_KERNEL_RDONLY : MMU_KERNEL_RDWR,
-            MMU_CACHE_BACK, false, true);
+            key, MMU_CACHE_BACK, false, true);
 }
 
 /* Validated ranges and exclusive context mutation make unmap infallible. */
@@ -681,7 +683,7 @@ int vm_pin_acquire(vm_space_t *s, const void *address, size_t bytes,
     size_t count = last - first + 1;
     vm_page_t *pages = r->pages + first;
     int error = 0;
-    if(r->file && r->file->window) {
+    if(r->file && (r->file->window || r->file->syncing)) {
         error = EBUSY;
         goto fail;
     }
@@ -697,6 +699,7 @@ int vm_pin_acquire(vm_space_t *s, const void *address, size_t bytes,
         }
     }
     if(access & VM_PIN_WRITE) {
+        if(r->file) { error = EACCES; goto fail; }
         for(size_t i = 0; i < count; ++i) {
             if(pages[i].protection != VM_READWRITE) {
                 error = EACCES;
@@ -800,19 +803,27 @@ int vm_pin_release(vm_pin_t *p) {
     return 0;
 }
 
-/* File sources are private, immutable and synchronous. No manager lock spans
-   VFS calls; an active-load claim retains ownership while this lock is dropped. */
-int vm_file_open(vm_space_t *s, const char *path,
-                 const vm_file_options_t *options, vm_file_t **result) {
+/* Both providers use the same reservation, charge and replacement rules. */
+static int vm_open_source(vm_space_t *s, const char *path, kos_blockdev_t *dev,
+                          bool swap, const vm_file_options_t *options,
+                          vm_file_t **result) {
     if(vm_caller() < 0)
         return -1;
-    if(!s || !path || !options || !result || !options->bytes ||
+    if(!s || (!path && !dev) || !options || !result || !options->bytes ||
        !options->resident_limit)
         return vm_error(EINVAL);
     vm_file_options_t o = *options;
     if(o.bytes > SIZE_MAX - (VM_PAGE_BYTES - 1) ||
-       o.offset > UINT64_MAX - o.bytes || o.offset + o.bytes > INT32_MAX)
+       o.offset > UINT64_MAX - o.bytes || (!dev && o.offset + o.bytes > INT32_MAX))
         return vm_error(EOVERFLOW);
+    if(dev) {
+        if(dev->l_block_size != 9 || !dev->read_blocks || !dev->write_blocks ||
+           !dev->count_blocks || !dev->flush)
+            return vm_error(ENOTSUP);
+        if(((o.offset | o.bytes) & (VM_PAGE_BYTES - 1)) ||
+           (o.offset + o.bytes) / 512 > dev->count_blocks(dev))
+            return vm_error(EINVAL);
+    }
     size_t rounded = (o.bytes + VM_PAGE_BYTES - 1) & ~(size_t)(VM_PAGE_BYTES - 1);
     size_t pages = rounded / VM_PAGE_BYTES;
     if(pages > (SIZE_MAX - sizeof(vm_region_t)) / sizeof(vm_page_t))
@@ -837,37 +848,41 @@ int vm_file_open(vm_space_t *s, const char *path,
     if(!f)
         return vm_error(ENOMEM);
     f->space = s;
-    f->fd = fs_open(path, O_RDONLY);
-    if(f->fd == FILEHND_INVALID) {
-        int error = errno;
-        free(f);
-        return vm_error(error);
-    }
-    struct stat st;
-    if(fs_fstat(f->fd, &st) < 0)
-        goto fail;
-    if(!S_ISREG(st.st_mode)) {
-        errno = ENOTSUP;
-        goto fail;
-    }
-    if(st.st_size < 0) {
-        errno = EINVAL;
-        goto fail;
-    }
-    if((uint64_t)st.st_size > INT32_MAX) {
-        errno = EOVERFLOW;
-        goto fail;
-    }
-    int64_t total = fs_total64(f->fd);
-    if(total < 0)
-        goto fail;
-    if(total != st.st_size) {
-        errno = EIO;
-        goto fail;
-    }
-    if(o.offset + o.bytes > (uint64_t)total) {
-        errno = EINVAL;
-        goto fail;
+    f->device = dev;
+    f->swap = swap;
+    if(!dev) {
+        f->fd = fs_open(path, O_RDONLY);
+        if(f->fd == FILEHND_INVALID) {
+            int error = errno;
+            free(f);
+            return vm_error(error);
+        }
+        struct stat st;
+        if(fs_fstat(f->fd, &st) < 0)
+            goto fail;
+        if(!S_ISREG(st.st_mode)) {
+            errno = ENOTSUP;
+            goto fail;
+        }
+        if(st.st_size < 0) {
+            errno = EINVAL;
+            goto fail;
+        }
+        if((uint64_t)st.st_size > INT32_MAX) {
+            errno = EOVERFLOW;
+            goto fail;
+        }
+        int64_t total = fs_total64(f->fd);
+        if(total < 0)
+            goto fail;
+        if(total != st.st_size) {
+            errno = EIO;
+            goto fail;
+        }
+        if(o.offset + o.bytes > (uint64_t)total) {
+            errno = EINVAL;
+            goto fail;
+        }
     }
     f->info = (vm_file_info_t){.offset = o.offset, .bytes = o.bytes,
         .pages = pages, .resident_limit = o.resident_limit,
@@ -891,11 +906,29 @@ fail: {
         int error = errno;
         /* Eligible private fd + normal untimed lock: close reaches detach.
            Backend failure consumes too. Never retry a possibly reused number. */
-        fs_close(f->fd);
+        if(!dev)
+            fs_close(f->fd);
         free(f->staging);
         free(f);
         return vm_error(error);
     }
+}
+
+int vm_file_open(vm_space_t *s, const char *path,
+                 const vm_file_options_t *options, vm_file_t **result) {
+    return vm_open_source(s, path, NULL, false, options, result);
+}
+
+int vm_file_open_blockdev(vm_space_t *s, kos_blockdev_t *dev,
+                          const vm_file_options_t *options,
+                          vm_backing_mode_t mode, vm_file_t **result) {
+    if(mode != VM_BACKING_SWAP && mode != VM_BACKING_WRITEBACK)
+        return vm_error(EINVAL);
+    return vm_open_source(s, NULL, dev, mode == VM_BACKING_SWAP, options, result);
+}
+
+static uint64_t page_sector(vm_file_t *f, size_t page) {
+    return f->info.offset / 512 + page * (VM_PAGE_BYTES / 512);
 }
 
 int vm_file_query(vm_file_t *f, vm_file_info_t *result) {
@@ -979,7 +1012,7 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
     if(!error) {
         if(f->info.cancelled)
             error = ECANCELED;
-        else if(f->info.loading_pages || (f->window && f->window != reader))
+        else if(f->syncing || f->info.loading_pages || (f->window && f->window != reader))
             error = EBUSY;
         else if(f->region->pages[page].protection) {
             mutex_unlock(&s->mutex);
@@ -1009,6 +1042,18 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
     candidate.backing = aligned_alloc(VM_PAGE_BYTES, VM_PAGE_BYTES);
     if(!candidate.backing)
         error = ENOMEM;
+    else if(f->device) {
+        candidate.stored = f->region->pages[page].stored;
+        if(f->swap && !candidate.stored)
+            memset(candidate.backing, 0, VM_PAGE_BYTES);
+        else if(f->device->read_blocks(f->device, page_sector(f, page),
+                                       VM_PAGE_BYTES / 512, f->staging))
+            error = errno ? errno : EIO;
+        else
+            memcpy(candidate.backing, f->staging, VM_PAGE_BYTES);
+        if(!error)
+            dcache_purge_range((uintptr_t)candidate.backing, VM_PAGE_BYTES);
+    }
     else {
         memset(candidate.backing, 0, VM_PAGE_BYTES);
         off_t offset = (off_t)(f->info.offset + page * VM_PAGE_BYTES);
@@ -1047,8 +1092,12 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
         if(vm_map_page(s, f->region->base + page * VM_PAGE_BYTES,
                        &candidate, VM_READ) < 0)
             error = errno;
-        else
+        else {
             mapped = true;
+            /* SH-4 has no NX bit. A recycled user page may be fetched. */
+            if(s->user)
+                icache_inval_range(f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
+        }
     }
     if(!error) {
         irq_disable_scoped();
@@ -1087,10 +1136,74 @@ bool vm_file_page_busy(vm_file_t *f, size_t page) {
            (f->info.loading_pages && f->loading_page == page);
 }
 
+int vm_file_dirty_locked(vm_file_t *f, size_t page) {
+    vm_page_t *p = &f->region->pages[page];
+    if(!f->device || !p->backing)
+        return vm_error(EACCES);
+    if(vm_map_page(f->space, f->region->base + page * VM_PAGE_BYTES,
+                   p, VM_READWRITE) < 0)
+        return -1;
+    p->protection = VM_READWRITE;
+    p->dirty = true;
+    return 0;
+}
+
+/* Remapping retires the cached writable alias before the P1 copy. The
+   syncing claim protects the device, staging page and region while unlocked. */
+int vm_file_writeback_locked(vm_file_t *f, size_t page) {
+    vm_page_t *p = &f->region->pages[page];
+    if(!p->dirty)
+        return 0;
+    if(p->pins || f->syncing || f->info.loading_pages)
+        return vm_error(EBUSY);
+    if(vm_map_page(f->space, f->region->base + page * VM_PAGE_BYTES,
+                   p, VM_READ) < 0)
+        return -1;
+    p->protection = VM_READ;
+    f->syncing = true;
+    mutex_unlock(&f->space->mutex);
+    memcpy(f->staging, p->backing, VM_PAGE_BYTES);
+    kos_blockdev_t *dev = f->device;
+    int error = 0;
+    if(dev->write_blocks(dev, page_sector(f, page), VM_PAGE_BYTES / 512,
+                         f->staging) || dev->flush(dev))
+        error = errno ? errno : EIO;
+    int locked = mutex_lock(&f->space->mutex);
+    assert(locked == 0);
+    (void)locked;
+    f->syncing = false;
+    if(error)
+        return vm_error(error);
+    p->dirty = false;
+    p->stored = true;
+    return 0;
+}
+
+int vm_file_sync(vm_file_t *f) {
+    if(vm_caller() < 0)
+        return -1;
+    if(!f || !f->device)
+        return vm_error(EINVAL);
+    vm_space_t *s = f->space;
+    if(mutex_lock(&s->mutex) < 0)
+        return -1;
+    int error = 0;
+    if(f->syncing || f->info.loading_pages || f->demand_uses)
+        error = EBUSY;
+    for(size_t i = 0; !error && i < f->info.pages; ++i)
+        if(vm_file_writeback_locked(f, i) < 0)
+            error = errno;
+    mutex_unlock(&s->mutex);
+    return error ? vm_error(error) : 0;
+}
+
 void vm_file_evict_locked(vm_file_t *f, size_t page) {
     vm_page_t *p = &f->region->pages[page];
     vm_unmap(f->space, f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
+    assert(!p->dirty);
+    bool stored = p->stored;
     vm_free_pages(p, 1);
+    p->stored = stored;
     --f->info.resident_pages;
     f->info.charged_bytes -= VM_PAGE_BYTES;
 }
@@ -1103,9 +1216,14 @@ int vm_file_evict(vm_file_t *f, size_t page) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(f->window || vm_file_page_busy(f, page)) {
+    if(f->syncing || f->window || vm_file_page_busy(f, page)) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
+    }
+    if(vm_file_writeback_locked(f, page) < 0) {
+        int error = errno;
+        mutex_unlock(&s->mutex);
+        return vm_error(error);
     }
     if(f->region->pages[page].protection)
         vm_file_evict_locked(f, page);
@@ -1138,13 +1256,14 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(f->info.loading_pages || f->demand_uses) {
+    if(f->syncing || f->info.loading_pages || f->demand_uses) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
     }
     vm_region_t *r = f->region;
     for(size_t i = 0; i < f->info.pages; ++i) {
-        if(r->pages[i].pins) {
+        /* Only a process-private anonymous swap area dies with its owner. */
+        if(r->pages[i].pins || (r->pages[i].dirty && !(s->user && f->swap))) {
             mutex_unlock(&s->mutex);
             return vm_error(EBUSY);
         }
@@ -1157,7 +1276,7 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
     *link = r->next;
     free(r);
     mutex_unlock(&s->mutex);
-    int error = fs_close(f->fd) < 0 ? errno : 0;
+    int error = !f->device && fs_close(f->fd) < 0 ? errno : 0;
     free(f->staging);
     free(f);
     *source_close_error = error;
