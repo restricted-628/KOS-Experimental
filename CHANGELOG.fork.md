@@ -14,6 +14,15 @@ it is a historical index, not evidence that those changes passed tests.
   the archive for the revised forward transform and normalized inverse.
   Both share the [FFT checks](addons/libsh4zam/README.md#fft-build-and-checks).
 
+## 2026-12-21 — Seekable LZ4 assets and fiber restart
+
+- Pack [independent KLS1 blocks](addons/liblz4/README.md#seekable-assets)
+  with `utils/lz4pack`. Read decoded ranges from files or AFS members.
+  The optional ISO reader overlaps G1 reads with the game's decoder service.
+- Reinitialize fiber TLS registration when a loader reenters the program
+  with cleared BSS and retained writable data. This keeps the scheduler's
+  stack check active on service fibers after restart.
+
 ## 2026-12-21 — LZ4 Frame memory and VMU payloads
 
 - Reuse caller-owned Frame scratch across queued jobs and decode eligible

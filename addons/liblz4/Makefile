@@ -22,7 +22,8 @@ LZ4_COPY_OBJS = $(LZ4_COPY_DIR)/lz4.o $(LZ4_COPY_DIR)/lz4hc.o
 LZ4_OBJS = $(LZ4_COPY_DIR)/lz4.o .build/lz4frame.o \
            $(LZ4_COPY_DIR)/lz4hc.o .build/xxhash.o
 OBJS = $(LZ4_OBJS) pvr_chunk_asset_lz4.o pvr_chunk_asset_lz4_service.o \
-       lz4_block_service.o vm_lz4.o lz4_frame_direct.o vmu_lz4.o
+       lz4_block_service.o lz4_seek.o lz4_seek_iso.o vm_lz4.o \
+       lz4_frame_direct.o vmu_lz4.o
 
 ifeq ($(wildcard $(LZ4_LIB)/lz4.h),)
 ifneq ($(MAKECMDGOALS),clean)
@@ -44,6 +45,9 @@ $(LZ4_COPY_OBJS): $(LZ4_COPY_DIR)/%.o: $(LZ4_LIB)/%.c Makefile
 	mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
+lz4_seek.o lz4_seek_iso.o: lz4_seek_format.h lz4_seek_internal.h \
+    ../include/kos/lz4_seek.h
+lz4_seek_iso.o: ../include/kos/lz4_seek_iso.h ../include/kos/lz4_block_service.h
 pvr_chunk_asset_lz4.o: $(LZ4_LIB)/lz4frame.h $(LZ4_LIB)/lz4.h
 
 LOCAL_CLEAN = $(LZ4_OBJS:.o=.d) \

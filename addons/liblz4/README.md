@@ -110,6 +110,107 @@ The optional [compressed RAM swap adapter](../../doc/manual/virtual.md#compresse
 backs anonymous VM pages with a bounded chunk pool. It uses the Block codec
 and a preallocated workspace on the requesting thread.
 
+## Seekable assets
+
+Use KLS1 for random reads from a packed file or one AFS member. Keep existing
+Block and Frame consumers on their respective formats. KLS1 adds an index to
+independent raw blocks. It requires its own reader.
+
+```sh
+make -C utils/lz4pack
+utils/lz4pack/lz4pack sample.bin sample.kls
+```
+
+An optional third argument selects 4, 8, 16, 32 (default) or 64 KiB. The
+packer stores incompressible blocks verbatim. Compare the final size with
+the original because the index and sector padding can outweigh the savings.
+A larger block gives the service more work per turn. Measure latency with
+the game's other services running.
+
+### Synchronous reads
+
+Link `-llz4` and include [kos/lz4_seek.h](../include/kos/lz4_seek.h).
+Give `lz4_seek_open` a byte-positioned reader, context and exact packed
+length. It reads the header and index immediately. The callback must fill
+the requested span and return zero, or set errno and return -1. For example,
+a game using `<kosdec/afs.h>` and `-lAFS` can pass a live member as context.
+
+```c
+static int read_member(void *ctx, uint32_t offset, void *dst, size_t bytes) {
+    size_t used;
+    if(kosdec_afs_read(ctx, offset, dst, bytes, &used) != KOSDEC_AFS_OK ||
+       used != bytes) {
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+```
+
+Open with `lz4_seek_open(read_member, &member, member.bytes)`. Check for
+NULL. Reserve two blocks of scratch using `lz4_seek_block_size(file)`.
+Call `lz4_seek_read(file, offset, dst, bytes, scratch, capacity)` for an
+exact range inside `lz4_seek_size(file)`. Only intersecting blocks are read
+and verified. Whole blocks decode directly into the output and need one
+scratch block. Close with `lz4_seek_close(file)` before retiring the member.
+The synchronous reader pulls in neither the disc adapter nor the executor.
+
+### Asynchronous ISO reads
+
+Use [kos/lz4_seek_iso.h](../include/kos/lz4_seek_iso.h) with a dedicated
+regular file descriptor on `/cd`. Add a decoder to the game's existing
+executor before starting it. Set its maximum block size at least as large
+as the packer's block size. Zero worker scratch is sufficient.
+
+1. Open with `lz4_seek_iso_open(fd, base, span, decoder, timeout_ms)`.
+   Use zero and the packed file length, or a sector-aligned AFS member's
+   offset and packed length within that same file. Opening reads the index
+   synchronously. Keep the descriptor exclusive until close.
+2. Submit `lz4_seek_iso_start(stream, offset, dst, bytes)` from an ordinary
+   owner thread. Check for zero. The destination must be main RAM.
+3. Call `lz4_seek_iso_poll(stream)` regularly. Zero means pending, including
+   backpressure from a full decoder queue. One means the entire range is
+   verified. On -1 inspect errno and discard all output. Only submit work
+   to an upload engine after success. Retain that output until upload retirement.
+4. To interrupt a range, call `lz4_seek_iso_cancel` and continue polling to
+   a terminal result. A G1 timeout covers one executing request. It excludes
+   decoder queue time. Close with `lz4_seek_iso_close` before closing the
+   descriptor or stopping the executor.
+
+The reader groups adjacent blocks into aligned DMA windows. It can read
+the next window while the worker decodes the current one. The owner copies
+and verifies stored blocks. The arena costs `3 * block_size + 4096` bytes
+(100 KiB by default) plus eight index bytes per block, fixed handle state,
+driver request allocations and the caller's output. Stream long assets in
+bounded ranges. The [disc probe](../../tests/lz4-seek-test/dreamcast.c)
+demonstrates cancellation, retry and byte comparison.
+
+### KLS1 layout
+
+All integers are little-endian 32-bit words. Both packed and decoded lengths
+must fit a positive signed 32-bit file offset. Empty input is valid.
+
+| Offset | Contents |
+| --- | --- |
+| 0 | Four ASCII bytes `KLS1` |
+| 4 | Decoded byte count |
+| 8 | Block size in bytes |
+| 12 | Number of blocks, rounding up |
+| 16 | XXH32 of the full index |
+| 20 | XXH32 of bytes 0 through 19 |
+| 24 | One eight-byte entry per block, absolute exclusive end offset followed by XXH32 of the decoded block |
+
+All XXH32 seeds are zero. Payload starts immediately after the index. Each
+entry's start is the preceding end. A stored length equal to the decoded
+length means verbatim data. A shorter length means one independent raw LZ4
+block. Only the final decoded block can be short. The packer pads the file
+to 2048 bytes with zeros. Padding is outside the verified payload.
+
+Run `make -C tests/lz4-seek-test test` for the host round trips. For a disc
+probe, compile `tests/lz4-seek-test/dreamcast.c` with kos-cc and link with
+`-llz4`. Place a 4-byte to 256 KiB sample.bin and its sample.kls in the
+disc root. Look for `KLS1 PASS` on the serial console.
+
 ## VMU save payloads
 
 Include [`<kos/vmu_lz4.h>`](../include/kos/vmu_lz4.h) and link `-llz4`.

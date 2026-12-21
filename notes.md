@@ -343,6 +343,12 @@ delegates section CRC verification to libPVR. Standalone decoders keep
 their own checks. VMU compression is an optional application payload.
 The package codec and filesystem retain their existing contracts.
 
+KLS1 is an optional indexed asset format. Keep synchronous byte readers
+independent of the executor. The ISO adapter borrows a dedicated descriptor
+and the game's decoder service through retirement. The 32 KiB packer default
+is a starting point for workload testing. Existing Block, Frame, AFS and
+direct device transfers keep their formats and ownership rules.
+
 ## D15 — Interactive console support as a Kosh-based addon
 
 **Accepted direction:** Give interactive console support its own chat and build it around
