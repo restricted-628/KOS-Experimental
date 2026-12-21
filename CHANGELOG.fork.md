@@ -85,6 +85,13 @@ it is a historical index, not evidence that those changes passed tests.
   for generated RGB565, ARGB1555 and ARGB4444 textures. It returns a
   main RAM payload for upload through the existing PVR surface API.
 
+## 2026-12-20 — AICA firmware on Flycast
+
+- Avoid ARM carry errors in Flycast 2.7 that affect loop-end checks,
+  repeated bank commands and changes to an active sequence speed ramp.
+  The firmware build checks for both instruction patterns. Rebuild the
+  sound driver and relink games to use the updated firmware.
+
 ## 2026-12-20 — AICA mix controls and libSND resampling
 
 - Preserve routing, pan and volume on CC121. Separate group gain from song

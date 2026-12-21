@@ -1,7 +1,7 @@
 all: stream.drv
 
 .DELETE_ON_ERROR:
-CHECK_LAYOUT = python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+CHECK_LAYOUT = python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(AICA_BASE_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
 
 aica_fw.h: stream.drv
 	$(KOS_BASE)/utils/bin2c/bin2c stream.drv aica_fw.h.tmp
@@ -30,9 +30,10 @@ endif
 
 # Keep the image, BSS and stack below the command queue at 64 KiB.
 # Limit size optimization to the resident ARM driver.
-# ARM GCC 8.5 -Os emits RSBS/ADC zero tests in catalog acquire and
-# live play that fail in Flycast. Keep the tested sequence profile.
-AICA_CFLAGS = $(DC_ARM_CFLAGS)
+# ARM GCC 8.5 emits RSBS/ADC zero tests at both optimization levels.
+# Flycast 2.7 loses carry for 0 - 0. Avoid that peephole in firmware only.
+AICA_BASE_CFLAGS = $(DC_ARM_CFLAGS) -fno-peephole2
+AICA_CFLAGS = $(AICA_BASE_CFLAGS)
 AICA_SIZE_OBJS = $(filter-out $(ASQ_OBJS),$(FIRMWARE_C_OBJS))
 ASQ_DIR = $(KOS_BASE)/utils/aica-sequence-tool/native
 ASQ_OBJS = aica_sequence_resource.o aica_sequence.o aica_music_sequence.o asq_native.o asq_catalog.o asq_wire.o asq_live.o
@@ -40,7 +41,7 @@ ASQ_OBJS = aica_sequence_resource.o aica_sequence.o aica_music_sequence.o asq_na
 MUSIC_OBJS = aica_music.o aica_music_bank.o aica_music_wire.o aica_music_live.o
 FIRMWARE_C_OBJS = main.o aica.o aica_observer.o aica_bank_registry.o $(MUSIC_OBJS) $(ASQ_OBJS)
 
-$(AICA_SIZE_OBJS): private AICA_CFLAGS := $(patsubst -O2,-Os,$(DC_ARM_CFLAGS))
+$(AICA_SIZE_OBJS): private AICA_CFLAGS := $(patsubst -O2,-Os,$(AICA_BASE_CFLAGS))
 
 prog.elf: crt0.o $(FIRMWARE_C_OBJS)
 	$(DC_ARM_CC) $(AICA_HELPERS) -Wl,-Ttext,0x00000000,-Map,prog.map,-N -nostartfiles -nostdlib -e reset -o prog.elf crt0.o $(FIRMWARE_C_OBJS) -lgcc

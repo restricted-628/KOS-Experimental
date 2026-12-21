@@ -84,6 +84,9 @@ static void music_tests(void) {
     CHECK(aica_music_parameter(&m,0,g,AICA_MUSIC_VOLUME,-127,100)==0);
     CHECK(aica_music_service(&m,50)==0 && m.ports[0].fades[0].value==-63);
     CHECK(aica_music_service(&m,UINT32_MAX)==0 && m.ports[0].fades[0].value==-127);
+    CHECK(aica_music_parameter(&m,0,g,AICA_MUSIC_PITCH,32767,0)==0);
+    CHECK(aica_music_parameter(&m,0,g,AICA_MUSIC_PITCH,-32768,32767)==0);
+    CHECK(aica_music_service(&m,32767)==0 && m.ports[0].fades[AICA_MUSIC_PITCH].value==-32768);
     CHECK(aica_music_reset(&m,0,g)==0);aica_music_service(&m,0);CHECK(outputs[1].vol==201);
     CHECK(aica_music_mute(&m,0,g,1)==0);before=starts;
     message(0x90,60,100,8);CHECK(starts==before);

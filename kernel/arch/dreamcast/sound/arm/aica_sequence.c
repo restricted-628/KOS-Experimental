@@ -96,9 +96,13 @@ int aica_sequence_chain(aica_sequence_t *s,const aica_seq_validation_t *v) {
     s->exit_loop=1;return 0;
 }
 static uint32_t speed(const aica_sequence_t *s) {
-    if(!s->speed_duration) return s->speed_target;
-    return (uint32_t)((int64_t)s->speed_from+
-        ((int64_t)s->speed_target-s->speed_from)*s->speed_elapsed/s->speed_duration);
+    uint32_t from=s->speed_from,to=s->speed_target,span,step;
+    if(!s->speed_duration) return to;
+    /* Divide the magnitude to avoid the signed helper's RSBS/SBC negation
+       on Flycast. Applying the sign afterwards preserves truncation to zero. */
+    span=from>to?from-to:to-from;
+    step=(uint32_t)((uint64_t)span*s->speed_elapsed/s->speed_duration);
+    return from>to?from-step:from+step;
 }
 int aica_sequence_speed(aica_sequence_t *s,int relative,uint32_t ms) {
     if(!s || relative < -4032 || relative>8191 || ms>32767) return -1;

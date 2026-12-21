@@ -364,7 +364,8 @@ unsigned aica_music_service(aica_music_t *m,uint32_t elapsed) {
         aica_music_fade_t *v=&m->ports[p].fades[f];uint32_t left;
         if(v->elapsed==v->duration) continue;
         left=v->duration-v->elapsed;v->elapsed+=elapsed<left?elapsed:left;
-        v->value=v->from+(int32_t)((int64_t)(v->target-v->from)*v->elapsed/v->duration);
+        /* The maximum pitch span times the longest fade is 65535 * 32767. */
+        v->value=v->from+(v->target-v->from)*(int32_t)v->elapsed/(int32_t)v->duration;
         changed|=1u<<p;
     }
     for(i=0;i<m->voice_count;i++) if(m->voices[i].state) {

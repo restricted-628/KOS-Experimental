@@ -122,6 +122,11 @@ def check(args):
     disassembly = subprocess.check_output([tool, "-d", str(arm / "prog.elf")], text=True)
     require(not re.search(r"\t(?:blx|bx|clz|ldrh|ldrsh|ldrsb|strh|umull|smull|smlal|umlal)\s", disassembly),
             "unsupported ARM7DI instruction family")
+    require(not re.search(r"\trsbs\s+\w+,\s*\w+,\s*#0\n[^\n]*\tadc\s", disassembly),
+            "Flycast loses carry after RSBS #0 before ADC")
+    # The pinned helper may be linked even when no code calls it.
+    require(not re.search(r"\tb[a-z]*\s+[0-9a-f]+ <__aeabi_ldivmod>", disassembly),
+            "signed 64-bit division loses carry in Flycast for negative multiples of 2^32")
     frames = []
     with tempfile.TemporaryDirectory(prefix="aica-layout-") as temporary:
         temporary = Path(temporary)

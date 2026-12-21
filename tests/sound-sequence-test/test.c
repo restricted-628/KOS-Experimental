@@ -144,6 +144,11 @@ static void fades(void) {
         for(unsigned i=0;i<32767;i++) aica_sequence_service(&b,1000);
         CHECK(a.remaining==b.remaining && a.speed_remainder==b.speed_remainder);
     }
+    /* The descending ramp has a numerator of exactly -2^32 at retarget. */
+    CHECK(aica_sequence_speed(&a,4096,0)==0);
+    CHECK(aica_sequence_speed(&a,0,2097)==0);
+    aica_sequence_service(&a,1048576);
+    CHECK(aica_sequence_speed(&a,0,1000)==0 && a.speed_from==6144);
     CHECK(aica_sequence_speed(&a,-4033,0)==-1);
     CHECK(aica_sequence_speed(&a,8192,0)==-1);
     CHECK(aica_sequence_speed(&a,0,32768)==-1);
