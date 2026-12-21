@@ -55,7 +55,8 @@ static void pitch_tests(void) {
         for(pitch=-24*256;pitch<=24*256;pitch++) {
             double exact=(double)rates[i]*pow(2.0,(double)pitch/(12.0*256.0));
             uint32_t got=aica_music_rate(rates[i],pitch);
-            if(exact<1) exact=1;if(exact>192000) exact=192000;
+            if(exact<1) exact=1;
+            if(exact>192000) exact=192000;
             CHECK(got>=previous && got>=1 && got<=192000);previous=got;
             CHECK(fabs((double)got-exact)<=exact*0.0005+1.0);
         }
@@ -77,7 +78,8 @@ static void music_tests(void) {
     message(0xe0,0,0,0);CHECK(outputs[1].freq<44100);
     message(0xe0,0,64,0);CHECK(outputs[1].freq==44100);
     message(0xb0,7,0,0);CHECK(!outputs[1].vol);
-    message(0xb0,121,0,0);CHECK(outputs[1].vol==201);
+    message(0xb0,121,0,0);CHECK(!outputs[1].vol);
+    message(0xb0,7,100,0);CHECK(outputs[1].vol==201);
     message(0xb0,48,99,0);CHECK(m.ports[0].mailbox==99);
     CHECK(aica_music_parameter(&m,0,g,AICA_MUSIC_VOLUME,-127,100)==0);
     CHECK(aica_music_service(&m,50)==0 && m.ports[0].fades[0].value==-63);
@@ -149,14 +151,32 @@ static void channel_mix(void) {
     CHECK(!outputs[2].effect_channel && outputs[0].vol==original.vol && outputs[1].vol==64);
     message(0xbf,7,127,0);
     CHECK(outputs[0].vol==255 && outputs[1].vol==255 && outputs[2].vol==original.vol);
+    uint32_t group[4]={15,AICA_MIX_GROUP_GAIN,128,AICA_MIX_LIVE};
+    CHECK(!aica_music_mix(&m,0,g,group) && aica_music_service(&m,1)==1);
+    CHECK(outputs[0].vol==128 && outputs[1].vol==128 && outputs[2].vol==original.vol);
+    message(0xbf,7,64,0);
+    CHECK(outputs[0].vol==65 && outputs[1].vol==65);
+    message(0xbf,11,0,0);CHECK(!outputs[1].vol);
     message(0xbf,121,0,0);
-    CHECK(outputs[1].vol==original.vol && outputs[1].pan==128 && !outputs[1].effect_send);
-    CHECK(!outputs[1].effect_channel && !outputs[1].amplitude_lfo_depth);
+    CHECK(outputs[1].vol==65 && !outputs[1].pan && outputs[1].effect_send==8);
+    CHECK(outputs[0].pan==128 && !outputs[0].effect_send && outputs[0].effect_channel==3);
+    CHECK(outputs[1].effect_channel==3 && outputs[1].amplitude_lfo_depth==7);
+    CHECK(!outputs[1].pitch_lfo_depth && !m.ports[0].channels[15].modulation);
+    message(0x9f,63,127,1);
+    CHECK(outputs[3].vol==65 && outputs[3].effect_channel==3 && outputs[3].effect_send==8);
+    group[2]=0;CHECK(!aica_music_mix(&m,0,g,group) && aica_music_service(&m,1)==1);
+    message(0xbf,7,127,0);CHECK(!outputs[3].vol);
+    group[2]=255;CHECK(!aica_music_mix(&m,0,g,group) && aica_music_service(&m,1)==1);
+    CHECK(outputs[3].vol==255);
+    group[2]=256;CHECK(aica_music_mix(&m,0,g,group)==AICA_MUSIC_INVALID);
     args[2]=17;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
     args[2]=16;CHECK(aica_music_mix(&m,0,g+1,args)==AICA_MUSIC_INVALID);
     args[3]=2;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
     args[3]=0;args[0]=16;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
-    args[0]=0;args[1]=6;CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
+    args[0]=0;args[1]=AICA_MIX_GROUP_GAIN;
+    CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID); /* future only */
+    args[1]=AICA_MIX_GROUP_GAIN+1;args[3]=AICA_MIX_LIVE;
+    CHECK(aica_music_mix(&m,0,g,args)==AICA_MUSIC_INVALID);
 }
 int main(void) {
     channel_mix();

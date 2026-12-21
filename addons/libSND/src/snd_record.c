@@ -41,6 +41,10 @@ static void header(snd_recorder_t *r) {
     r->pending = HEADER_BYTES;
 }
 
+void snd_recorder_init(snd_recorder_t *r) {
+    if(r) *r = (snd_recorder_t){0};
+}
+
 int snd_recorder_open(snd_recorder_t *r, uint32_t rate, unsigned channels,
                       snd_record_writer_t writer, void *user, uint32_t capacity) {
     if(!r || !rate || rate > 192000 || channels < 1 || channels > 2 ||
@@ -173,7 +177,7 @@ int snd_recorder_finish(snd_recorder_t *r) {
 }
 
 void snd_recorder_abort(snd_recorder_t *r) {
-    if(r) *r = (snd_recorder_t){0};
+    snd_recorder_init(r);
 }
 
 int snd_ulaw_encode(uint8_t *dst, const int16_t *src, size_t samples) {

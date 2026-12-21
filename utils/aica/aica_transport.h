@@ -103,7 +103,7 @@ static inline int aica_group_step(aica_group_command_t *cmd) {
     int rc;
     if(t->kind == AICA_TARGET_BUS) {
         if(cmd->action == AICA_GROUP_VOLUME)
-            rc = snd_bus_mix(t->bus, cmd->volume, 128, 0);
+            rc = snd_bus_mix(t->bus, cmd->volume, t->bus->pan, 0);
         else if(cmd->action == AICA_GROUP_STOP)
             rc = snd_bus_stop(t->bus);
         else
@@ -128,8 +128,8 @@ static inline int aica_group_step(aica_group_command_t *cmd) {
             uint32_t args[4] = {0};
             if(cmd->action == AICA_GROUP_VOLUME) {
                 args[0] = t->sequence.channel;
-                args[1] = AICA_MIX_VOLUME;
-                args[2] = (cmd->volume * 127 + 127) / 255;
+                args[1] = AICA_MIX_GROUP_GAIN;
+                args[2] = cmd->volume;
                 args[3] = AICA_MIX_LIVE;
             }
             rc = asql_owner_command(owner, ops[cmd->action], t->sequence.port,

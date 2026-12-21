@@ -57,7 +57,7 @@ The default SDK image contains every service. Omitting `--modules` builds that i
 | `sequence` | `music` | Score resources and live sequence transport |
 | `midi` | `music` | MIDI input, queued output and thru |
 
-The constructor uses a fresh build directory, checks the linked optional services and feature mask, and runs the ARM instruction and layout checks. The output includes `prog.elf`, `prog.map`, `stream.drv`, `profile.h` and `manifest.json`. A smaller program leaves the command, sample and service addresses unchanged. The manifest lists the base compiler options in `flags`. Objects in `size_objects` use `-Os` in place of `-O2`. Sequence objects keep `-O2`. The layout report describes a fixed RAM partition. It does not measure runtime stack depth or CPU load.
+Every ARM source build runs the layout check before embedding new firmware. It requires Python 3. The prebuilt fallback needs no ARM tools. The constructor uses a fresh build directory, checks the linked optional services and feature mask, and runs the ARM instruction and layout checks. The output includes `prog.elf`, `prog.map`, `stream.drv`, `profile.h` and `manifest.json`. A smaller program leaves the command, sample and service addresses unchanged. The manifest lists the base compiler options in `flags`. Objects in `size_objects` use `-Os` in place of `-O2`. Sequence objects keep `-O2`. The layout report describes a fixed RAM partition. It does not measure runtime stack depth or CPU load.
 
 `AICA_FIRMWARE` selects the embedded ARM image when building the kernel. Use a checked output from the same SDK revision. Run `gmake -C kernel` without an override to restore the full image. Relink the game after each change. Inspect `snd_driver_get_status()` at startup. A prebuilt driver is supplied for environments without the ARM compiler.
 
@@ -112,8 +112,11 @@ For a port bound to a sequence, pass the same four arguments to `asql_owner_comm
 | `AICA_MIX_BUS` | 0–15 | DSP input. Use `AICA_MIX_INHERIT` to restore each tone's own bus. |
 | `AICA_MIX_SEND` | 0–15 | Send level before port trim. `AICA_MIX_INHERIT` restores the tone level. |
 | `AICA_MIX_PITCH_LFO`, `AICA_MIX_AMP_LFO` | 0–127 | Add up to seven steps to the tone's pitch or amplitude modulation depth, capped at seven. |
+| `AICA_MIX_GROUP_GAIN` | 0–255 | Live only. Multiplies channel output after expression. Opens at unity (255). |
 
-CC1, CC7 and CC10 remain live changes for pitch modulation, volume and pan. CC121 restores channel defaults on current and future notes while retaining bank and program. Port RESET clears port offsets and mute. It leaves the channel mix intact.
+Group gain requires `SND_DRIVER_FEATURE_GROUP_GAIN`. It operates independently of the six note fields in the inspection snapshot. An older driver returns `ENOTSUP` through the owner before submission.
+
+CC1, CC7 and CC10 remain live changes for pitch modulation, volume and pan. CC121 resets modulation, expression, sustain, pitch bend and RPN selection. It preserves volume, pan, routing, group gain, amplitude modulation, bend range, bank and program. Sounding notes retain their individual routing even when future notes use a different mix. Port RESET clears port offsets and mute. It leaves the channel mix intact.
 
 ### Read channel activity and ARM load
 
@@ -281,7 +284,7 @@ On the console, borrow a `data` asset, call `snd_multiunit_open`, then inspect e
 
 The [sound project](../../examples/dreamcast/sound/sound-project) plays two looping voices at different pitches under five moving one-shots. It mixes them with two music stems and records the start of the resulting stream. Rebuild libSND and applications that allocate `snd_mix_voice_t` together.
 
-1. Initialize an exclusive mixer. Open a zeroed `snd_bus_t` with that mixer and optional stems at the same sample rate. Use `snd_bus_mix` for master gain and balance without editing individual voices. A paused bus emits silence and freezes its fade and source clocks. Use one bus per independently controlled group.
+1. Initialize an exclusive mixer. Open a zeroed `snd_bus_t` with that mixer and optional stems at the same sample rate. Use `snd_bus_mix` for master gain and balance without editing individual voices. A paused bus emits silence and freezes its fade and source clocks. On a short music read, the mixer advances only through the returned frames to keep effects synchronized. Use one bus per independently controlled group.
 2. Give `snd_engine_start` a zeroed engine and up to 16 WAV layers. Each layer borrows a sorted control table and applies its own tuning and routing offsets. Keep the layer array and tables alive until stop. Set `direct` to 15 for full dry output, `send` to zero for no effects and `cutoff` to 8191 to bypass the software low-pass. At lower values the filter moves a fraction `(cutoff + 1) / 8192` toward the input each frame.
 3. Call `snd_engine_update` with the new RPM and ramp length in output frames. If a layer was stolen, the call returns `ESTALE` before changing the remaining voices. Call `snd_engine_stop` to detach the survivors. A fade retains their pack loans until rendering finishes. Choose a fresh mixer session ID on restart.
 4. For a moving mono cue, call `snd_spatial_project` with a fresh source point, clockwise degrees from forward, distance and audible range. Apply the output with `snd_mixer_control`. The return value also selects a row for a centered spatial DSP module. The stereo projection folds rear angles toward center and lowers the cutoff behind the listener.
@@ -289,13 +292,13 @@ The [sound project](../../examples/dreamcast/sound/sound-project) plays two loop
 
 ### Coordinate music, streams and effects
 
-Use `aica_transport.h` through `music.mk` with `-lSND`. Supply an ordered `aica_target_t` array. Each target names a software bus, an exclusive application-polled stream plus its original configuration and timeout, or a bound sequence owner, port, generation and MIDI channel. A volume command sets the bus master at center, scales both original stream channel levels, and sets live sequence volume for the selected MIDI channel. Pause and resume act on the entire sequence or bus. A stream target rejects pause and resume before any command is sent.
+Use `aica_transport.h` through `music.mk` with `-lSND`. Supply an ordered `aica_target_t` array. Each target names a software bus, an exclusive application-polled stream plus its original configuration and timeout, or a bound sequence owner, port, generation and MIDI channel. A volume command sets the bus master immediately at its target balance, scales both original stream channel levels, and sets the selected MIDI channel’s group gain. Song CC7 changes still scale within that gain. Pause and resume act on the entire sequence or bus. A stream target rejects pause and resume before any command is sent.
 
 Zero an `aica_group_command_t`, submit with `aica_group_begin`, then call `aica_group_step` from the serialized owner. Wait for 1 before replacing the command. Zero means another step is required. On failure, `completed` counts the applied prefix. Resolve any pending receipt first. `aica_group_discard` drops only the unsubmitted suffix. Keep member objects live throughout. Never infer physical retirement from a logical stop.
 
 ### Record a WAV
 
-Use [record.h](../../addons/include/dc/sound/record.h) from a single owner thread. Allocate 44 header bytes plus two bytes per sample per channel. At 11,025 Hz, five seconds of mono PCM16 occupy 110,294 bytes.
+Use [record.h](../../addons/include/dc/sound/record.h) from a single owner thread. Zero the recorder or call `snd_recorder_init` before first use. Finish or abort an active recorder before reopening it. Allocate 44 header bytes plus two bytes per sample per channel. At 11,025 Hz, five seconds of mono PCM16 occupy 110,294 bytes.
 
 ```c
 static uint8_t wav[44 + 11025 * 5 * 2];
@@ -329,7 +332,7 @@ Add `markers` to a `wave`, `capture` or `midi` asset. These examples use zero-ba
 ]
 ```
 
-For PCM, one frame contains a sample for each channel. The builder sorts by frame and retains declaration order for ties. Include `markers.h` and pass the generated list after starting a cue.
+For PCM, one frame contains a sample for each channel. The builder sorts by frame and retains declaration order for ties. Each ID in `markers.h` indexes that asset’s `markers` array in `manifest.json`, which retains the text. Include `markers.h` and pass the generated list after starting a cue.
 
 ```c
 uint32_t key = snd_mixer_cue(&mixer, &pack, SND_CUE_HIT, 1);
@@ -353,7 +356,7 @@ Link `-lSND` after game objects and include [mixer.h](../../addons/include/dc/so
 1. Use `snd_mixer_cue` for a packed PCM WAV. Use `snd_mixer_play` for unsigned PCM8 or signed little-endian PCM16, mono or stereo. Supply resident bytes or a synchronous reader with a private cache per voice. `snd_slice_read` adapts a bounded file or archive range and completes short reads.
 2. Keep the returned nonzero token. A full mixer can replace the oldest voice at the lowest eligible priority. Check `snd_mixer_status` before relying on a previous token. A voice releases its cue when it ends, fails, stops or is replaced.
 3. Choose a half-open source frame range with `snd_mixer_loop` or pass two zeroes to disable looping. `snd_mixer_set` and `snd_mixer_group` ramp rate, gain, balance and send over output frames. Use `snd_engine_eval` for a parameter curve with semitone and cent shifts. Set `logarithmic` before a gain edit for approximately 6 dB per 32 volume steps.
-4. Call `snd_mixer_render` from a refill thread with distinct interleaved stereo PCM16 buffers for the main mix and optional effects send. Pitch uses nearest-neighbor sampling. Mixes saturate independently. Route the send explicitly. Check `errors` for failed readers. Markers count rendered frames and can precede audible playback.
+4. Call `snd_mixer_render` from a refill thread with distinct interleaved stereo PCM16 buffers for the main mix and optional effects send. At fractional positions the mixer interpolates between adjacent frames. It wraps to the loop start or holds the last frame of a one-shot clip. A reader may need to refill the cache for the second frame. Mixes saturate independently. Route the send explicitly. Check `errors` for failed readers. Markers count rendered frames and can precede audible playback.
 5. Retire the output stream and its callbacks before freeing their storage. Call `snd_mixer_stop_all` to drop remaining source borrows. Direct AICA voices still require sample pins through release and final hardware use.
 
 ## DSP and sequence resources

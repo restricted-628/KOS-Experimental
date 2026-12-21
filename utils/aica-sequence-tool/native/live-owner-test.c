@@ -67,6 +67,10 @@ int main(int argc,char **argv) {
     const uint32_t mix[4]={0,AICA_MIX_PAN,42,AICA_MIX_LIVE};
     C(asql_owner_command(&host,ASQL_MIX,0,1,mix)<0 && errno==ENOTSUP);
     features|=AICA_DRIVER_FEATURE_CHANNEL_MIX;
+    const uint32_t gain[4]={0,AICA_MIX_GROUP_GAIN,192,AICA_MIX_LIVE};
+    C(asql_owner_command(&host,ASQL_MIX,0,1,gain)<0 && errno==ENOTSUP);
+    features|=AICA_DRIVER_FEATURE_GROUP_GAIN;
+    C(host_command(ASQL_MIX,gain)==0);step(0);
     C(mcommand(AICA_MUSIC_WIRE_MIX,0,1,0,AICA_MIX_PAN,7,1)==AICA_MUSIC_BUSY);
     C(host_command(ASQL_MIX,mix)==0);
     step(0);

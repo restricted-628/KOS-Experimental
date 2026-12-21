@@ -31,11 +31,17 @@ typedef struct snd_recorder {
     uint8_t buffer[512];
 } snd_recorder_t;
 
-/** Start with zeroed storage. One owner serializes all operations. The sink
-    must allow rewriting the first 44 bytes. Capacity includes the header.
+/** Initialize fresh storage before first open. A zero initializer also works.
+    Do not initialize a live recorder. Finish or abort it first. */
+void snd_recorder_init(snd_recorder_t *);
+
+/** One owner serializes all operations. Reopening a live recorder returns
+    EBUSY. The sink must allow rewriting the first 44 bytes. Capacity
+    includes the header.
     Keep it live until finish succeeds or abort returns. Rate 1..192000 Hz,
     one or two channels. For files use a fresh seekable binary stream opened
-    without append. The caller retains responsibility for closing it.\n    Inspect state and frames from the owner thread. Frames include pending data. */
+    without append. The caller retains responsibility for closing it.
+    Inspect state and frames from the owner thread. Frames include pending data. */
 int snd_recorder_open(snd_recorder_t *, uint32_t rate, unsigned channels,
                       snd_record_writer_t, void *user, uint32_t capacity);
 int snd_recorder_memory(snd_recorder_t *, uint32_t rate, unsigned channels,

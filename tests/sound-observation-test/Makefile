@@ -25,5 +25,6 @@ clean:
 
 bridges.inc: extract.py $(ROOT)/kernel/arch/dreamcast/sound/snd_iface.c
 	python3 extract.py
+host-test: CPPFLAGS += -D_POSIX_C_SOURCE=200809L
 host-test: host.c bridges.inc $(ARM)/aica_observer.c $(ROOT)/kernel/arch/dreamcast/sound/snd_observation.c $(wildcard stubs/kos/*.h)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(HOST_OPTIONAL_HOOK) -pthread host.c $(ARM)/aica_observer.c -o $@

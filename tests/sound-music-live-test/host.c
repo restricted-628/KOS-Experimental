@@ -132,6 +132,12 @@ int main(int argc,char **argv) {
                 uint32_t mix[4]={0,AICA_MIX_PAN,50,AICA_MIX_LIVE}, query[4]={0};
                 CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,mix)<0 && errno==ENOTSUP);
                 features|=AICA_DRIVER_FEATURE_CHANNEL_MIX;
+                uint32_t gain[4]={0,AICA_MIX_GROUP_GAIN,192,AICA_MIX_LIVE};
+                CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,gain)<0 && errno==ENOTSUP);
+                features|=AICA_DRIVER_FEATURE_GROUP_GAIN;
+                CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,gain)>=0);finish(&o);
+                aica_music_live_service(music,110);
+                CHECK(music->music.ports[0].group_gain[0]==192);
                 CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_MIX,0,1,mix)>=0);finish(&o);
                 aica_music_live_service(music,120);
                 CHECK(aica_music_owner_command(&o,AICA_MUSIC_WIRE_INSPECT,0,1,query)>=0);finish(&o);

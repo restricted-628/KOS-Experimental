@@ -20,11 +20,14 @@ static ptrdiff_t write_some(void *user, uint32_t pos, const void *data, size_t n
 }
 
 static void recording(void) {
-    snd_recorder_t r = {0};
+    snd_recorder_t r;
+    memset(&r, 0xa5, sizeof(r));
+    snd_recorder_init(&r);
     int16_t samples[600];
     for(int i = 0; i < 600; ++i) samples[i] = i - 300;
     assert(snd_recorder_memory(&r, 8000, 1, image, 43) < 0);
     assert(!snd_recorder_open(&r, 8000, 1, write_some, image, sizeof(image)));
+    assert(snd_recorder_memory(&r, 8000, 1, image, sizeof(image)) < 0 && errno == EBUSY);
     assert(snd_recorder_pcm(&r, samples, 600) < 0 && errno == EAGAIN);
     budget = 49;
     assert(snd_recorder_pcm(&r, samples, 600) == 256);

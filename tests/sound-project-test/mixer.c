@@ -61,7 +61,53 @@ static void marker_lists(snd_pack_t *pack) {
     assert(!pack->borrows);
 }
 
+static int stereo_frame(void *user, uint32_t at, void *dst, size_t n) {
+    static const uint8_t pcm[] = {0,128,255,127, 255,127,0,128};
+    assert(n == 4 && (at == 0 || at == 4));
+    if(at == 4 && !user) {
+        errno = EIO;
+        return -1;
+    }
+    memcpy(dst, pcm + at, n);
+    return 0;
+}
+
+static void interpolation(void) {
+    snd_mixer_t m;
+    snd_mix_voice_t voice;
+    int16_t out[12];
+    uint8_t mono[] = {128, 132, 140, 255}, cache[4];
+    snd_clip_t clip = {.data=mono, .frames=4, .hz=11025, .channels=1, .bits=8};
+    assert(!snd_mixer_init(&m, &voice, 1, 22050, 1, NULL));
+    uint32_t key = snd_mixer_play(&m, &clip, 0, 1, 255, 128);
+    assert(key && !snd_mixer_loop(&m, key, 1, 3));
+    assert(snd_mixer_render(&m, out, NULL, 6) == 6);
+    const int16_t expected[] = {0, 512, 1024, 2048, 3072, 2048};
+    for(unsigned i = 0; i < 6; ++i)
+        assert(out[i * 2] == expected[i] && out[i * 2 + 1] == expected[i]);
+    assert(voice.wraps == 1 && voice.at == 1);
+    snd_mixer_stop_all(&m);
+
+    clip = (snd_clip_t){.read=stereo_frame, .user=cache, .cache=cache, .cache_bytes=4,
+                        .frames=2, .hz=11025, .channels=2, .bits=16};
+    key = snd_mixer_play(&m, &clip, 0, 1, 255, 128);
+    assert(key && !snd_mixer_loop(&m, key, 0, 2));
+    assert(snd_mixer_render(&m, out, NULL, 4) == 4);
+    assert(out[0] == -32768 && out[1] == 32767 && !out[2] && !out[3]);
+    assert(out[4] == 32767 && out[5] == -32768 && !out[6] && !out[7]);
+    assert(!snd_mixer_loop(&m, key, 0, 0));
+    assert(snd_mixer_render(&m, out, NULL, 4) == 4);
+    assert(out[6] == 32767 && out[7] == -32768 && !voice.active && !m.errors);
+
+    clip.user = NULL;
+    assert(snd_mixer_play(&m, &clip, 0, 1, 255, 128));
+    assert(snd_mixer_render(&m, out, NULL, 2) == 2);
+    assert(out[0] == -32768 && !out[2] && !out[3]);
+    assert(!voice.active && voice.error == EIO && m.errors == 1);
+}
+
 void mixing(snd_pack_t *pack) {
+    interpolation();
     marker_lists(pack);
     snd_mix_voice_t voices[2];
     snd_events_t events = {0};

@@ -103,7 +103,9 @@ int snd_mixer_stop_group(snd_mixer_t *, uint8_t group, uint32_t fade_frames);
 /** Finish all software reads and release pack loans. Caller serializes this
     with render and all other operations. Does not drain the output stream. */
 void snd_mixer_stop_all(snd_mixer_t *);
-/** Fill interleaved stereo. An optional separate stereo send buffer receives
+/** Fill interleaved stereo. Fractional steps interpolate linearly across
+    loop wraps and hold the last frame of a one-shot clip until it ends.
+    An optional separate stereo send buffer receives
     each post-pan voice scaled by send. A failed reader retires that voice
     and records its error. Other voices continue. No interrupt-context I/O. */
 int snd_mixer_render(snd_mixer_t *, int16_t *out, int16_t *send, unsigned frames);
@@ -117,6 +119,7 @@ typedef struct snd_bus {
     uint32_t session, remaining, duration;
     snd_mix_ramp_t left, right;
     bool paused;
+    uint8_t pan; /* Target balance, including while muted. */
     int16_t scratch[512];
 } snd_bus_t;
 

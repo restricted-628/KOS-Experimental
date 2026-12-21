@@ -1,5 +1,8 @@
 all: stream.drv
 
+.DELETE_ON_ERROR:
+CHECK_LAYOUT = python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+
 aica_fw.h: stream.drv
 	$(KOS_BASE)/utils/bin2c/bin2c stream.drv aica_fw.h.tmp
 	echo 'unsigned char aica_fw[] = {' > aica_fw.h
@@ -16,8 +19,9 @@ endif
 
 ifeq ($(ARM_CC_IS_AVAILABLE), 1)
 # Only compile this if we have an ARM compiler handy
-stream.drv: prog.elf
+stream.drv: prog.elf $(KOS_BASE)/tests/aica-firmware-check/check.py $(KOS_BASE)/tests/aica-firmware-check/helpers.json
 	$(DC_ARM_OBJCOPY) -O binary $< $@
+	@$(CHECK_LAYOUT) >/dev/null
 else
 # Otherwise use precompiled ARM binary
 stream.drv: stream.drv.prebuilt
@@ -26,8 +30,8 @@ endif
 
 # Keep the image, BSS and stack below the command queue at 64 KiB.
 # Limit size optimization to the resident ARM driver.
-# Sequence playback admission fails in Flycast with the full -Os build.
-# Keep the tested sequence compilation path and its matching stack probe.
+# ARM GCC 8.5 -Os emits RSBS/ADC zero tests in catalog acquire and
+# live play that fail in Flycast. Keep the tested sequence profile.
 AICA_CFLAGS = $(DC_ARM_CFLAGS)
 AICA_SIZE_OBJS = $(filter-out $(ASQ_OBJS),$(FIRMWARE_C_OBJS))
 ASQ_DIR = $(KOS_BASE)/utils/aica-sequence-tool/native
@@ -43,7 +47,7 @@ prog.elf: crt0.o $(FIRMWARE_C_OBJS)
 
 .PHONY: check-layout
 check-layout: prog.elf stream.drv
-	python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(DC_ARM_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+	$(CHECK_LAYOUT)
 
 .PHONY: check-layout-test
 check-layout-test:

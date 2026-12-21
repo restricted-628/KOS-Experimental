@@ -1,4 +1,4 @@
-# Explicit ARM firmware layout check
+# ARM firmware layout check
 
 After sourcing the checkout environment, run:
 
@@ -6,11 +6,10 @@ After sourcing the checkout environment, run:
 make -C kernel/arch/dreamcast/sound/arm check-layout
 ```
 
-This requires Python 3 and the selected ARM compiler/binutils. It is an explicit
-integration validation for firmware changes; ordinary builds do not invoke it
-and do not gain a Python dependency. It does not universally prevent unchecked
-future builds from growing into the stack. The prebuilt fallback is not checked
-or refreshed by this target; an ARM compiler and freshly built objects are required.
+Building firmware from source requires Python 3 and the selected ARM
+compiler/binutils. Each newly generated image must pass the check before
+embedding. The explicit target also checks an existing image and prints the
+JSON report. Builds using only the prebuilt image skip this step.
 
 The checker compares the ELF LOAD image with the raw firmware, checks startup SP
 and undefined symbols, recompiles every linked C unit with static stack records,

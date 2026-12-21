@@ -70,6 +70,7 @@ int main(void) {
     memset(args,0,sizeof(args));
     /* Read through the music owner. Only the sequence owner may change
        this port. Admission can precede both dispatch and hardware updates. */
+    REQUIRE(command(ASQL_MIX,0,AICA_MIX_GROUP_GAIN,192,AICA_MIX_LIVE)==0);
     REQUIRE(command(ASQL_MIX,0,AICA_MIX_PAN,40,AICA_MIX_LIVE)==0);
     deadline=timer_ms_gettime64()+1000;
     const aica_music_receipt_t *report=&music.client.receipt;

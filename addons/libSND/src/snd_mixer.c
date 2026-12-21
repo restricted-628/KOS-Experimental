@@ -354,18 +354,48 @@ int snd_mixer_stop_group(snd_mixer_t *m, uint8_t group, uint32_t n) {
     return 0;
 }
 
-static const uint8_t *fetch(snd_mix_voice_t *v) {
+static const uint8_t *fetch(snd_mix_voice_t *v, uint32_t at) {
     const snd_clip_t *c = &v->clip;
     unsigned size = stride(c);
-    if(c->data) return (const uint8_t *)c->data + v->at * size;
-    if(v->at < v->cached || v->at - v->cached >= v->ready) {
+    if(c->data) return (const uint8_t *)c->data + at * size;
+    if(at < v->cached || at - v->cached >= v->ready) {
         unsigned n = c->cache_bytes / size;
-        if(n > c->frames - v->at) n = c->frames - v->at;
-        if(c->read(c->user, v->at * size, c->cache, n * size)) return NULL;
+        if(n > c->frames - at) n = c->frames - at;
+        if(c->read(c->user, at * size, c->cache, n * size)) return NULL;
         v->ready = n;
-        v->cached = v->at;
+        v->cached = at;
     }
-    return (const uint8_t *)c->cache + (v->at - v->cached) * size;
+    return (const uint8_t *)c->cache + (at - v->cached) * size;
+}
+
+static bool sample(snd_mix_voice_t *v, uint32_t at, int *l, int *r) {
+    const uint8_t *p = fetch(v, at);
+    if(!p) return false;
+    const uint8_t *q = p + (v->clip.channels - 1) * (v->clip.bits / 8);
+    *l = v->clip.bits == 8 ? ((int)*p - 128) * 256 : (int16_t)u16(p);
+    *r = v->clip.bits == 8 ? ((int)*q - 128) * 256 : (int16_t)u16(q);
+    return true;
+}
+
+static inline int interpolate(int a, int b, int f) {
+    /* Weights sum to 65536. Even the extrema fit in signed 32 bits. */
+    return (a * (65536 - f) + b * f + 32768) >> 16;
+}
+
+static bool resample(snd_mix_voice_t *v, int *l, int *r) {
+    if(!sample(v, v->at, l, r)) return false;
+    if(!v->fraction) return true;
+    uint32_t next = v->at + 1;
+    if(next == v->end) {
+        if(!v->looping || v->first == v->at) return true;
+        next = v->first;
+    }
+    /* Decode both current samples before refilling even a one-frame cache. */
+    int a, b;
+    if(!sample(v, next, &a, &b)) return false;
+    *l = interpolate(*l, a, v->fraction);
+    *r = interpolate(*r, b, v->fraction);
+    return true;
 }
 
 static int16_t clamp16(int x) {
@@ -400,16 +430,13 @@ int snd_mixer_render(snd_mixer_t *m, int16_t *out, int16_t *send, unsigned frame
         for(unsigned i = 0; i < m->capacity; ++i) {
             snd_mix_voice_t *v = m->voices + i;
             if(!v->active || v->paused) continue;
-            const uint8_t *p = fetch(v);
-            if(!p) {
+            int a, b;
+            if(!resample(v, &a, &b)) {
                 v->error = errno ? errno : EIO;
                 ++m->errors;
                 retire(v);
                 continue;
             }
-            const uint8_t *q = p + (v->clip.channels - 1) * (v->clip.bits / 8);
-            int a = v->clip.bits == 8 ? ((int)*p - 128) * 256 : (int16_t)u16(p);
-            int b = v->clip.bits == 8 ? ((int)*q - 128) * 256 : (int16_t)u16(q);
             if(v->cutoff.value != 8191) {
                 int k = v->cutoff.value + 1;
                 /* Carry fractional progress even at the lowest cutoff. */
@@ -500,6 +527,7 @@ int snd_bus_mix(snd_bus_t *bus, uint8_t volume, uint8_t pan, uint32_t n) {
     if(bus_check(bus)) return -1;
     if(n > INT_MAX) return fail(EINVAL);
     unsigned gain = level(volume, false);
+    bus->pan = pan;
     ramp(&bus->left, pan <= 128 ? gain : gain * (255 - pan) / 127, n);
     ramp(&bus->right, pan >= 128 ? gain : gain * pan / 128, n);
     bus->duration = bus->remaining = n;

@@ -42,9 +42,12 @@ _Static_assert(sizeof(aica_music_backend_t)==348, "backend layout");
 _Static_assert(AICA_MEM_BANK_END==AICA_MEM_MUSIC_RECEIPT, "receipt follows banks");
 _Static_assert(sizeof(aica_music_receipt_t)==256, "receipt size");
 _Static_assert(AICA_MEM_MUSIC_RECEIPT_END<=AICA_MEM_MUSIC_STATE, "state separation");
+/* The host simulation has wider pointers and its own backing storage. */
+#if UINTPTR_MAX == UINT32_MAX
 _Static_assert(AICA_MEM_MUSIC_STATE+sizeof(aica_music_live_t)<=AICA_MEM_MUSIC_LIMIT, "state extent");
+#endif
 #if defined(__arm__)
-_Static_assert(sizeof(aica_music_live_t)==20040, "complete ARM state");
+_Static_assert(sizeof(aica_music_live_t)==20168, "complete ARM state");
 _Static_assert(AICA_MEM_MUSIC_STATE % _Alignof(aica_music_live_t)==0, "state alignment");
 #endif
 #endif

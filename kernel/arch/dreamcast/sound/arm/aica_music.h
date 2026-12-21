@@ -53,6 +53,7 @@ typedef struct {
 } aica_music_channel_t;
 typedef struct {
     aica_music_channel_t channels[AICA_MUSIC_CHANNELS];
+    uint8_t group_gain[AICA_MUSIC_CHANNELS]; /* Independent of CC7 and port fades. */
     aica_music_fade_t fades[3];
     uint32_t generation, bank, bank_generation;
     uint16_t mute;
@@ -115,12 +116,15 @@ int aica_music_message(aica_music_t *,unsigned port,uint32_t generation,
                        unsigned status,unsigned a,unsigned b,unsigned priority);
 enum {
     AICA_MIX_VOLUME, AICA_MIX_PAN, AICA_MIX_BUS, AICA_MIX_SEND,
-    AICA_MIX_PITCH_LFO, AICA_MIX_AMP_LFO
+    AICA_MIX_PITCH_LFO, AICA_MIX_AMP_LFO,
+    AICA_MIX_GROUP_GAIN /* Live only, 0..255. Separate from the six note fields. */
 };
 enum { AICA_MIX_FUTURE, AICA_MIX_LIVE };
 #define AICA_MIX_INHERIT 16u
 /* Channel 0..15, field, raw value (pan center 64), scope. */
 static inline int aica_music_mix_valid(const uint32_t a[4]) {
+    if(a[1]==AICA_MIX_GROUP_GAIN)
+        return a[0]<16 && a[2]<=255 && a[3]==AICA_MIX_LIVE;
     return a[0]<16 && a[1]<=AICA_MIX_AMP_LFO && a[3]<=AICA_MIX_LIVE &&
         a[2]<=((a[1]==AICA_MIX_BUS || a[1]==AICA_MIX_SEND)?AICA_MIX_INHERIT:127u);
 }

@@ -280,7 +280,7 @@ static void respond_with_driver_info(uint32 command_id, uint32 action_result) {
 #endif
 #ifndef AICA_NO_MUSIC
                      AICA_DRIVER_FEATURE_MUSIC | AICA_DRIVER_FEATURE_SERVICE_GATE |
-                     AICA_DRIVER_FEATURE_CHANNEL_MIX |
+                     AICA_DRIVER_FEATURE_CHANNEL_MIX | AICA_DRIVER_FEATURE_GROUP_GAIN |
 #endif
 #ifndef AICA_NO_MIDI
                      AICA_DRIVER_FEATURE_MIDI_INPUT | AICA_DRIVER_FEATURE_MIDI_OUTPUT |

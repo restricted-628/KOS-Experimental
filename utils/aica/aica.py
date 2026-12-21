@@ -15,7 +15,7 @@ DC = Path("kernel/arch/dreamcast")
 ARM = DC / "sound/arm"
 MODULES = {
     "banks": (0x440, "aica_bank_registry_init"),
-    "music": (0xc0080, "aica_music_live_init"),
+    "music": (0x2c0080, "aica_music_live_init"),
     "sequence": (0x300, "asql_service"),
     "midi": (0x110000, "aica_music_wire_service_input"),
 }

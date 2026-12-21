@@ -1,6 +1,5 @@
 /* Production SH-4 state machine and bridge bodies connected to ARM core.
    Simulates transport/OS/MMIO only; no alternate observation policy. */
-#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>

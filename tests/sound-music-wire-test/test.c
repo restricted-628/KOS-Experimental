@@ -35,11 +35,13 @@ static int claim(void *ctx,uint32_t low,uint32_t high) {
 }
 static int pin(void *ctx,uint32_t session,uint32_t bank,uint32_t generation) {
     (void)ctx;CHECK(session==1 && bank<128 && generation);
-    if(pin_error) return 0;++producer_refs;return 1;
+    if(pin_error) return 0;
+    ++producer_refs;return 1;
 }
 static int unpin(void *ctx,uint32_t session,uint32_t bank,uint32_t generation) {
     (void)ctx;CHECK(session==1 && bank<128 && generation && producer_refs);
-    if(unpin_error) return 0;--producer_refs;return 1;
+    if(unpin_error) return 0;
+    --producer_refs;return 1;
 }
 static aica_cmd_t *packet(unsigned op,unsigned p,uint32_t gen,uint32_t a,uint32_t b,uint32_t c,uint32_t d) {
     aica_cmd_t *r=calloc(1,64);CHECK(r!=NULL);uint32_t *v=(uint32_t *)r->cmd_data;

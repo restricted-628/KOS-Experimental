@@ -15,8 +15,15 @@ int snd_stream_stop_ex(snd_stream_hnd_t handle, uint32_t timeout) {
 
 int asql_owner_command(asql_owner_t *o, unsigned op, unsigned port,
                        uint32_t generation, const uint32_t args[4]) {
-    assert(op == ASQL_PAUSE && port == 2 && generation == 3 && !args[0]);
-    ++pauses;
+    assert(port == 2 && generation == 3);
+    if(op == ASQL_MIX) {
+        assert(args[0] == 5 && args[1] == AICA_MIX_GROUP_GAIN);
+        assert(args[2] == 192 && args[3] == AICA_MIX_LIVE);
+    }
+    else {
+        assert(op == ASQL_PAUSE && !args[0]);
+        ++pauses;
+    }
     o->client.receipt = (asql_receipt_t){.operation=op, .session=o->session,
                                          .cookie=++o->client.cookie};
     return 0;
@@ -111,7 +118,7 @@ void transport(void) {
     cfg.channel[1].volume = 128;
     const aica_target_t targets[] = {
         {.kind=AICA_TARGET_BUS, .bus=&bus},
-        {.kind=AICA_TARGET_SEQUENCE, .sequence={&owner,2,3,0}},
+        {.kind=AICA_TARGET_SEQUENCE, .sequence={&owner,2,3,5}},
         {.kind=AICA_TARGET_STREAM, .stream={12,&cfg,100}}
     };
     aica_group_command_t cmd = {0};
@@ -123,6 +130,10 @@ void transport(void) {
     assert(aica_group_begin(&cmd, targets, 1, AICA_GROUP_STOP, 0) < 0);
     assert(aica_group_discard(&cmd) < 0 && errno == EBUSY);
     assert(aica_group_step(&cmd) == 1 && pauses == 1 && cmd.completed == 2);
+    assert(!snd_bus_mix(&bus, 0, 0, 0));
+    assert(!aica_group_begin(&cmd, targets, 2, AICA_GROUP_VOLUME, 192));
+    assert(!aica_group_step(&cmd) && bus.left.value > 0 && !bus.right.value);
+    assert(!aica_group_step(&cmd) && cmd.cookie && aica_group_step(&cmd) == 1);
     assert(!aica_group_begin(&cmd, targets + 2, 1, AICA_GROUP_VOLUME, 128));
     assert(aica_group_step(&cmd) == 1 && cfg.channel[1].volume == 128);
     assert(!aica_group_begin(&cmd, targets + 2, 1, AICA_GROUP_STOP, 0));

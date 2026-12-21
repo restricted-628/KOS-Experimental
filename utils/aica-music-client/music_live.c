@@ -116,9 +116,11 @@ int aica_music_owner_command(aica_music_owner_t *o, unsigned operation, unsigned
        !(snd_iface_observation_features()&AICA_DRIVER_FEATURE_MIDI_OUTPUT)) {
         errno=ENOTSUP;return -1;
     }
-    if((operation==AICA_MUSIC_WIRE_MIX || operation==AICA_MUSIC_WIRE_INSPECT) &&
-       !(snd_iface_observation_features()&AICA_DRIVER_FEATURE_CHANNEL_MIX)) {
-        errno=ENOTSUP;return -1;
+    if(operation==AICA_MUSIC_WIRE_MIX || operation==AICA_MUSIC_WIRE_INSPECT) {
+        uint32_t need=AICA_DRIVER_FEATURE_CHANNEL_MIX;
+        if(operation==AICA_MUSIC_WIRE_MIX && arguments && arguments[1]==AICA_MIX_GROUP_GAIN)
+            need|=AICA_DRIVER_FEATURE_GROUP_GAIN;
+        if((snd_iface_observation_features()&need)!=need) { errno=ENOTSUP;return -1; }
     }
     return aica_music_client_begin(&o->client,operation,port,generation,arguments);
 }

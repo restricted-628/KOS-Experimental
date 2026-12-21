@@ -82,6 +82,16 @@ it is a historical index, not evidence that those changes passed tests.
   for generated RGB565, ARGB1555 and ARGB4444 textures. It returns a
   main RAM payload for upload through the existing PVR surface API.
 
+## 2026-12-20 — AICA mix controls and libSND resampling
+
+- Preserve routing, pan and volume on CC121. Separate group gain from song
+  volume and preserve bus balance. Rebuild the game and firmware together
+  for `SND_DRIVER_FEATURE_GROUP_GAIN`.
+- Interpolate fractional PCM positions across reader refills and loop wraps.
+  Add `snd_recorder_init` for fresh recorder storage.
+- Check the image, BSS and stack budget on ARM source builds. Refresh the
+  prebuilt image.
+
 ## 2026-12-20 — libSND playback, recording and spatial DSP
 
 - Mix layered effects and music, dispatch cue markers, schedule MIDI data

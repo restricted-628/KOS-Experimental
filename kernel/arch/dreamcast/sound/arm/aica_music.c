@@ -85,7 +85,10 @@ int aica_music_open(aica_music_t *m,unsigned p,uint32_t bank,uint32_t generation
     if(v->generation==UINT32_MAX) return AICA_MUSIC_EXHAUSTED;
     g=v->generation+1;clear(v,sizeof(*v));v->generation=g;v->open=1;
     v->bank=bank;v->bank_generation=generation;v->release_mode=1;
-    for(i=0;i<16;i++) channel_defaults(&v->channels[i]);
+    for(i=0;i<AICA_MUSIC_CHANNELS;i++) {
+        channel_defaults(&v->channels[i]);
+        v->group_gain[i]=255;
+    }
     *out=g;return 0;
 }
 int aica_music_close(aica_music_t *m,unsigned p,uint32_t g) {
@@ -185,7 +188,11 @@ static void config(aica_music_t *m,const aica_music_voice_t *v,aica_channel_conf
     volume=(uint32_t)clamp((int)out->vol+p->fades[AICA_MUSIC_VOLUME].value*2,0,255);
     volume=(volume*v->velocity+63)/127;
     volume=(volume*v->mix[AICA_MIX_VOLUME]+63)/127;
-    out->vol=(volume*c->expression+63)/127;
+    volume=(volume*c->expression+63)/127;
+    /* Exact rounded division by 255 for an 8-bit product, without an ARM
+       software divide on each voice update. */
+    volume=volume*p->group_gain[v->channel]+128;
+    out->vol=(volume+(volume>>8))>>8;
     out->pan=(uint32_t)clamp((int)out->pan+((int)v->mix[AICA_MIX_PAN]-64)*2+p->fades[AICA_MUSIC_PAN].value*2,0,255);
     out->direct_level=(uint32_t)clamp((int)out->direct_level+p->direct*15/127,0,15);
     if(v->mix[AICA_MIX_BUS]!=AICA_MIX_INHERIT) out->effect_channel=v->mix[AICA_MIX_BUS];
@@ -226,6 +233,11 @@ static void note_off(aica_music_t *m,const aica_music_event_t *e) {
 }
 static void mix_change(aica_music_t *m,const aica_music_event_t *e,unsigned field,unsigned live) {
     aica_music_channel_t *c=&m->ports[e->port].channels[e->channel];
+    if(field==AICA_MIX_GROUP_GAIN) {
+        m->ports[e->port].group_gain[e->channel]=e->b;
+        dirty(m,e->port,e->channel);
+        return;
+    }
     c->mix[field]=e->b;
     if(!live) return;
     for(unsigned i=0;i<m->voice_count;i++) {
@@ -261,12 +273,14 @@ static void controller(aica_music_t *m,const aica_music_event_t *e) {
         case 38:if(!c->rpn_msb && !c->rpn_lsb) c->bend_cents=(uint8_t)(e->b>99?99:e->b);break;
         case 120:stop_channel(m,e->port,e->channel,0,0);break;
         case 121: {
-            uint8_t program=c->program,bank=c->bank;
-            channel_defaults(c);c->program=program;c->bank=bank;
+            /* Reset performance controls without replacing live notes'
+               mix with the template for future notes. */
+            c->expression=127;c->sustain=0;c->bend=0;c->modulation=0;
+            c->rpn_msb=c->rpn_lsb=127;
             for(i=0;i<m->voice_count;i++) {
                 aica_music_voice_t *v=&m->voices[i];
                 if(!v->state || v->port!=e->port || v->channel!=e->channel) continue;
-                for(unsigned j=0;j<6;j++) v->mix[j]=c->mix[j];
+                v->mix[AICA_MIX_PITCH_LFO]=0;
                 if(v->state==AICA_MUSIC_SUSTAINED) stop_voice(m,i,p->release_mode);
             }
             break;
