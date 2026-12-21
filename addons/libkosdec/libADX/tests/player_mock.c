@@ -1,6 +1,8 @@
 /* Real pthread producer and latched wake model; no DMA/device certification. */
 #include <kosdec/adx_player.h>
 #include <kos/timer.h>
+#include <kos/thread.h>
+#include <kos/dbglog.h>
 #include "player_mock.h"
 #include <pthread.h>
 #include <sched.h>
@@ -9,6 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+_Thread_local kthread_t *thd_current;
+static struct fiber_service_executor *active_executor;
+const char *mock_log;
+void dbglog(int level, const char *message) {
+    assert(level == DBG_ERROR);
+    mock_log = message;
+    errno = EIO; /* Logging must not replace the original start error. */
+}
 enum mock_failure mock_failure;
 snd_stream_callback_t mock_callback;
 void *mock_userdata;
@@ -31,6 +41,7 @@ struct fiber_service {
 struct fiber_service_executor {struct fiber_service *service;pthread_t thread;bool started;};
 static int error(void) {errno=EIO;return -1;}
 void mock_reset(void) {
+    mock_log=NULL;
     mock_failure=MOCK_OK;mock_callback=NULL;mock_userdata=NULL;mock_frames=0;
     mock_allocs=mock_starts=mock_stops=mock_joins=mock_updates=0;stopped=false;
     mock_async_error=0;mock_status_failure=false;mock_update_fields=0;
@@ -52,11 +63,15 @@ fiber_service_t *fiber_service_add(fiber_service_executor_t *e,void *stack,size_
     s->entry=fn;s->data=data;e->service=s;return s;
 }
 static void *run(void *arg) {
+    kthread_t carrier = { .flags = THD_SERVICE_EXECUTOR };
+    thd_current = &carrier;
     fiber_service_t *s=arg;fiber_service_wait(s,0);s->entry(s,s->data);
     pthread_mutex_lock(&s->lock);s->finished=true;pthread_mutex_unlock(&s->lock);return NULL;
 }
 int fiber_service_executor_start(fiber_service_executor_t *e,const void *attr) {
     (void)attr;if(mock_failure==MOCK_EXEC_START)return error();
+    if(active_executor){errno=EBUSY;return -1;}
+    active_executor=e;
     e->service->started=true;
     assert(!pthread_create(&e->thread,NULL,run,e->service));e->started=true;return 0;
 }
@@ -99,6 +114,7 @@ int fiber_service_executor_destroy(fiber_service_executor_t *e) {
            (mock_userdata && !((struct kosdec_adx_player *)mock_userdata)->pcm_enabled));
     if(e->started){fiber_service_request_stop(e->service);assert(!pthread_join(e->thread,NULL));}
     if(e->service){pthread_cond_destroy(&e->service->cond);pthread_mutex_destroy(&e->service->lock);free(e->service);}
+    if(active_executor==e) active_executor=NULL;
     free(e);++mock_joins;return 0;
 }
 int snd_stream_config_init(snd_stream_config_t *c) {

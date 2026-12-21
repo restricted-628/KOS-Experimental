@@ -1,6 +1,7 @@
 #include <kosdec/adx_player.h>
 #include <kosdec/adx_compat_service.h>
 #include "player_mock.h"
+#include <kos/thread.h>
 #include <stdalign.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -2115,18 +2116,45 @@ static void shared_worker(void) {
     fiber_service_executor_t *executor=fiber_service_executor_create();
     CHECK(executor && !kosdec_adx_worker_register(&slot,executor,stack,sizeof(stack)));
     CHECK(!fiber_service_executor_start(executor,NULL));
+    /* Init precedes binding, so reject only an unbound start. */
+    init(&f,2,false);
+    CHECK(kosdec_adx_player_start(&f.player)<0 && errno==EBUSY);
+    CHECK(mock_log && strstr(mock_log,"kosdec_adx_worker_register") &&
+          strstr(mock_log,"kosdec_adx_player_bind_worker"));
+    CHECK(!kosdec_adx_player_stop(&f.player,1000));
+    free(f.data);
+    kthread_t carrier={.flags=THD_SERVICE_EXECUTOR};
     for(int i=0;i<3;++i) {
         init(&f,2,false);
         f.config.stack=stack;
         CHECK(!kosdec_adx_player_init(&f.player,&f.stream,NULL,&f.config));
+        thd_current=&carrier;
+        CHECK(kosdec_adx_player_bind_worker(&f.player,&slot)<0 && errno==EDEADLK);
+        CHECK(!slot.owner && !f.player.shared);
+        thd_current=NULL;
         CHECK(!kosdec_adx_player_bind_worker(&f.player,&slot));
+        thd_current=&carrier;
+        CHECK(kosdec_adx_player_start(&f.player)<0 && errno==EDEADLK);
+        CHECK(f.player.info.state==KOSDEC_ADX_PLAYER_READY && !slot.job);
+        thd_current=NULL;
         CHECK(kosdec_adx_player_bind_worker(&f.player,&slot)<0 && errno==EBUSY);
         if(i==1) f.wait=true;
         CHECK(!kosdec_adx_player_start(&f.player) && !f.player.executor);
-        if(i==1) CHECK(!kosdec_adx_player_cancel_source(&f.player));
+        if(i==1) {
+            thd_current=&carrier;
+            CHECK(kosdec_adx_player_cancel_source(&f.player)<0 && errno==EDEADLK);
+            CHECK(kosdec_adx_player_stop(&f.player,1000)<0 && errno==EDEADLK);
+            CHECK(f.player.info.state==KOSDEC_ADX_PLAYER_PREFILL && slot.owner==&f.player);
+            thd_current=NULL;
+            CHECK(!kosdec_adx_player_cancel_source(&f.player));
+        }
         else {
             CHECK(!until_sound(&f));
             CHECK(info(&f).decoder==KOSDEC_ADX_DONE);
+            thd_current=&carrier;
+            CHECK(kosdec_adx_player_release_source(&f.player)<0 && errno==EDEADLK);
+            CHECK(f.player.source_bound && f.player.info.state==KOSDEC_ADX_PLAYER_SOURCE_END);
+            thd_current=NULL;
             CHECK(!kosdec_adx_player_release_source(&f.player));
         }
         CHECK(!kosdec_adx_player_stop(&f.player,1000));

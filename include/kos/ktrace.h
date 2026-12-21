@@ -38,6 +38,8 @@ unsigned kos_trace_copy(const kos_trace_t *trace, kos_trace_event_t *out,
 
 #ifdef KOS_ENABLE_TRACE
 /* Internal scheduler and IRQ entry points only. */
+struct timespec;
+void kos_trace_switch(uint32_t tid, const struct timespec *now);
 void kos_trace_record(kos_trace_kind_t kind, uint32_t value);
 #endif
 __END_DECLS

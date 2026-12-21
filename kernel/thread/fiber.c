@@ -514,7 +514,7 @@ kfiber_state_t fiber_get_state(const kfiber_t *fiber) {
     return fiber->state;
 }
 
-int fiber_snapshot(int tid, size_t first, kfiber_info_t *rows, size_t capacity) {
+int fiber_snapshot(tid_t tid, size_t first, kfiber_info_t *rows, size_t capacity) {
     if(irq_inside_int()) {
         errno = EPERM;
         return -1;

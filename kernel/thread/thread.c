@@ -590,13 +590,18 @@ static void thd_update_cpu_time(kthread_t *thd, uint64_t now) {
     thd->cpu_time.scheduled = now;
 }
 
-/* Helper function that sets a thread being scheduled */
-static inline void thd_schedule_inner(kthread_t *thd, uint64_t now) {
+/* Keep the original timer sample for microsecond tracing. Scheduler
+   deadlines and CPU accounting continue to use whole milliseconds. */
+static inline uint64_t schedule_ms(timespec_t now) {
+    return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static inline void thd_schedule_inner(kthread_t *thd, timespec_t sample) {
     thd_remove_from_runnable(thd);
 
-    thd_update_cpu_time(thd, now);
+    thd_update_cpu_time(thd, schedule_ms(sample));
 #ifdef KOS_ENABLE_TRACE
-    if(thd_current != thd) kos_trace_record(KTRACE_THREAD, thd->tid);
+    if(thd_current != thd) kos_trace_switch(thd->tid, &sample);
 #endif
 
     thd_current = thd;
@@ -649,7 +654,8 @@ static inline prio_t thd_calc_prio(const kthread_t *thd, uint32_t now) {
 void thd_schedule(bool front_of_line) {
     kthread_t *thd, *next_thd = NULL;
     prio_t prio, max_prio = INT_MAX;
-    uint64_t now = timer_ms_gettime64();
+    timespec_t sample = timer_gettimespec();
+    uint64_t now = schedule_ms(sample);
 
     /* If idle and reaper are the only things left, something is wrong. */
     assert_msg(thd_count > 2, "thd_schedule: idle tasks are the only things left\n");
@@ -709,7 +715,7 @@ void thd_schedule(bool front_of_line) {
 
     /* We should now have a runnable thread, so remove it from the
        run queue and switch to it. */
-    thd_schedule_inner(next_thd, now);
+    thd_schedule_inner(next_thd, sample);
 }
 
 /* Temporary priority boosting function: call this from within an interrupt
@@ -738,7 +744,7 @@ void thd_schedule_next(kthread_t *thd) {
         thd_add_to_runnable(thd_current, false);
     }
 
-    thd_schedule_inner(thd, timer_ms_gettime64());
+    thd_schedule_inner(thd, timer_gettimespec());
 }
 
 /* See kos/thread.h for description */
@@ -1088,7 +1094,7 @@ int thd_init(void) {
 
     /* Main thread -- the kern thread */
     thd_current = kern;
-    thd_schedule_inner(kern, timer_ms_gettime64());
+    thd_schedule_inner(kern, timer_gettimespec());
 
     /* Initialize tls */
     arch_tls_init();

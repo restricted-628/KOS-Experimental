@@ -26,6 +26,7 @@
 #define __KOS_FIBER_H
 
 #include <kos/cdefs.h>
+#include <kos/thread.h>
 __BEGIN_DECLS
 
 #include <stddef.h>
@@ -72,7 +73,7 @@ typedef struct kfiber_info {
             -1 with ESRCH for a vanished thread, EINVAL for invalid storage or
             capacity, or EPERM in interrupt context.
 */
-int fiber_snapshot(int tid, size_t first, kfiber_info_t *rows, size_t capacity);
+int fiber_snapshot(tid_t tid, size_t first, kfiber_info_t *rows, size_t capacity);
 
 /** \brief Optional execution-context state preserved by a fiber runtime. */
 typedef enum kfiber_attach_flags {

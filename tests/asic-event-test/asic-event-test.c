@@ -6,6 +6,7 @@
 
 #include <dc/asic.h>
 #include <kos/irq.h>
+#include <kos/ktrace.h>
 #include <kos/worker_thread.h>
 
 #include <errno.h>
@@ -175,6 +176,36 @@ static void other_handler(uint32_t code, void *data) {
     (void)data;
 }
 
+static unsigned trace_count;
+static kos_trace_kind_t trace_kind;
+static uint32_t trace_code;
+
+void kos_trace_record(kos_trace_kind_t kind, uint32_t value) {
+    ++trace_count;
+    trace_kind = kind;
+    trace_code = value;
+}
+
+static void test_trace(void) {
+    /* Register 2 error bits share their low byte with normal events. */
+    static const uint16_t codes[] = {
+        ASIC_EVT_PVR_RENDERDONE_VIDEO, ASIC_EVT_PVR_ISP_OUTOFMEM,
+        ASIC_EVT_PVR_STRIP_HALT, ASIC_EVT_PVR_PARAM_OUTOFMEM,
+        ASIC_EVT_PVR_OPB_OUTOFMEM, ASIC_EVT_PVR_TA_INPUT_ERR,
+        ASIC_EVT_PVR_TA_INPUT_OVERFLOW
+    };
+
+    for(size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) {
+        uint16_t code = codes[i];
+        asic_evt_set_handler(code, other_handler, NULL);
+        trace_count = 0;
+        set_pending(code);
+        dispatch(ASIC_IRQB);
+        CHECK(trace_count == 1 && trace_kind == KTRACE_PVR && trace_code == code);
+        asic_evt_remove_handler(code);
+    }
+}
+
 static void test_claim_lifecycle(void) {
     const uint16_t code = ASIC_EVT_GD_DMA_ILLADDR;
     asic_evt_status_t status;
@@ -194,8 +225,10 @@ static void test_claim_lifecycle(void) {
     CHECK(status.exclusively_claimed);
     CHECK(status.dispatches == 0);
 
+    trace_count = 0;
     set_pending(code);
     dispatch(ASIC_IRQB);
+    CHECK(trace_count == 0);
     CHECK(count == 1);
     CHECK(asic_evt_get_status(code, &status) == 0);
     CHECK(status.dispatches == 1);
@@ -354,6 +387,7 @@ int main(void) {
     memset(mmio, 0, sizeof(mmio));
     asic_init();
 
+    test_trace();
     test_claim_lifecycle();
     test_admission_and_errors();
     test_threaded_lifecycle();

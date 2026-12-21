@@ -17,17 +17,18 @@ lifecycle and naming conventions.
 * Added `cdrom/fiber-vram`, an application-fiber direct disc-to-texture-RAM
   example with a host-generated RGB565 asset, guarded VRAM allocation,
   byte-for-byte readback, cancellation drain, and render-completion fencing.
-  It uses the existing `libfiber_disc` adapter and direct GD-DMA driver, with
+  It uses the kernel `<kos/fiber_disc.h>` adapter and direct GD-DMA driver, with
   no service executor, payload staging, or BIOS fallback. Staged disc streams
   remain RAM-only. Physical-hardware validation remains outstanding.
 
-* Added optional `libfiber_disc` and an application-fiber direct-DMA example.
+* Added the optional kernel fiber-disc adapter and an application-fiber direct-DMA example.
   The existing disc worker retains hardware ownership; only the requesting
   child fiber parks. Main-fiber pumping retires the request and its callback
   before waking the child, preserving safe buffer/handle lifetimes. Includes
   bounded admission, explicit cancellation/shutdown, a no-media regression,
-  and a DMA-target example inventory. No service-executor or kernel changes;
-  stream-session/GAPS-specific cooperative adapters remain separate work.
+  and a DMA-target example inventory. The adapter does not require the
+  Service Executor. Stream-session/GAPS-specific cooperative adapters
+  remain separate work.
 
 * Removed the ambiguous legacy singleton `cdrom_stream_*` API names. Programs
   must migrate to direct stream sessions, or deliberately use the renamed

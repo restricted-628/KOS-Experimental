@@ -407,20 +407,20 @@ static void handler_irq9(irq_t source, irq_context_t *context, void *data) {
             entry = &handlers[reg][i];
 
             if((mask & BIT(i)) && entry->hdl != NULL) {
+                uint16_t code = (reg << 8) | i;
                 ++asic_evt_dispatches[reg][i];
 #ifdef KOS_ENABLE_TRACE
-                if(reg == 0) {
-                    if(i == ASIC_EVT_PVR_VBLANK_BEGIN || i == ASIC_EVT_PVR_VBLANK_END)
-                        kos_trace_record(KTRACE_VBLANK, i);
-                    else if(i == ASIC_EVT_MAPLE_DMA || i == ASIC_EVT_MAPLE_ERROR)
-                        kos_trace_record(KTRACE_MAPLE, i);
-                    else if(i <= ASIC_EVT_PVR_RENDERDONE_TSP ||
-                            (i >= ASIC_EVT_PVR_YUV_DONE && i <= ASIC_EVT_PVR_TRANSMODDONE) ||
-                            i == ASIC_EVT_PVR_DMA || i == ASIC_EVT_PVR_PTDONE)
-                        kos_trace_record(KTRACE_PVR, i);
-                }
+                if(code == ASIC_EVT_PVR_VBLANK_BEGIN || code == ASIC_EVT_PVR_VBLANK_END)
+                    kos_trace_record(KTRACE_VBLANK, code);
+                else if(code == ASIC_EVT_MAPLE_DMA || code == ASIC_EVT_MAPLE_ERROR)
+                    kos_trace_record(KTRACE_MAPLE, code);
+                else if(code <= ASIC_EVT_PVR_RENDERDONE_TSP ||
+                        (code >= ASIC_EVT_PVR_YUV_DONE && code <= ASIC_EVT_PVR_TRANSMODDONE) ||
+                        code == ASIC_EVT_PVR_DMA || code == ASIC_EVT_PVR_PTDONE ||
+                        (code >= ASIC_EVT_PVR_ISP_OUTOFMEM && code <= ASIC_EVT_PVR_TA_INPUT_OVERFLOW))
+                    kos_trace_record(KTRACE_PVR, code);
 #endif
-                entry->hdl((reg << 8) | i, entry->data);
+                entry->hdl(code, entry->data);
             }
         }
     }

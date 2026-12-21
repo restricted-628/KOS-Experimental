@@ -7,13 +7,16 @@ CC ?= cc
 CFLAGS ?= -O2
 include ../Makefile.host-test
 ROOT := ../..
-INCLUDES := -Iinclude -I$(ROOT)/kernel/arch/dreamcast/include
+INCLUDES := -Iinclude -I$(ROOT)/kernel/arch/dreamcast/include \
+            -idirafter $(ROOT)/include -DKOS_ENABLE_TRACE
 TARGET := asic-event-test
 OBJS := asic-event-test.o asic.o
 
 .PHONY: all clean test
 
 all: test
+
+$(OBJS): Makefile $(ROOT)/include/kos/ktrace.h
 
 asic.o: $(ROOT)/kernel/arch/dreamcast/hardware/asic.c asic-test-shim.h
 	$(CC) $(CFLAGS) $(INCLUDES) -include asic-test-shim.h \

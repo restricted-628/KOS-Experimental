@@ -25,6 +25,14 @@ it is a historical index, not evidence that those changes passed tests.
   select `SHZ_MEMMOVE_SMALL` by default.
 - Extend the shared host and Dreamcast move checks through 2049 bytes.
 
+## 2026-12-20 — Service Executor and tracing corrections
+
+- Reject libADX lifecycle calls on the executor carrier with `EDEADLK`
+  before changing player state. Explain how to bind a shared worker when
+  standalone playback encounters an occupied executor.
+- Include the full ASIC event code for dispatched PVR errors in system
+  traces. Reuse the scheduler's time sample for thread switch timestamps.
+
 ## 2026-12-20 — KUI developer tools and optional system tracing
 
 - Rebuild Conio, KUI, KOSH and their callers for the updated public

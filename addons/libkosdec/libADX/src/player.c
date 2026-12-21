@@ -47,12 +47,23 @@ static int flycast_discard(struct kosdec_adx_player *, int32_t, int32_t *);
 #include "adx_pitch.h"
 #include <kos/timer.h>
 #include <kos/thread.h>
+#include <kos/dbglog.h>
 #include <errno.h>
 #include <string.h>
 #define PLAYER_MAGIC UINT32_C(0x41445841)
 static bool valid(const struct kosdec_adx_player *p) {
     return p && p->magic == PLAYER_MAGIC;
 }
+/* Sleeping or joining here would also suspend the service that must
+   acknowledge retirement. Reject the call before changing player state. */
+static int check_carrier(void) {
+    if(thd_current && (thd_current->flags & THD_SERVICE_EXECUTOR)) {
+        errno = EDEADLK;
+        return -1;
+    }
+    return 0;
+}
+
 static int bad(void) { errno = EINVAL; return -1; }
 static int unsupported(void) { errno = ENOTSUP; return -1; }
 static int busy(void) { errno = EBUSY; return -1; }
@@ -111,6 +122,7 @@ static int init(struct kosdec_adx_player *p,
     struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
     struct kosdec_adx_joint_reader *joint, struct kosdec_adx_wave *wave, struct kosdec_adx_au *au, struct kosdec_adx_aiff *aiff, struct kosdec_adx_spsd *spsd,
     const struct kosdec_adx_player_config *c) {
+    if(check_carrier() < 0) return -1;
     if(!p || !c || !c->scratch || (uintptr_t)c->scratch % _Alignof(int16_t) ||
        c->sound_bytes < 64 || c->sound_bytes > SND_STREAM_BUFFER_MAX_PCM16 ||
        c->sound_bytes % 64 || c->scratch_samples < c->sound_bytes / 2 + 1 ||
@@ -233,6 +245,7 @@ static void shared_decode(fiber_service_t *self, void *data) {
 
 int kosdec_adx_worker_register(struct kosdec_adx_worker *slot,
     fiber_service_executor_t *executor, void *stack, size_t bytes) {
+    if(check_carrier() < 0) return -1;
     if(!slot || !executor || !stack || (uintptr_t)stack % 32 ||
        bytes < 16384 || bytes % 32) return bad();
     if(slot->service) return busy();
@@ -243,6 +256,7 @@ int kosdec_adx_worker_register(struct kosdec_adx_worker *slot,
 }
 
 int kosdec_adx_player_bind_worker(struct kosdec_adx_player *p, struct kosdec_adx_worker *slot) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY || p->compat_phased ||
        !slot || !slot->service || slot->stack != p->memory.stack ||
        slot->bytes != p->memory.stack_bytes) return bad();
@@ -318,8 +332,15 @@ static int start_source(struct kosdec_adx_player *p) {
         p->executor = fiber_service_executor_create();
         if(!p->executor) return failed(p,errno);
         p->worker = fiber_service_add(p->executor,p->memory.stack,p->memory.stack_bytes,decode,p);
-        if(!p->worker || fiber_service_executor_start(p->executor,NULL) < 0)
-            return failed(p,errno);
+        if(!p->worker) return failed(p,errno);
+        if(fiber_service_executor_start(p->executor,NULL) < 0) {
+            int error = errno;
+            if(error == EBUSY)
+                dbglog(DBG_ERROR, "libADX: Service Executor already reserved. "
+                       "Call kosdec_adx_worker_register() before executor startup "
+                       "and kosdec_adx_player_bind_worker() before playback.\n");
+            return failed(p,error);
+        }
     }
     p->info.state = KOSDEC_ADX_PLAYER_PREFILL;
     p->prefill_deadline = timer_ms_gettime64() + p->memory.prefill_timeout_ms;
@@ -339,6 +360,7 @@ static int start_linked_loader(const struct kosdec_adx_player *p,
     return bad();
 }
 int kosdec_adx_player_start(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY || !p->source_bound) return bad();
     if(p->compat_service && p->compat_service->servicing) return busy();
     if(start_linked_loader(p,p->producer.pipe.joint) < 0) return -1;
@@ -495,7 +517,7 @@ static int qualified_clock(const struct kosdec_adx_player *p, uint64_t generatio
 
 static int sample_time(const struct kosdec_adx_player *p, uint64_t generation,
     struct kosdec_adx_time *out) {
-    struct kosdec_adx_source_output clock;
+    struct kosdec_adx_source_output clock = {0};
     if(qualified_clock(p,generation,&clock) < 0) return -1;
     int64_t frames;
     if(display_frames(clock.source_frames,p->time_offset,&frames) < 0) return -1;
@@ -550,7 +572,7 @@ int kosdec_adx_player_get_vsync_time(struct kosdec_adx_player *p,
         errno = ENODATA;
         return -1;
     }
-    struct kosdec_adx_source_output clock;
+    struct kosdec_adx_source_output clock = {0};
     if(qualified_clock(p,generation,&clock) < 0) return -1;
     if(clock.source_output_end) return unsupported();
 
@@ -730,7 +752,7 @@ static int compat_live_time(struct kosdec_adx_player *p, struct kosdec_adx_time 
 #endif
     {
         if(!p->info.source_generation) return unsupported();
-        struct kosdec_adx_source_output clock;
+        struct kosdec_adx_source_output clock = {0};
         if(qualified_clock(p,p->info.source_generation,&clock) < 0) return -1;
         frames = (uint32_t)clock.source_frames;
         at_end = clock.source_output_end;
@@ -930,6 +952,7 @@ static void cancel_producer(struct kosdec_adx_player *p) {
 }
 
 int kosdec_adx_player_release_source(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_SOURCE_END) return bad();
     if(in_phased_dispatch(p)) return busy();
     if(p->ordinary_pcm) return unsupported();
@@ -949,6 +972,7 @@ int kosdec_adx_player_release_source(struct kosdec_adx_player *p) {
     return 0;
 }
 int kosdec_adx_player_cancel_source(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->info.state >= KOSDEC_ADX_PLAYER_FAILED) return bad();
     if(in_phased_dispatch(p)) return busy();
     if(p->ordinary_reprime_pending) return busy();
@@ -982,6 +1006,7 @@ int kosdec_adx_player_cancel_source(struct kosdec_adx_player *p) {
 static int bind_source(struct kosdec_adx_player *p,
     struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
     struct kosdec_adx_joint_reader *joint, struct kosdec_adx_wave *wave, struct kosdec_adx_au *au, struct kosdec_adx_aiff *aiff, struct kosdec_adx_spsd *spsd) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->source_bound ||
        (p->info.state != KOSDEC_ADX_PLAYER_IDLE && p->info.state != KOSDEC_ADX_PLAYER_READY)) return bad();
     if(p->flycast_pause_enabled || p->ordinary_mono_clock ||
@@ -1030,6 +1055,7 @@ static bool compat_reprime_port(const struct kosdec_adx_player *p) {
 }
 
 int kosdec_adx_compat_player_reprime(struct kosdec_adx_player *p, struct kosdec_adx_stream *stream) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || !stream) return bad();
     if(p->info.state != KOSDEC_ADX_PLAYER_STOPPED) return busy();
     if(!compat_reprime_port(p)) return unsupported();
@@ -1254,7 +1280,7 @@ static int flycast_snapshot(const struct kosdec_adx_player *p, uint64_t generati
 
 static int flycast_reanchor(struct kosdec_adx_player *p, bool include_tick) {
     if(!p->time_uses_vsync) return 0;
-    struct kosdec_adx_source_output clock;
+    struct kosdec_adx_source_output clock = {0};
     if(qualified_clock(p,p->info.source_generation,&clock) < 0) return failed(p,errno);
     float seconds = (float)compat_signed_count((uint32_t)clock.source_frames) /
         (float)p->info.sample_rate;
@@ -1761,7 +1787,7 @@ static int poll_player(struct kosdec_adx_player *p) {
 #ifdef MEDIA_ADX_RETAINED_CLOCK
         if(p->retained_pcm) ++p->retained_admissions;
         if(p->compat_playend.stop_timeout_ms && p->retained_pcm) {
-            struct kosdec_adx_source_output clock;
+            struct kosdec_adx_source_output clock = {0};
             if(!kosdec_adx_player_get_source_output(p,0,&clock)) {
                 p->compat_playend.epoch = clock.epoch;
                 p->compat_playend.session = clock.session;
@@ -1815,11 +1841,13 @@ static int poll_player(struct kosdec_adx_player *p) {
     return 0;
 }
 int kosdec_adx_player_poll(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p)) return bad();
     return p->compat_service ? busy() : poll_player(p);
 }
 
 int kosdec_adx_player_service_output(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p)) return bad();
     if(p->compat_service && p->compat_service->servicing) return busy();
     if(p->info.state == KOSDEC_ADX_PLAYER_FAILED) {
@@ -1917,7 +1945,7 @@ static bool latch_playend(struct kosdec_adx_player *p) {
        !progress.samples_complete || progress.status != KOSDEC_ADX_DONE ||
        progress.sample_rate != p->info.sample_rate)
         return false;
-    struct kosdec_adx_source_output clock;
+    struct kosdec_adx_source_output clock = {0};
     if(single) {
         /* The producer has published DONE and cannot mutate its terminal
            stream. Its emitted count includes any complete repeat traversals.
@@ -1944,7 +1972,7 @@ static bool latch_playend(struct kosdec_adx_player *p) {
 
 static int finish_playend(struct kosdec_adx_player *p) {
     struct kosdec_adx_playend *end = &p->compat_playend;
-    struct kosdec_adx_source_output clock;
+    struct kosdec_adx_source_output clock = {0};
     bool retrying = p->info.state == KOSDEC_ADX_PLAYER_STOPPING;
     if(retrying) {
         if(kosdec_adx_player_get_source_output(p,end->generation,&clock) < 0) {
@@ -1989,6 +2017,7 @@ static bool compat_channel_limit_rejected(const struct kosdec_adx_player *p) {
 }
 
 static int compat_dispatch(void *context, enum kosdec_adx_compat_state state) {
+    if(check_carrier() < 0) return -1;
     struct kosdec_adx_player *p = context;
     if(state == KOSDEC_ADX_COMPAT_PLAYEND)
         return 0;
@@ -2237,6 +2266,7 @@ static int compat_detach(void *context) {
 
 static int bind_compat_player(struct kosdec_adx_compat_service *service, unsigned slot,
                               struct kosdec_adx_player *p, bool phased) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || p->info.state != KOSDEC_ADX_PLAYER_READY || !p->source_bound)
         return bad();
     if(p->compat_service)
@@ -2342,6 +2372,7 @@ int kosdec_adx_compat_player_is_completed(const struct kosdec_adx_player *p, boo
 
 static int replace_compat(struct kosdec_adx_player *stopped, struct kosdec_adx_player *next,
                           bool in_service) {
+    if(check_carrier() < 0) return -1;
     if(!valid(stopped) || !valid(next) || !stopped->compat_service ||
        stopped->info.state != KOSDEC_ADX_PLAYER_STOPPED ||
        next->info.state != KOSDEC_ADX_PLAYER_READY || !next->source_bound)
@@ -2388,6 +2419,7 @@ int media_adx_player_replace_compat_in_service(struct kosdec_adx_player *stopped
 }
 
 int media_adx_player_start_compat_in_service(struct kosdec_adx_player *p) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || !in_phased_dispatch(p) ||
        p->info.state != KOSDEC_ADX_PLAYER_READY || !p->source_bound)
         return bad();
@@ -2891,6 +2923,7 @@ int kosdec_adx_player_dispatch_error(struct kosdec_adx_player *p) {
     return 1;
 }
 int kosdec_adx_player_stop(struct kosdec_adx_player *p, uint32_t timeout_ms) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || !timeout_ms) return bad();
     if(in_phased_dispatch(p)) return busy();
     if(p->compat_service) {
@@ -2904,6 +2937,7 @@ int kosdec_adx_player_stop(struct kosdec_adx_player *p, uint32_t timeout_ms) {
 }
 
 int media_adx_player_stop_compat_in_service(struct kosdec_adx_player *p, uint32_t timeout_ms) {
+    if(check_carrier() < 0) return -1;
     if(!valid(p) || !timeout_ms || !in_phased_dispatch(p)) return bad();
     p->compat_playend = (struct kosdec_adx_playend){0};
     return stop_player(p,timeout_ms);

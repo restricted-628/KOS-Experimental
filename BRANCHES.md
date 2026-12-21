@@ -19,7 +19,7 @@ Each name opens that branch's own scope, dependencies and limits.
 
 | Branch | Role | Description |
 | --- | --- | --- |
-| [`addon/fiber-disc`](https://github.com/restricted-628/KallistiOS/blob/addon/fiber-disc/BRANCH.md) | Integrated addon topic | Optional libfiber_disc adapter over the public fiber/event and asynchronous direct-disc request APIs, carried on an integrated fork snapshot. |
+| [`addon/fiber-disc`](https://github.com/restricted-628/KallistiOS/blob/addon/fiber-disc/BRANCH.md) | Historical addon topic | On master the optional [fiber-disc adapter](include/kos/fiber_disc.h) is part of the Dreamcast kernel. |
 | [`addon/fiber-service-sh4zam`](https://github.com/restricted-628/KallistiOS/blob/addon/fiber-service-sh4zam/BRANCH.md) | Complete SDK bundle | One integrated checkout whose sole fiber provider is libfiber_sh4zam, including the Fiber Service Executor. |
 | [`addon/graphics-extraction`](https://github.com/restricted-628/KallistiOS/blob/addon/graphics-extraction/BRANCH.md) | Extraction in progress | Ownership manifest and audit for a future shared 2D/3D graphics addon, not a finished independent library. |
 | [`fork/direct-disc-convenience`](https://github.com/restricted-628/KallistiOS/blob/fork/direct-disc-convenience/BRANCH.md) | Fork-policy snapshot | Integrated direct-access routing and migration work, including explicit BIOS APIs and GAPS/BBA/loader ownership. |

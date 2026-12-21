@@ -490,7 +490,9 @@ $(BUILD)/host-test/service: tests/service.c tests/stream_fixture.h tests/profile
 $(BUILD)/sanitize/service: tests/service.c tests/stream_fixture.h tests/profile_vectors.h tests/memory_vectors.h $(BUILD)/sanitize/libADX-test.a $(HEADERS)
 	$(HOST_CC) $(SAN_CFLAGS) $(STRICT) -pthread -Iinclude $< $(BUILD)/sanitize/libADX-test.a -lm -o $@
 
-PLAYER_TEST_DEPS = tests/player.c tests/player_mock.c tests/player_mock.h tests/player_include/kos/fiber_service.h tests/player_include/kos/timer.h tests/player_include/dc/sound/stream.h tests/stream_fixture.h tests/profile_vectors.h src/player.c
+PLAYER_TEST_DEPS = tests/player.c tests/player_mock.c tests/player_mock.h \
+    tests/player_include/kos/thread.h tests/player_include/kos/dbglog.h \
+    tests/player_include/kos/fiber_service.h tests/player_include/kos/timer.h tests/player_include/dc/sound/stream.h tests/stream_fixture.h tests/profile_vectors.h src/player.c
 $(BUILD)/host-test/player: $(PLAYER_TEST_DEPS) $(BUILD)/host-test/libADX-test.a $(HEADERS)
 	$(HOST_CC) $(HOST_CFLAGS) $(STRICT) -pthread -Itests/player_include -Iinclude tests/player.c tests/player_mock.c src/player.c $(BUILD)/host-test/libADX-test.a -lm -o $@
 

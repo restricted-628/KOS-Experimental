@@ -40,12 +40,23 @@ int kos_trace_stop(kos_trace_t *t) {
     return 0;
 }
 
-static inline void record(kos_trace_kind_t kind, uint32_t value) {
+static inline void record(kos_trace_kind_t kind, uint32_t value,
+                          const timespec_t *now) {
     kos_trace_t *t = active;
     if(!t) return;
 
+    uint64_t usec = now ? (uint64_t)now->tv_sec * 1000000 + now->tv_nsec / 1000
+                        : timer_us_gettime64();
+    /* A scheduler poll callback can mark the trace after the time sample.
+       Preserve ring chronology, including when capacity is one. */
+    if(now && t->used) {
+        unsigned last = t->next ? t->next - 1 : t->capacity - 1;
+        if(usec < t->events[last].usec)
+            usec = t->events[last].usec;
+    }
+
     kos_trace_event_t *e = &t->events[t->next];
-    e->usec = timer_us_gettime64();
+    e->usec = usec;
     e->tid = kind == KTRACE_THREAD ? (int)value : thd_current ? thd_current->tid : 0;
     e->kind = kind;
     e->value = value;
@@ -57,13 +68,18 @@ static inline void record(kos_trace_kind_t kind, uint32_t value) {
 #ifdef KOS_ENABLE_TRACE
 void kos_trace_record(kos_trace_kind_t kind, uint32_t value) {
     irq_disable_scoped();
-    record(kind, value);
+    record(kind, value, NULL);
+}
+
+void kos_trace_switch(uint32_t tid, const timespec_t *now) {
+    irq_disable_scoped();
+    record(KTRACE_THREAD, tid, now);
 }
 #endif
 
 void kos_trace_mark(uint32_t tag) {
     irq_disable_scoped();
-    record(KTRACE_USER, tag);
+    record(KTRACE_USER, tag, NULL);
 }
 
 unsigned kos_trace_copy(const kos_trace_t *t, kos_trace_event_t *out,

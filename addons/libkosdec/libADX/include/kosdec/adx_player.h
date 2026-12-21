@@ -205,7 +205,8 @@ struct kosdec_adx_player {
     } ordinary_halves[2];
 };
 /* All player APIs are serialized on one ordinary owner thread, not an IRQ,
-   callback or shared fiber carrier. The producer owns the source
+   callback or shared fiber carrier. Lifecycle calls from a Service Executor
+   return -1 with EDEADLK before changing ownership. The producer owns the source
    unless the caller explicitly selects the synchronous compatibility binding.
    Application initializes the sound stream system with adequate limits BEFORE
    start, and retains global sound resources; player never init/shuts down sound.
@@ -268,6 +269,8 @@ int kosdec_adx_player_bind_worker(struct kosdec_adx_player *, struct kosdec_adx_
 
 /* Begin prefill on the bound service, the phased owner or, for standalone
    playback, a private executor when no other executor is running.
+   An unbound asynchronous start returns EBUSY if the carrier is reserved.
+   Register a worker before executor startup and bind after player init.
    Poll rejects effective output below8000Hz with ENOTSUP before sound allocation;
    low-rate sources need an explicit in-range output override.
    On failure call stop to retire any partially acquired resources. */

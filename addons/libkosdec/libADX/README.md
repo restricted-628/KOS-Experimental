@@ -576,7 +576,14 @@ Source release waits for this job to retire. Successful player stop releases
 the slot for another player. Keep the slot and stack live through executor
 destruction. Stop all bound players before destroying the executor. On a
 timeout retain storage and retry. Without a binding the asynchronous player
-starts a standalone executor and can fail with `EBUSY` if one already runs.
+starts a standalone executor. If the carrier is already reserved, start
+reports `EBUSY` and logs the binding instructions. Stop the failed player
+before reinitializing it. Initialization alone cannot detect a missing
+binding because the application binds the worker afterward.
+
+Keep lifecycle calls on the ordinary owner thread. A call from any service
+on the carrier can block the decoder it needs to retire. The player rejects
+these calls with `EDEADLK` before changing state. Retry on the owner thread.
 
 Phased compatibility playback uses the owner thread instead. Leave the
 worker unbound and call `kosdec_adx_compat_exec_vsync` from the owner for
