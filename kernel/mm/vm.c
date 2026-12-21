@@ -899,12 +899,13 @@ int vm_pin_release(vm_pin_t *p) {
 }
 
 /* Both providers use the same reservation, charge and replacement rules. */
-static int vm_open_source(vm_space_t *s, const char *path, kos_blockdev_t *dev,
+static int vm_open_source(vm_space_t *s, const char *path, file_t *source,
+                          kos_blockdev_t *dev,
                           bool swap, const vm_file_options_t *options,
                           vm_file_t **result) {
     if(vm_caller() < 0)
         return -1;
-    if(!s || (!path && !dev) || !options || !result || !options->bytes ||
+    if(!s || (!path && !source && !dev) || !options || !result || !options->bytes ||
        !options->resident_limit)
         return vm_error(EINVAL);
     vm_file_options_t o = *options;
@@ -946,7 +947,12 @@ static int vm_open_source(vm_space_t *s, const char *path, kos_blockdev_t *dev,
     f->device = dev;
     f->swap = swap;
     if(!dev) {
-        f->fd = fs_open(path, O_RDONLY);
+        if(source) {
+            f->fd = *source;
+            *source = FILEHND_INVALID;
+        }
+        else
+            f->fd = fs_open(path, O_RDONLY);
         if(f->fd == FILEHND_INVALID) {
             int error = errno;
             free(f);
@@ -1014,7 +1020,12 @@ fail: {
 
 int vm_file_open(vm_space_t *s, const char *path,
                  const vm_file_options_t *options, vm_file_t **result) {
-    return vm_open_source(s, path, NULL, false, options, result);
+    return vm_open_source(s, path, NULL, NULL, false, options, result);
+}
+
+int vm_file_open_image(vm_space_t *s, file_t *source,
+                       const vm_file_options_t *options, vm_file_t **result) {
+    return vm_open_source(s, NULL, source, NULL, false, options, result);
 }
 
 int vm_file_open_blockdev(vm_space_t *s, kos_blockdev_t *dev,
@@ -1022,7 +1033,7 @@ int vm_file_open_blockdev(vm_space_t *s, kos_blockdev_t *dev,
                           vm_backing_mode_t mode, vm_file_t **result) {
     if(mode != VM_BACKING_SWAP && mode != VM_BACKING_WRITEBACK)
         return vm_error(EINVAL);
-    return vm_open_source(s, NULL, dev, mode == VM_BACKING_SWAP, options, result);
+    return vm_open_source(s, NULL, NULL, dev, mode == VM_BACKING_SWAP, options, result);
 }
 
 static uint64_t page_sector(vm_file_t *f, size_t page) {

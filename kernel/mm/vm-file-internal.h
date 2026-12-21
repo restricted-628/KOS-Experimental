@@ -86,6 +86,10 @@ static inline bool vm_direct(uint32_t address) {
     return address >= 0x80000000u && address < 0xa0000000u;
 }
 
+/* Transfer the validated open descriptor. On early error the caller
+   still owns it if and only if *source != FILEHND_INVALID. */
+int vm_file_open_image(vm_space_t *s, file_t *source,
+                       const vm_file_options_t *options, vm_file_t **result);
 int vm_caller(void);
 void vm_demand_error(vm_file_t *file, int error);
 int vm_file_load(vm_file_t *file, size_t page, struct vm_demand *reader,

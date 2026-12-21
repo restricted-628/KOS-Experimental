@@ -21,6 +21,16 @@ typedef struct {
     vm_file_options_t options;
 } vm_process_paging_t;
 
+#define VM_PROCESS_SHARED 0x11000000u
+
+/** Borrow ready pages of a read-only VM file at VM_PROCESS_SHARED.
+    Keep the file open across launch and return. Zero private_pages forbids
+    writes. Otherwise reserve this many private copies for first stores. */
+typedef struct {
+    vm_file_t *file;
+    size_t first, count, private_pages;
+} vm_process_shared_t;
+
 /** Flat SH-4 image. Code starts at VM_PROCESS_CODE, data at VM_PROCESS_DATA.
     All image pointers are borrowed kernel pointers. The user receives only
     the argument in r4, data address in r5, and initial stack pointer in r15. */
@@ -59,6 +69,22 @@ typedef struct {
     launch error. On return 0, inspect result.exception before using status.
     The application must preserve the default MMU and IRQ handlers. */
 int vm_process_run(const vm_process_image_t *image, vm_process_result_t *result);
+/** Flat launch with a pinned file view. The private demand range, if
+    present, must end before the shared view. */
+int vm_process_run_shared(const vm_process_image_t *image,
+                          const vm_process_shared_t *view, vm_process_result_t *result);
+
+/** Static little-endian SH-4 ET_EXEC on direct ISO. Text uses the file
+    pager instead of image.paging. Data, BSS and stack are private. */
+typedef struct {
+    const char *path;
+    size_t stack_bytes, resident_limit, budget_bytes;
+    uint32_t argument;
+    const vm_process_shared_t *shared;
+} vm_process_elf_t;
+
+int vm_process_run_elf(const vm_process_elf_t *program, vm_process_result_t *result);
+
 /** Copy a live process by carrier thread ID. Returns 1 if found, 0 if absent. */
 int vm_process_snapshot(int tid, vm_process_info_t *out);
 __END_DECLS
