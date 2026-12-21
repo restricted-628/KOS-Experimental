@@ -84,6 +84,24 @@ int main(void) {
         assert(exact.data[i] == 248);
     vq_texture_free(&exact);
 
+    /* Quantized centroids leave one empty slot after the first update.
+       Splitting the worst fit brings all four entries back into use. */
+    static const uint8_t rb[16][2] = {
+        {19,17}, {25,7}, {8,0}, {23,15}, {6,3}, {30,14}, {26,1}, {17,2},
+        {30,19}, {0,20}, {3,10}, {15,2}, {25,16}, {4,8}, {27,19}, {31,15}
+    };
+    for (unsigned i = 0; i < 64; ++i) {
+        unsigned block = (i/16)*4 + (i%8)/2;
+        tile[i*3] = rb[block][0];
+        tile[i*3+1] = 0;
+        tile[i*3+2] = rb[block][1];
+    }
+    o.entries = 4;
+    vq_texture_t split = {0};
+    assert(!vq_encode_runtime(&image, 1, &o, &split));
+    assert(split.fit.used_entries == 4 && split.fit.weighted_rms < 3.3f);
+    vq_texture_free(&split);
+
     static uint8_t rgb[340*3+4], alpha[342];
     for (unsigned i = 0; i < 341; ++i) {
         rgb[1+3*i] = (uint8_t)(i*11);

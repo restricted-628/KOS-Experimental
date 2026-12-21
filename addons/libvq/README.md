@@ -86,7 +86,9 @@ Initialize `vq_training_t` with `vq_training_init` and pass its address in
 
 Gains of 0.0001–1024 apply before squaring. Unit band gains preserve the
 spatial squared distance. Fitting scores quantized hardware colors and
-retains the best book and its matching indices. Exact fits and unchanged
+retains the best book and its matching indices. When a slot empties, the
+next update tries a poorly represented block from a cluster with multiple
+members. Duplicate packed colors are skipped. Exact fits and unchanged
 books can finish early. Read `fit.iterations`, `fit.used_entries` and
 `fit.weighted_rms` from the result. To compare differently weighted runs,
 enable `measure_rms` and compare `rms` in decoded 8-bit channel units.
@@ -130,7 +132,7 @@ to pass every level largest first through 1×1. Rectangles require
 encoder for YUV422, paletted, grouped or filtered asset processing.
 
 Encoding is synchronous and uses main RAM. Budget 18 bytes per 2×2 block
-including indices, plus the physical book and about 156 bytes per training
+including indices, plus the physical book and about 164 bytes per training
 entry. A 1024×1024 mip chain needs about 6.1 MiB beyond the inputs. Each
 assignment pass can compare every block against every entry. Prefer offline
 encoding for large static images. Success returns a 32-byte-aligned payload

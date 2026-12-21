@@ -73,6 +73,9 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-20 — libVQ texture encoding
 
+- Refill empty iterative codebook entries from poorly represented blocks.
+  Stop SH-4 distance comparisons once a candidate cannot win.
+
 - Add optional RGB and YIQ fitting with adjustable color and frequency
   weights, iteration limits and relative convergence to libVQ and both
   pvrtex tools. Existing encodes retain their default trainers.

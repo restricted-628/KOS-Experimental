@@ -2,6 +2,7 @@
  * Train against the colors the PVR can actually store. */
 #include "vq_internal.h"
 #include <errno.h>
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef __sh__
@@ -15,6 +16,8 @@
 typedef struct {
     float feature[16];
     uint32_t sum[16], hits;
+    float worst;
+    size_t farthest;
     uint8_t packed[8], color[16];
 } center_t;
 
@@ -53,13 +56,19 @@ static void transform(const uint8_t *src, const vq_training_t *t,
     }
 }
 
-static float distance(const float *x, const float *y, unsigned channels) {
+static float distance(const float *x, const float *y, unsigned channels, float limit) {
     float error = 0;
     for (unsigned c = 0; c < channels; ++c, x += 4, y += 4) {
         float a = x[0]-y[0], b = x[1]-y[1], u = x[2]-y[2], v = x[3]-y[3];
 #ifdef __sh__
         error += shz_mag_sqr4f(a, b, u, v);
+        /* Each remaining channel contributes nonnegative error.
+           A tie keeps the earlier entry. */
+        if (error >= limit)
+            break;
 #else
+        /* The host benefits from a branchless inner loop. */
+        (void)limit;
         error += a*a + b*b + u*u + v*v;
 #endif
     }
@@ -83,6 +92,41 @@ static void pack(center_t *center, const uint8_t *src, vq_format_t format) {
         center->packed[2*i] = (uint8_t)word;
         center->packed[2*i+1] = (uint8_t)(word >> 8);
     }
+}
+
+/* Split the worst represented clusters without allocating a per-block
+ * error array. Use each donor once per pass and skip duplicate packed seeds. */
+static bool refill(center_t *centers, unsigned active, const uint8_t *pixels,
+                   vq_format_t format) {
+    bool changed = false;
+    for (unsigned i = 0; i < active; ++i) {
+        if (centers[i].hits)
+            continue;
+        for (;;) {
+            center_t *donor = NULL;
+            for (unsigned j = 0; j < active; ++j) {
+                center_t *c = &centers[j];
+                if (c->hits > 1 && c->worst > 0 && (!donor || c->worst > donor->worst))
+                    donor = c;
+            }
+            if (!donor)
+                return changed;
+            donor->worst = 0;
+            center_t seed;
+            pack(&seed, pixels + 16*donor->farthest, format);
+            unsigned j;
+            for (j = 0; j < active; ++j)
+                if ((j < i || centers[j].hits) && !memcmp(seed.packed, centers[j].packed, 8))
+                    break;
+            if (j == active) {
+                memcpy(centers[i].packed, seed.packed, sizeof(seed.packed));
+                memcpy(centers[i].color, seed.color, sizeof(seed.color));
+                changed = true;
+                break;
+            }
+        }
+    }
+    return changed;
 }
 
 static bool valid_training(const vq_training_t *t) {
@@ -140,6 +184,7 @@ int vq_fit_blocks(const uint8_t *pixels, size_t n, vq_format_t format,
             transform(c->color, training, channels, c->feature);
             memset(c->sum, 0, sizeof(c->sum));
             c->hits = 0;
+            c->worst = 0;
         }
         float error = 0, correction = 0;
         uint64_t sse = 0;
@@ -148,9 +193,9 @@ int vq_fit_blocks(const uint8_t *pixels, size_t n, vq_format_t format,
             float point[16];
             transform(src, training, channels, point);
             unsigned closest = 0;
-            float best = distance(point, centers[0].feature, channels);
+            float best = distance(point, centers[0].feature, channels, FLT_MAX);
             for (unsigned j = 1; j < active && best; ++j) {
-                float d = distance(point, centers[j].feature, channels);
+                float d = distance(point, centers[j].feature, channels, best);
                 if (d < best) {
                     best = d;
                     closest = j;
@@ -158,6 +203,10 @@ int vq_fit_blocks(const uint8_t *pixels, size_t n, vq_format_t format,
             }
             center_t *c = &centers[closest];
             ++c->hits;
+            if (best > c->worst) {
+                c->worst = best;
+                c->farthest = i;
+            }
             labels[i] = (uint8_t)(base+closest);
             for (unsigned k = 0; k < 16; ++k)
                 c->sum[k] += src[k];
@@ -205,6 +254,8 @@ int vq_fit_blocks(const uint8_t *pixels, size_t n, vq_format_t format,
             pack(c, mean, format);
             changed |= memcmp(book + 8*j, c->packed, 8) != 0;
         }
+        if (stats->used_entries < active)
+            changed |= refill(centers, active, pixels, format);
         ++stats->iterations;
         if (!changed)
             break;
