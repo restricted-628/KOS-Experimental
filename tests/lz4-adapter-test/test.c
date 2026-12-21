@@ -152,7 +152,7 @@ static void complete(pvr_chunk_asset_lz4_job_t *job, void *data) {
     }
 }
 
-static void service_test(int mode, bool stop) {
+static void service_test(int mode, bool stop, bool shared) {
     /* 0: success, 1: integrity failure, 2: queued cancellation,
        3: partial decode interrupted by executor stop, 4: callback requeue. */
     pvr_chunk_asset_section_t section = fixture(100, false);
@@ -160,8 +160,10 @@ static void service_test(int mode, bool stop) {
     uint8_t stack[64], destinations[5][100];
     pvr_chunk_asset_lz4_job_t *jobs[5];
     size_t count = mode == 4 ? 5 : 4;
-    pvr_chunk_asset_lz4_service_t *service = pvr_chunk_asset_lz4_service_create(
-        &executor, stack, sizeof(stack), 4, mode == 3 ? 7 : 100);
+    static uint32_t arena[131076 / 4];
+    pvr_chunk_asset_lz4_service_t *service = pvr_chunk_asset_lz4_service_create_with_scratch(
+        &executor, stack, sizeof(stack), 4, mode == 3 ? 7 : 100,
+        shared ? arena : NULL, shared ? sizeof(arena) : 0);
     assert(service);
     service->entry_started = true;
     callbacks = previous_callbacks = 0;
@@ -172,8 +174,11 @@ static void service_test(int mode, bool stop) {
     if(mode == 1)
         section.decoded_crc32 ^= 1;
     for(size_t i = 0; i < count; ++i) {
-        jobs[i] = pvr_chunk_asset_lz4_job_create(&section, destinations[i],
-                                               100, NULL, complete, NULL);
+        size_t calls = test_alloc_calls;
+        jobs[i] = pvr_chunk_asset_lz4_job_create_for_service(
+            shared ? service : NULL, &section, destinations[i], 100, NULL,
+            NULL, complete, NULL);
+        assert(test_alloc_calls - calls == (shared ? 3u : 5u));
         assert(jobs[i]);
         if(i == 4) {
             errno = 0;
@@ -323,7 +328,7 @@ static void running_cancel_test(void) {
     puts("LZ4 running cancel/callback retirement test passed");
 }
 
-static void dictionary_test(bool linked) {
+static void dictionary_test(bool linked, bool shared) {
     static uint8_t dictionary_bytes[4096];
     uint32_t random = 12345;
     for(size_t i = 0; i < sizeof(dictionary_bytes); ++i) {
@@ -367,8 +372,10 @@ static void dictionary_test(bool linked) {
     pvr_chunk_asset_lz4_limits_t limits = {
         requirements.block_bytes, requirements.scratch_bytes, !linked
     };
-    pvr_chunk_asset_lz4_state_t *state = pvr_chunk_asset_lz4_state_create_with_limits(
-        &section, output + 1, sizeof(plain), &dict, &limits);
+    static uint32_t dictionary_arena[262148 / 4];
+    pvr_chunk_asset_lz4_state_t *state = pvr_chunk_asset_lz4_state_create_with_scratch(
+        &section, output + 1, sizeof(plain), &dict, &limits,
+        shared ? dictionary_arena : NULL, shared ? requirements.scratch_bytes : 0);
     assert(state);
     size_t calls = test_alloc_calls;
     test_alloc_fail_at = calls + 1;
@@ -564,22 +571,26 @@ static void requirements_error_test(void) {
 
 #include "frame-cases.h"
 #include "block-cases.h"
+#include "workspace-cases.h"
 
 int main(void) {
+    workspace_cases();
     block_cases();
     allocation_test(false, 100, 7);
     allocation_test(true, 100, 7);
     allocation_test(false, sizeof(plain), 8192);
     allocation_test(true, sizeof(plain), 8192);
-    for(int mode = 0; mode < 3; ++mode) {
-        service_test(mode, false);
-        service_test(mode, true);
+    for(int shared = 0; shared <= 1; ++shared) {
+        for(int mode = 0; mode < 3; ++mode) {
+            service_test(mode, false, shared);
+            service_test(mode, true, shared);
+        }
+        service_test(3, true, shared);
+        service_test(4, false, shared);
+        dictionary_test(false, shared);
+        dictionary_test(true, shared);
     }
-    service_test(3, true);
-    service_test(4, false);
     running_cancel_test();
-    dictionary_test(false);
-    dictionary_test(true);
     requirements_error_test();
     for(unsigned linked = 0; linked <= 1; ++linked) {
         limits_test(LZ4F_max64KB, 65536, linked);

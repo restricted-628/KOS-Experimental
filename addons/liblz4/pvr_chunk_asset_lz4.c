@@ -9,6 +9,7 @@
 /* Error classification is a static API of the pinned LZ4 release. */
 #define LZ4F_STATIC_LINKING_ONLY
 #include <lz4frame.h>
+#include "lz4_frame_internal.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -20,12 +21,16 @@ struct pvr_chunk_asset_lz4_state {
     pvr_chunk_asset_section_t section;
     uint8_t *destination;
     LZ4F_dctx *context;
+    uint8_t *scratch;
+    size_t remaining;
+    pvr_chunk_asset_lz4_dictionary_t dictionary;
     size_t source_offset;
     size_t output_offset;
     size_t hint;
     uint32_t crc;
     int error;
     bool complete;
+    bool loader_crc;
 };
 
 /* Reflected CRC-32. Each additional index bit XORs its contribution
@@ -56,18 +61,6 @@ static uint32_t crc32_update(uint32_t crc, const void *data, size_t size) {
     return crc;
 }
 
-static int ranges_overlap(const void *left, size_t left_size,
-                          const void *right, size_t right_size) {
-    uintptr_t left_start = (uintptr_t)left;
-    uintptr_t right_start = (uintptr_t)right;
-
-    if(left_start > UINTPTR_MAX - left_size ||
-       right_start > UINTPTR_MAX - right_size)
-        return -1;
-    return left_start < right_start + right_size &&
-           right_start < left_start + left_size;
-}
-
 static int state_fail(pvr_chunk_asset_lz4_state_t *state, int error) {
     state->error = error;
     errno = error;
@@ -96,13 +89,31 @@ static int validate_section(const pvr_chunk_asset_section_t *section,
     return 0;
 }
 
+static int validate_buffers(const pvr_chunk_asset_section_t *section,
+                            void *destination, size_t bytes,
+                            const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
+    if(validate_section(section, dictionary) < 0)
+        return -1;
+    if(!destination || bytes != section->decoded_bytes) {
+        errno = EINVAL;
+        return -1;
+    }
+    int overlap = ranges_overlap(section->stored_data, section->stored_bytes,
+                                 destination, bytes);
+    if(overlap) {
+        errno = overlap < 0 ? EOVERFLOW : EINVAL;
+        return -1;
+    }
+    return 0;
+}
+
 /* Keep sizing tied to the pinned upstream dstage_init implementation. Never
    infer an opaque context size; the public estimate covers scratch only. */
 static int read_header(LZ4F_dctx *context,
                        const pvr_chunk_asset_section_t *section,
                        const pvr_chunk_asset_lz4_dictionary_t *dictionary,
                        pvr_chunk_asset_lz4_requirements_t *requirements,
-                       size_t *header_bytes) {
+                       size_t *header_bytes, LZ4F_frameInfo_t *frame) {
     LZ4F_frameInfo_t info = LZ4F_INIT_FRAMEINFO;
     size_t input_bytes = section->stored_bytes;
     size_t block_bytes;
@@ -133,6 +144,8 @@ static int read_header(LZ4F_dctx *context,
                          (info.blockMode == LZ4F_blockLinked ? 131072u : 0),
         .independent_blocks = info.blockMode == LZ4F_blockIndependent
     };
+    if(frame)
+        *frame = info;
     *header_bytes = input_bytes;
     return 0;
 }
@@ -159,7 +172,7 @@ int pvr_chunk_asset_lz4_get_requirements(
         return -1;
     }
     status = read_header(context, section, dictionary, requirements,
-                         &header_bytes);
+                         &header_bytes, NULL);
     error = errno;
     LZ4F_freeDecompressionContext(context);
     if(status < 0)
@@ -167,26 +180,55 @@ int pvr_chunk_asset_lz4_get_requirements(
     return status;
 }
 
+/* The pinned codec allocates its small context first. Only the active
+   decoder enters dstage_init and claims its two byte buffers. No shared
+   bytes are touched by preparing or cancelling another queued job. */
+static void *arena_alloc(void *opaque, size_t bytes) {
+    pvr_chunk_asset_lz4_state_t *state = opaque;
+    if(!state->context)
+        return malloc(bytes);
+    if(bytes > state->remaining)
+        return NULL;
+    void *result = state->scratch;
+    state->scratch += bytes;
+    state->remaining -= bytes;
+    return result;
+}
+
+static void arena_free(void *opaque, void *ptr) {
+    pvr_chunk_asset_lz4_state_t *state = opaque;
+    if(ptr == state->context)
+        free(ptr);
+}
+
 pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t destination_bytes,
     const pvr_chunk_asset_lz4_dictionary_t *dictionary,
     const pvr_chunk_asset_lz4_limits_t *limits) {
+    return pvr_chunk_asset_lz4_state_create_with_scratch(
+        section, destination, destination_bytes, dictionary, limits, NULL, 0);
+}
+
+pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
+    const pvr_chunk_asset_lz4_limits_t *limits,
+    void *scratch, size_t scratch_bytes) {
     pvr_chunk_asset_lz4_state_t *state;
     pvr_chunk_asset_lz4_requirements_t requirements;
     size_t result;
-    int overlap;
 
-    if(validate_section(section, dictionary) < 0)
+    if(validate_buffers(section, destination, destination_bytes, dictionary) < 0)
         return NULL;
-    if(!destination || destination_bytes != section->decoded_bytes) {
+    if((!scratch && scratch_bytes) || (scratch && (!scratch_bytes ||
+       ((uintptr_t)scratch & 3) ||
+       ranges_overlap(scratch, scratch_bytes, destination, destination_bytes) ||
+       ranges_overlap(scratch, scratch_bytes, section->stored_data, section->stored_bytes) ||
+       (section->dictionary_id && ranges_overlap(scratch, scratch_bytes,
+                                                 dictionary->data, dictionary->size))))) {
         errno = EINVAL;
-        return NULL;
-    }
-    overlap = ranges_overlap(section->stored_data, section->stored_bytes,
-                             destination, destination_bytes);
-    if(overlap) {
-        errno = overlap < 0 ? EOVERFLOW : EINVAL;
         return NULL;
     }
     state = calloc(1, sizeof(*state));
@@ -197,15 +239,21 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
     state->section = *section;
     state->destination = destination;
     state->crc = UINT32_MAX;
-    result = LZ4F_createDecompressionContext(&state->context, LZ4F_VERSION);
-    if(LZ4F_isError(result)) {
+    LZ4F_CustomMem memory = LZ4F_defaultCMem;
+    if(scratch) {
+        state->scratch = scratch;
+        state->remaining = scratch_bytes;
+        memory = (LZ4F_CustomMem){arena_alloc, NULL, arena_free, state};
+    }
+    state->context = LZ4F_createDecompressionContext_advanced(memory, LZ4F_VERSION);
+    if(!state->context) {
         free(state);
-        errno = frame_errno(result);
+        errno = ENOMEM;
         return NULL;
     }
 
     if(read_header(state->context, section, dictionary, &requirements,
-                    &state->source_offset) < 0) {
+                    &state->source_offset, NULL) < 0) {
         int error = errno;
 
         LZ4F_freeDecompressionContext(state->context);
@@ -213,16 +261,22 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
         errno = error;
         return NULL;
     }
-    if(limits &&
-       ((limits->max_block_bytes &&
-         requirements.block_bytes > limits->max_block_bytes) ||
-        (limits->max_scratch_bytes &&
-         requirements.scratch_bytes > limits->max_scratch_bytes) ||
-        (limits->require_independent_blocks && !requirements.independent_blocks))) {
+    bool exceeds_limits = limits &&
+        ((limits->max_block_bytes && requirements.block_bytes > limits->max_block_bytes) ||
+         (limits->max_scratch_bytes && requirements.scratch_bytes > limits->max_scratch_bytes) ||
+         (limits->require_independent_blocks && !requirements.independent_blocks));
+    if(exceeds_limits || (scratch && requirements.scratch_bytes > scratch_bytes)) {
         LZ4F_freeDecompressionContext(state->context);
         free(state);
         errno = EFBIG;
         return NULL;
+    }
+
+    if(scratch) {
+        if(section->dictionary_id)
+            state->dictionary = *dictionary;
+        state->hint = 1;
+        return state;
     }
 
     /* getFrameInfo() admits the header but leaves allocation to dstage_init.
@@ -294,16 +348,17 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
 
         if(output_bytes > budget_left)
             output_bytes = budget_left;
-        result = LZ4F_decompress(
+        result = LZ4F_decompress_usingDict(
             state->context, state->destination + state->output_offset,
             &output_bytes, source + state->source_offset, &source_bytes,
-            &options);
+            state->dictionary.data, state->dictionary.size, &options);
         if(LZ4F_isError(result))
             return state_fail(state, frame_errno(result));
 
-        state->crc = crc32_update(state->crc,
-                                  state->destination + state->output_offset,
-                                  output_bytes);
+        if(!state->loader_crc)
+            state->crc = crc32_update(state->crc,
+                                      state->destination + state->output_offset,
+                                      output_bytes);
         state->source_offset += source_bytes;
         state->output_offset += output_bytes;
         step_output += output_bytes;
@@ -317,7 +372,7 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
         return PVR_CHUNK_ASSET_LZ4_MORE;
     if(state->source_offset != state->section.stored_bytes ||
        state->output_offset != state->section.decoded_bytes ||
-       ~state->crc != state->section.decoded_crc32)
+       (!state->loader_crc && ~state->crc != state->section.decoded_crc32))
         return state_fail(state, EILSEQ);
 
     state->complete = true;
@@ -350,9 +405,8 @@ void pvr_chunk_asset_lz4_state_destroy(
     free(state);
 }
 
-int pvr_chunk_asset_lz4_decode(
-    const pvr_chunk_asset_section_t *section, void *destination,
-    size_t destination_bytes, void *dictionary_data) {
+static int decode_frame(const pvr_chunk_asset_section_t *section, void *destination,
+                        size_t destination_bytes, void *dictionary_data, bool loader_crc) {
     pvr_chunk_asset_lz4_state_t *state;
     int result;
     int saved_errno;
@@ -362,6 +416,7 @@ int pvr_chunk_asset_lz4_decode(
                                              dictionary_data);
     if(!state)
         return -1;
+    state->loader_crc = loader_crc;
     do {
         result = pvr_chunk_asset_lz4_state_step(state, destination_bytes);
     } while(result == PVR_CHUNK_ASSET_LZ4_MORE);
@@ -372,4 +427,58 @@ int pvr_chunk_asset_lz4_decode(
         return -1;
     }
     return 0;
+}
+
+int pvr_chunk_asset_lz4_decode(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes, void *dictionary) {
+    return decode_frame(section, destination, destination_bytes, dictionary, false);
+}
+
+/* Synchronous independent blocks only. Use the pinned Frame parser for
+   descriptor validation and the safe Block API for each compressed span. */
+static int direct(const pvr_chunk_asset_section_t *section, void *destination,
+                  size_t bytes, void *dictionary, bool loader_crc) {
+    pvr_chunk_asset_lz4_requirements_t req;
+    LZ4F_frameInfo_t info;
+    LZ4F_dctx *context;
+    size_t offset;
+
+    if(validate_buffers(section, destination, bytes, dictionary) < 0)
+        return -1;
+    if(section->dictionary_id)
+        return decode_frame(section, destination, bytes, dictionary, loader_crc);
+    size_t rc = LZ4F_createDecompressionContext(&context, LZ4F_VERSION);
+    if(LZ4F_isError(rc)) {
+        errno = frame_errno(rc);
+        return -1;
+    }
+    int status = read_header(context, section, NULL, &req, &offset, &info);
+    LZ4F_freeDecompressionContext(context);
+    if(status < 0)
+        return -1;
+    if(!req.independent_blocks)
+        return decode_frame(section, destination, bytes, dictionary, loader_crc);
+
+    if(kos_lz4_decode_blocks((const uint8_t *)section->stored_data + offset,
+                             section->stored_bytes - offset, destination, bytes,
+                             req.block_bytes, &info) < 0)
+        return -1;
+    if(!loader_crc && ~crc32_update(UINT32_MAX, destination, bytes) != section->decoded_crc32) {
+        errno = EILSEQ;
+        return -1;
+    }
+    return 0;
+}
+
+int pvr_chunk_asset_lz4_decode_direct(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t bytes, void *dictionary) {
+    return direct(section, destination, bytes, dictionary, false);
+}
+
+int pvr_chunk_asset_lz4_decode_for_loader(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t bytes, void *dictionary) {
+    return direct(section, destination, bytes, dictionary, true);
 }

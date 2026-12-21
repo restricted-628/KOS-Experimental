@@ -129,6 +129,18 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
     const pvr_chunk_asset_lz4_dictionary_t *dictionary,
     const pvr_chunk_asset_lz4_limits_t *limits);
 
+/** Borrow a 4-byte aligned scratch arena until state destruction. Supply
+    at least requirements.scratch_bytes or creation fails with EFBIG.
+    Keep it disjoint from the source, dictionary and output. The wrapper
+    and context still allocate at creation. Steps never allocate on the
+    heap. NULL with zero length selects ordinary private scratch. */
+pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
+    const pvr_chunk_asset_lz4_limits_t *limits,
+    void *scratch, size_t scratch_bytes);
+
 /** \brief Decode up to one caller-selected output budget.
 
     A positive output budget bounds bytes published during this call. LZ4 may
@@ -161,6 +173,20 @@ void pvr_chunk_asset_lz4_state_destroy(
 int pvr_chunk_asset_lz4_decode(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t destination_bytes, void *dictionary);
+
+/** Synchronous direct output for independent, dictionary-free frames.
+    Uses only the temporary header context on that path. Linked and
+    dictionary frames use the ordinary decoder. Verifies the section CRC. */
+int pvr_chunk_asset_lz4_decode_direct(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t bytes, void *dictionary);
+
+/** Only for libPVR asset loader callbacks. The loader must check the
+    decoded section CRC. This callback checks Frame integrity only.
+    For standalone output use pvr_chunk_asset_lz4_decode_direct(). */
+int pvr_chunk_asset_lz4_decode_for_loader(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t bytes, void *dictionary);
 
 /** @} */
 

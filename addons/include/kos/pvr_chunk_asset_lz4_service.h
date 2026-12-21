@@ -73,6 +73,15 @@ pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create(
     fiber_service_executor_t *executor, void *stack, size_t stack_size,
     size_t queue_capacity, size_t output_budget);
 
+/** Exclusively borrow one 4-byte aligned arena for the service lifetime.
+    Size it for the largest supported frame's scratch_bytes. Do not alias
+    any stack or job buffers. Use job_create_for_service to share it across
+    queued jobs. Existing private jobs retain their own storage. */
+pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create_with_scratch(
+    fiber_service_executor_t *executor, void *stack, size_t stack_size,
+    size_t queue_capacity, size_t output_budget,
+    void *scratch, size_t scratch_bytes);
+
 /** \brief Admit the service after its shared executor has started.
 
     This wake-and-handshake prevents a job from being queued before the service
@@ -116,6 +125,18 @@ pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create(
     for aggregate queued-job memory or borrowed source/output/dictionary data.
 */
 pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create_with_limits(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
+    const pvr_chunk_asset_lz4_limits_t *limits,
+    pvr_chunk_asset_lz4_job_callback_t callback, void *callback_data);
+
+/** Prepare for a particular service. Its arena is used only while this
+    job is active. Header, capacity and limits are checked at creation.
+    Submit only to this service and destroy unsubmitted jobs before it.
+    Without an arena, creation uses private scratch as usual. */
+pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create_for_service(
+    pvr_chunk_asset_lz4_service_t *service,
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t destination_bytes,
     const pvr_chunk_asset_lz4_dictionary_t *dictionary,

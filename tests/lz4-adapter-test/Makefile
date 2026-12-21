@@ -10,8 +10,12 @@ TARGET = lz4-adapter-test
 SOURCES = test.c test-alloc.c \
           ../../addons/liblz4/lz4_block_service.c \
           ../../addons/liblz4/pvr_chunk_asset_lz4.c \
+          ../../addons/liblz4/lz4_frame_direct.c \
+          ../../addons/liblz4/vmu_lz4.c \
           $(LZ4_HOST_SOURCES)
-HEADERS = test-alloc.h frame-cases.h block-cases.h $(wildcard include/*/*.h) \
+HEADERS = test-alloc.h frame-cases.h block-cases.h workspace-cases.h $(wildcard include/*/*.h) \
+          ../../addons/liblz4/lz4_frame_internal.h \
+          ../../addons/include/kos/vmu_lz4.h \
           ../../addons/include/kos/lz4_block_service.h \
           ../../addons/include/kos/pvr_chunk_asset_lz4.h \
           ../../addons/include/kos/pvr_chunk_asset_lz4_service.h \

@@ -17,6 +17,7 @@
 
 struct pvr_chunk_asset_lz4_job {
     pvr_chunk_asset_lz4_state_t *decoder;
+    pvr_chunk_asset_lz4_service_t *prepared_for;
     pvr_chunk_asset_lz4_service_t *service;
     pvr_chunk_asset_lz4_job_callback_t callback;
     void *callback_data;
@@ -34,6 +35,8 @@ struct pvr_chunk_asset_lz4_service {
     volatile size_t queue_head;
     volatile size_t queue_count;
     size_t output_budget;
+    void *scratch;
+    size_t scratch_bytes;
     pvr_chunk_asset_lz4_job_t *active;
     volatile bool entry_started;
     volatile bool entry_stopped;
@@ -184,6 +187,14 @@ static void lz4_service_entry(fiber_service_t *fiber_service, void *data) {
 pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create(
     fiber_service_executor_t *executor, void *stack, size_t stack_size,
     size_t queue_capacity, size_t output_budget) {
+    return pvr_chunk_asset_lz4_service_create_with_scratch(
+        executor, stack, stack_size, queue_capacity, output_budget, NULL, 0);
+}
+
+pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create_with_scratch(
+    fiber_service_executor_t *executor, void *stack, size_t stack_size,
+    size_t queue_capacity, size_t output_budget,
+    void *scratch, size_t scratch_bytes) {
     pvr_chunk_asset_lz4_service_t *service;
 
     if(!executor || !stack || !stack_size || !queue_capacity ||
@@ -196,6 +207,14 @@ pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create(
         return NULL;
     }
 
+    if((!scratch && scratch_bytes) || (scratch && (!scratch_bytes ||
+       ((uintptr_t)scratch & 3) || (uintptr_t)scratch > UINTPTR_MAX - scratch_bytes ||
+       (uintptr_t)stack > UINTPTR_MAX - stack_size ||
+       ((uintptr_t)stack < (uintptr_t)scratch + scratch_bytes &&
+        (uintptr_t)scratch < (uintptr_t)stack + stack_size)))) {
+        errno = EINVAL;
+        return NULL;
+    }
     service = calloc(1, sizeof(*service));
     if(!service) {
         errno = ENOMEM;
@@ -207,6 +226,8 @@ pvr_chunk_asset_lz4_service_t *pvr_chunk_asset_lz4_service_create(
         errno = ENOMEM;
         return NULL;
     }
+    service->scratch = scratch;
+    service->scratch_bytes = scratch_bytes;
     service->queue_capacity = queue_capacity;
     service->output_budget = output_budget;
     service->executor = executor;
@@ -286,6 +307,18 @@ pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create_with_limits(
     const pvr_chunk_asset_lz4_dictionary_t *dictionary,
     const pvr_chunk_asset_lz4_limits_t *limits,
     pvr_chunk_asset_lz4_job_callback_t callback, void *callback_data) {
+    return pvr_chunk_asset_lz4_job_create_for_service(
+        NULL, section, destination, destination_bytes, dictionary, limits,
+        callback, callback_data);
+}
+
+pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create_for_service(
+    pvr_chunk_asset_lz4_service_t *service,
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
+    const pvr_chunk_asset_lz4_limits_t *limits,
+    pvr_chunk_asset_lz4_job_callback_t callback, void *callback_data) {
     pvr_chunk_asset_lz4_job_t *job;
     pvr_chunk_asset_lz4_progress_t progress;
 
@@ -298,8 +331,10 @@ pvr_chunk_asset_lz4_job_t *pvr_chunk_asset_lz4_job_create_with_limits(
         errno = ENOMEM;
         return NULL;
     }
-    job->decoder = pvr_chunk_asset_lz4_state_create_with_limits(
-        section, destination, destination_bytes, dictionary, limits);
+    job->prepared_for = service;
+    job->decoder = pvr_chunk_asset_lz4_state_create_with_scratch(
+        section, destination, destination_bytes, dictionary, limits,
+        service ? service->scratch : NULL, service ? service->scratch_bytes : 0);
     if(!job->decoder) {
         int error = errno;
 
@@ -365,7 +400,8 @@ int pvr_chunk_asset_lz4_service_submit(
     size_t tail;
     irq_mask_t irq;
 
-    if(!service || !job || !service->fiber_service) {
+    if(!service || !job || !service->fiber_service ||
+       (job->prepared_for && job->prepared_for != service)) {
         errno = EINVAL;
         return -1;
     }

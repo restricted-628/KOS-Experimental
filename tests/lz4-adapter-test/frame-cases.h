@@ -48,10 +48,10 @@ static void frame_case(const char *name, pvr_chunk_asset_section_t section,
     memcpy(source + source_offset, original, section.stored_bytes);
     section.stored_data = source + source_offset;
 
-    /* First synchronous, then three publication budgets. Only successful
+    /* Both synchronous paths and three publication budgets. Only successful
        output must match: different budgets may expose different partial bytes
        before a checksum error, and failed output is never admitted. */
-    for(size_t mode = 0; mode <= sizeof(budgets) / sizeof(budgets[0]); ++mode) {
+    for(size_t mode = 0; mode <= 1 + sizeof(budgets) / sizeof(budgets[0]); ++mode) {
         pvr_chunk_asset_lz4_state_t *state = NULL;
         pvr_chunk_asset_lz4_progress_t progress = {0};
         size_t calls = 0;
@@ -61,7 +61,11 @@ static void frame_case(const char *name, pvr_chunk_asset_section_t section,
         __asan_poison_memory_region(out + destination_bytes, 1);
 #endif
         errno = 0;
-        if(mode == 0) {
+        if(mode == 1 + sizeof(budgets) / sizeof(budgets[0])) {
+            result = pvr_chunk_asset_lz4_decode_direct(
+                &section, out, destination_bytes, (void *)dictionary);
+        }
+        else if(mode == 0) {
             result = pvr_chunk_asset_lz4_decode(
                 &section, out, destination_bytes, (void *)dictionary);
         }
@@ -423,6 +427,6 @@ static void frame_cases_test(void) {
     frame_multiblock_test();
     frame_history_test();
     frame_dictionary_test();
-    printf("LZ4 frame boundary cases passed: %zu (sync and 3 step budgets each)\n",
+    printf("LZ4 frame boundary cases passed: %zu (Frame, direct and 3 step budgets each)\n",
            frame_case_count);
 }
