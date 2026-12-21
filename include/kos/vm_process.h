@@ -51,6 +51,8 @@ typedef struct {
 typedef struct {
     uint32_t pid, asid, pages, demand_pages;
     char name[32];
+    uint32_t resident_pages, frame_limit;
+    uint64_t page_loads, page_evictions, page_writes;
 } vm_process_info_t;
 
 /** Synchronously run on an ordinary thread with INIT_MMU. Returns -1 on

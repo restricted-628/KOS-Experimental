@@ -76,7 +76,8 @@ static int write_page(const kos_blockdev_t *d, uint64_t block, size_t n, const v
     vm_process_info_t info;
     if(block || n != 8 || irq_inside_int() ||
        vm_process_snapshot(thd_current->tid, &info) != 1 ||
-       info.asid == 224 || info.demand_pages != 2)
+       info.asid == 224 || info.demand_pages != 2 || info.frame_limit != 1 ||
+       info.resident_pages != 1 || info.page_loads != 1)
         return -1;
     ++writes;
     memcpy(disk, buf, 4096);

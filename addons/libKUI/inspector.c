@@ -393,8 +393,13 @@ static void thread_page(kui_inspector_t *p) {
         LINE(0, "User process #%lu   Thread #%d", proc->pid, tid);
         LINE(1, "ASID %lu   %lu private pages", proc->asid, proc->pages);
         LINE(2, "%.31s", proc->name);
-        if(proc->demand_pages)
-            LINE(3, "%lu demand pages", proc->demand_pages);
+        if(proc->demand_pages) {
+            LINE(3, "%lu demand pages   %lu/%lu frames", proc->demand_pages,
+                 proc->resident_pages, proc->frame_limit);
+            LINE(4, "Loads %llu   Evictions %llu", (unsigned long long)proc->page_loads,
+                 (unsigned long long)proc->page_evictions);
+            LINE(5, "Writebacks %llu", (unsigned long long)proc->page_writes);
+        }
         return;
     }
     if(selected->executor) {

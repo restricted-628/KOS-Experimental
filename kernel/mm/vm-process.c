@@ -284,6 +284,17 @@ int vm_process_run(const vm_process_image_t *image, vm_process_result_t *result)
     if(paging) {
         vm_file_options_t options = paging->options;
         options.requested = (void *)VM_PROCESS_PAGED;
+        if(!options.resident_limit || options.resident_limit > rounded(options.bytes) / VM_PAGE_BYTES) {
+            errno = EINVAL;
+            goto fail;
+        }
+        if(options.resident_limit > options.budget_bytes / VM_PAGE_BYTES) {
+            errno = EAGAIN;
+            goto fail;
+        }
+        if(vm_space_set_page_pool(p->space, options.resident_limit) < 0)
+            goto fail;
+        p->info.frame_limit = options.resident_limit;
         int rc = paging->path ? vm_file_open(p->space, paging->path, &options, &p->file)
                  : vm_file_open_blockdev(p->space, paging->swap, &options,
                                          VM_BACKING_SWAP, &p->file);
@@ -310,6 +321,15 @@ int vm_process_run(const vm_process_image_t *image, vm_process_result_t *result)
             p->result.pc = p->suspended.pc;
             p->state = FINISHED;
             break;
+        }
+        /* Snapshot counters only at the carrier boundary. The inspector
+           cannot follow a file pointer while teardown is in progress. */
+        {
+            irq_disable_scoped();
+            p->info.resident_pages = p->file->info.resident_pages;
+            p->info.page_loads = p->space->pager.loads;
+            p->info.page_evictions = p->space->pager.evictions;
+            p->info.page_writes = p->space->pager.writebacks;
         }
         p->state = RESUMING;
     }
