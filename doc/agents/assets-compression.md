@@ -18,7 +18,7 @@ and rendering integration contracts.
 - Standalone PTX1 archives and AFS integration in `utils/pvrtex/ptx.py`,
   `dc/pvr_texture_archive.h` and [the archive guide](../manual/textures.md#standalone-ptx1-texture-archives)
 - `addons/libPVR/src/pvr_texture_residency.c`
-- `addons/liblz4`
+- `addons/liblz4` including [compressed VM swap](../manual/virtual.md#compressed-ram-swap)
 - [`addons/libvq`](../../addons/libvq/README.md) host and optional SH-4 encoders and the `utils/pvrtex` frontends
 - `utils/pvr-model-convert`
 - `utils/pvr-model-inspect`

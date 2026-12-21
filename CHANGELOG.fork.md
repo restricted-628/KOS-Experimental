@@ -8,6 +8,13 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — User images and compressed swap
+
+- Launch static SH-4 ELF programs with demand-paged text on direct ISO.
+- Share pinned file pages across processes with optional private writes.
+- Add bounded [compressed RAM swap](doc/manual/virtual.md#compressed-ram-swap)
+  in liblz4. Flat programs keep their existing launch interface.
+
 ## 2026-12-21 — VM page capacity and background I/O
 
 - Reserve physical frames and software table capacity for pooled file

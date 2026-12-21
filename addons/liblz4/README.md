@@ -77,6 +77,10 @@ The archive is not linked into applications that do not request it. Frame
 compression uses heap-backed context storage on Dreamcast so a one-shot
 encoder does not place its large state on a normal thread or fiber stack.
 
+The optional [compressed RAM swap adapter](../../doc/manual/virtual.md#compressed-ram-swap)
+backs anonymous VM pages with a bounded chunk pool. It uses the Block codec
+and a preallocated workspace on the requesting thread.
+
 ## Persistent Block workers
 
 Use [the two-worker example](../../examples/dreamcast/basic/threading/lz4-block-service/lz4-block-service.c)

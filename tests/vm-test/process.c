@@ -5,6 +5,9 @@
 #include <dc/fs_iso9660.h>
 #endif
 #include <kos/blockdev.h>
+#ifdef TEST_LZ4
+#include <kos/vm_lz4.h>
+#endif
 #include <kos/vm_process.h>
 #include <kosh/process.h>
 #include <errno.h>
@@ -59,6 +62,10 @@ static const uint16_t paged[] = {
 static unsigned char disk[8192];
 static unsigned reads, writes, flushes;
 static bool fail_flush;
+#ifdef TEST_DISC
+static vm_process_shared_t view;
+static bool pinned;
+#endif
 static uint64_t count(const kos_blockdev_t *d) {
     (void)d;
     return sizeof(disk) / 512;
@@ -79,6 +86,15 @@ static int write_page(const kos_blockdev_t *d, uint64_t block, size_t n, const v
        info.asid == 224 || info.demand_pages != 2 || info.frame_limit != 1 ||
        info.resident_pages != 1 || info.page_loads != 1)
         return -1;
+#ifdef TEST_DISC
+    if(view.file) {
+        int error;
+        if(vm_file_evict(view.file, 0) != -1 || errno != EBUSY ||
+           vm_file_close(view.file, &error) != -1 || errno != EBUSY)
+            return -1;
+        pinned = true;
+    }
+#endif
     ++writes;
     memcpy(disk, buf, 4096);
     return 0;
@@ -107,6 +123,28 @@ static void *run(void *arg) {
           r.length == 1 && r.output[0] == 'A');
     return arg;
 }
+
+#ifdef TEST_DISC
+/* Write a private byte, yield, then check the original and private byte.
+   A peer using a different value must never see that store. */
+static const uint16_t copy_byte[] = {
+    0x6640, 0x666c,         /* mov.b @r4,r6 / extu.b r6,r6 */
+    0x6752, 0x2470,         /* mov.l @r5,r7 / mov.b r7,@r4 */
+    0xe002, 0xc378,         /* yield */
+    0x6440, 0x346c,         /* mov.b @r4,r4 / add r6,r4 */
+    0xe000, 0xc378
+};
+static void *writer(void *arg) {
+    uint32_t value = (uintptr_t)arg;
+    vm_process_image_t img = {.name = "cow", .code = copy_byte,
+        .code_bytes = sizeof(copy_byte), .stack_bytes = 4096,
+        .argument = VM_PROCESS_SHARED, .data = &value, .data_bytes = sizeof(value)};
+    vm_process_result_t r;
+    CHECK(!vm_process_run_shared(&img, &view, &r));
+    CHECK(!r.exception && r.status == 0x9b + value);
+    return arg;
+}
+#endif
 
 static void *test(void *arg) {
     mmucontext_t *c = mmu_context_create(224);
@@ -139,6 +177,18 @@ static void *test(void *arg) {
         .data = &page2, .data_bytes = sizeof(page2), .paging = &paging};
     CHECK(!vm_process_run(&img, &r) && !r.exception && r.status == 42);
     CHECK(reads == 1 && writes == 1 && flushes == 1);
+#ifdef TEST_LZ4
+    vm_lz4_t *store = vm_lz4_create(2, 256);
+    CHECK(store);
+    paging.swap = vm_lz4_device(store);
+    CHECK(!vm_process_run(&img, &r) && !r.exception && r.status == 42);
+    vm_lz4_stats_t stats;
+    CHECK(!vm_lz4_query(store, &stats) && stats.used_bytes == 256 &&
+          stats.reads == 1 && stats.writes == 1 && !stats.raw_pages);
+    vm_lz4_destroy(store);
+    paging.swap = &dev;
+    dbgio_printf("User LZ4 swap PASS\n");
+#endif
     fail_flush = true;
     CHECK(!vm_process_run(&img, &r) && r.exception && r.paging_error == EIO);
     CHECK(mmu_cxt_current == c && reads == 1 && writes == 2 && flushes == 2);
@@ -155,6 +205,60 @@ static void *test(void *arg) {
     img.code_bytes = sizeof(paged);
     CHECK(!vm_process_run(&img, &r) && r.exception == EXC_DTLB_PV_WRITE);
     dbgio_printf("User ISO read and protection PASS\n");
+    vm_space_t *space = vm_space_create(c, (void *)0x18000000, 8192);
+    paging.options.resident_limit = 2;
+    CHECK(space && !vm_file_open(space, paging.path, &paging.options, &view.file));
+    view.count = 2;
+    img.paging = NULL;
+    img.argument = VM_PROCESS_SHARED;
+    img.code = read_byte;
+    img.code_bytes = sizeof(read_byte);
+    CHECK(vm_process_run_shared(&img, &view, &r) < 0 && errno == ENOENT);
+    CHECK(!vm_file_prefetch(view.file, 0) && !vm_file_prefetch(view.file, 1));
+    CHECK(!vm_process_run_shared(&img, &view, &r) && !r.exception && r.status == 0x9b);
+    img.code = copy_byte;
+    img.code_bytes = sizeof(copy_byte);
+    CHECK(!vm_process_run_shared(&img, &view, &r) && r.exception == EXC_DTLB_PV_WRITE);
+    view.private_pages = 1;
+    const kthread_attr_t attr = {.stack_size = 32768};
+    a = thd_create_ex(&attr, writer, (void *)17);
+    b = thd_create_ex(&attr, writer, (void *)29);
+    CHECK(a && b && !thd_join(a, &x) && !thd_join(b, &y));
+    CHECK(x == (void *)17 && y == (void *)29);
+    static const uint16_t two_stores[] = {0x2452, 0x6752, 0x2752, 0xe000, 0xc378};
+    page2 = VM_PROCESS_SHARED + 4096;
+    img.code = two_stores;
+    img.code_bytes = sizeof(two_stores);
+    CHECK(!vm_process_run_shared(&img, &view, &r) && r.exception &&
+          r.paging_error == ENOSPC && r.address == page2);
+    /* Keep a shared view live during private swap I/O. The block callback
+       checks that neither eviction nor close can take the borrowed frame. */
+    fail_flush = false;
+    paging.path = NULL;
+    paging.swap = &dev;
+    paging.options.resident_limit = 1;
+    page2 = VM_PROCESS_PAGED + 4096;
+    img.argument = VM_PROCESS_PAGED;
+    img.paging = &paging;
+    img.code = paged;
+    img.code_bytes = sizeof(paged);
+    CHECK(!vm_process_run_shared(&img, &view, &r) && !r.exception && pinned && r.status == 42);
+    CHECK(*(volatile uint8_t *)0x18000000 == 0x9b);
+    int error;
+    CHECK(!vm_file_evict(view.file, 0) && !vm_file_close(view.file, &error) && !error);
+    CHECK(!vm_space_destroy(space));
+    dbgio_printf("User file sharing and copy-on-write PASS\n");
+#ifdef TEST_ELF
+    vm_process_elf_t elf = {.path = "/cd/VM4DATA.BIN", .stack_bytes = 4096,
+        .budget_bytes = 100000, .resident_limit = 2, .argument = 5};
+    CHECK(vm_process_run_elf(&elf, &r) < 0 && errno == ENOEXEC);
+    elf.path = "/cd/USER.ELF";
+    CHECK(vm_process_run_elf(&elf, &r) < 0 && errno == EINVAL);
+    elf.resident_limit = 3;
+    CHECK(!vm_process_run_elf(&elf, &r) && !r.exception && r.status == 42);
+    CHECK(mmu_cxt_current == c);
+    dbgio_printf("User ELF demand and return PASS\n");
+#endif
 #endif
     kosh_console_t *console = kosh_console_create(48, 8);
     kosh_process_t binding = {0};

@@ -790,6 +790,7 @@ static void fault_retirement(void) {
 #include "file-tests.inc"
 
 #include "demand-tests.inc"
+#include "image-tests.inc"
 int main(void) {
     bounds(); lifetime(); failures(); callers(); ranges_and_runs();
     rollback_preserves_neighbor(); separation(); preexisting_mapping(); serialization();
@@ -797,6 +798,10 @@ int main(void) {
     exec_tests();
     pin_tests();
     file_tests();
+    image_tests();
+#ifdef TEST_LZ4
+    lz4_tests();
+#endif
     demand_tests();
     printf("VM production PASS: %u checks; cache purges=%u TLB retirements=%u\n",
            atomic_load(&checks), purges, invalidations);

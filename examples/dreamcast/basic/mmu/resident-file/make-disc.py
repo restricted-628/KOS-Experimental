@@ -16,6 +16,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('binary', type=Path, help='objcopy -O binary output')
 parser.add_argument('output', type=Path, help='new output directory')
 parser.add_argument('--scramble', type=Path, required=True)
+parser.add_argument('--program', type=Path, help='optional static user ELF for the process test')
 args = parser.parse_args()
 binary = args.binary.resolve()
 scramble = args.scramble.resolve()
@@ -29,6 +30,8 @@ root = out / 'files'
 root.mkdir()
 data = bytes(((i * 37 + i // 251) ^ 0x9b) & 255 for i in range(20000))
 (root / 'VM4DATA.BIN').write_bytes(data)
+if args.program:
+    shutil.copyfile(args.program, root / 'USER.ELF')
 subprocess.run([str(scramble), str(binary), str(root / '1ST_READ.BIN')], check=True)
 iso = out / 'disc.iso'
 command = ['hdiutil', 'makehybrid', '-iso', '-default-volume-name', 'VM4DISC',
@@ -82,6 +85,6 @@ manifest = {'purpose': 'REIOS boot, actual ISO9660 /cd direct guest I/O; no hard
             'iso_command': command,
             'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
             'files': {str(p.relative_to(out)): hashlib.sha256(p.read_bytes()).hexdigest()
-                      for p in (root / 'VM4DATA.BIN', root / '1ST_READ.BIN', iso, cue)}}
+                      for p in (*root.iterdir(), iso, cue)}}
 (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print(cue)

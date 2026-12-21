@@ -10,6 +10,7 @@ p.add_argument('--cc', default='cc')
 p.add_argument('--cflags', default='-std=gnu17 -O2 -Wall -Wextra -Werror')
 p.add_argument('--vm-source', type=Path, help='Alternate source for negative controls')
 p.add_argument('--demand', action='store_true', help='Accepted for compatibility. File fault tests always run.')
+p.add_argument('--lz4', action='store_true', help='Exercise optional compressed swap')
 a = p.parse_args()
 here = Path(__file__).resolve().parent
 root = here.parents[1]
@@ -51,6 +52,10 @@ vm = vm.replace(sr, 'sr = test_sr;')
 with tempfile.TemporaryDirectory(prefix='kos-vm-test.') as td:
     tmp = Path(td)
     (tmp / 'kos').mkdir()
+    for name in ['vm_process.h', 'elf.h', 'regfield.h']:
+        (tmp / 'kos' / name).symlink_to(root / 'include/kos' / name)
+    for name in ['vm-image.h', 'vm-elf.c', 'vm-demand-source-private.h']:
+        (tmp / name).symlink_to(root / 'kernel/mm' / name)
     (tmp / 'kos/blockdev.h').symlink_to(root / 'include/kos/blockdev.h')
     (tmp / 'kos/vm.h').symlink_to(root / 'include/kos/vm.h')
     (tmp / 'kos/vm_demand.h').symlink_to(root / 'include/kos/vm_demand.h')
@@ -179,6 +184,11 @@ static int mutex_destroy(mutex_t *m) { return pthread_mutex_destroy(m); }
         '-I' + str(root / 'kernel/arch/dreamcast/include'),
         str(here / 'test.c'), '-o', str(exe)]
     command += ['-DKOS_VM_DP1_HOST_TEST']
+    if a.lz4:
+        (tmp / 'kos/vm_lz4.h').symlink_to(root / 'addons/include/kos/vm_lz4.h')
+        lib = root / 'addons/liblz4'
+        command += ['-DTEST_LZ4', '-I' + str(lib / 'upstream/lib'),
+                    str(lib / 'vm_lz4.c'), str(lib / 'upstream/lib/lz4.c')]
     print('COMPILE:', shlex.join(command), flush=True)
     subprocess.run(command, check=True)
     subprocess.run([str(exe)], check=True)

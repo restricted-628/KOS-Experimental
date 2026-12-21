@@ -35,8 +35,15 @@ static int source_close(void *h) {
     if(source_close_error) { errno = source_close_error; return -1; }
     return 0;
 }
+static const unsigned char *elf_source;
 static ssize_t source_read(void *h, void *buf, size_t n) {
     test_source_t *s = h;
+    if(elf_source) {
+        CHECK(s->position >= 0 && s->position + (off_t)n <= source_size);
+        memcpy(buf, elf_source + s->position, n);
+        s->position += n;
+        return n + read_delta;
+    }
     CHECK(n > 0 && n <= 4096 && !((uintptr_t)buf & 4095));
     source_check();
     ++source_reads;

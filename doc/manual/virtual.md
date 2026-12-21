@@ -680,7 +680,7 @@ Storage errors during an implicit kernel access remain fatal.
 
 ### User processes
 
-[`<kos/vm_process.h>`](../../include/kos/vm_process.h) runs a flat SH-4 image
+[`<kos/vm_process.h>`](../../include/kos/vm_process.h) runs a flat or static ELF image
 synchronously on a regular kernel thread. Use `INIT_MMU`, the default mapper,
 the standard two SQ entries and the normal exception vectors. The application
 keeps those settings stable and serializes any manual MMU changes. Create
@@ -689,7 +689,7 @@ Service Executor cannot enter a process. A process owns its carrier until
 return. Forced thread destruction fails with EBUSY during that interval.
 
 Each launch leases one free ASID from 224 through 255, skipping ordinary
-contexts. Shared user translations conflict with private processes. The
+contexts. Hardware translations marked shared conflict with private processes. The
 scheduler restores the kernel table for device handlers and ordinary
 threads. Each return to a user thread selects its private table. The kernel
 and ordinary game threads keep privileged direct memory access.
@@ -699,16 +699,17 @@ and ordinary game threads keep privileged direct memory access.
 | `VM_PROCESS_CODE` | Read-only code, up to 1 MiB, even entry offset |
 | `VM_PROCESS_DATA` | Initialized bytes followed by zero-filled BSS |
 | Below `VM_PROCESS_TOP` | Downward-growing stack with at least one guard page below |
-| `VM_PROCESS_PAGED` | Optional immutable direct ISO range or anonymous block swap |
+| `VM_PROCESS_PAGED` | Optional immutable direct ISO range or anonymous block swap for flat programs |
+| `VM_PROCESS_SHARED` | Optional pinned file view at 0x11000000 |
 
-Data, BSS, guard and stack share 1 MiB. The caller supplies a linked flat
-image with no unresolved imports. The kernel copies the image before entry.
+Data, BSS, guard and stack share 1 MiB. The kernel copies flat images
+before entry. Resolve all imports at link time.
 User code receives a scalar argument in r4 and the data base in r5. Use
 `trapa #0x78` with the operation in r0 and a scalar in r4. The operation
 returns in r0. `VM_SYS_GETPID` identifies the launch, `VM_SYS_YIELD` schedules,
 `VM_SYS_PUTC` appends one byte to the 127-byte result buffer and
 `VM_SYS_EXIT` returns the status from r4. Exit explicitly. There is no
-return trampoline, kernel pointer API, ELF loader or automatic time limit.
+return trampoline, kernel pointer API or automatic time limit.
 
 Supply `image.paging` for one private demand range. The process reserves
 its own pool of `resident_limit` frames before entry. Its frames stay private
@@ -731,6 +732,80 @@ clients can invoke registered commands. KUI labels a process carrier
 `PROC` and shows its PID, ASID, resident frame use,
 page loads, evictions and completed writebacks at the latest paging boundary. The
 [SH-4 regression](../../tests/vm-test/process.c) exercises this ABI.
+
+#### Shared files and private writes
+
+Use `vm_process_run_shared(&image, &view, &result)` or set `program.shared`
+on an ELF launch. Open a read-only file once with `vm_file_open()`. Prefetch
+the selected pages before launch and keep the handle open until every
+carrier returns. For example, two carriers can each pass the same view.
+
+```c
+vm_process_shared_t view = {
+    .file = assets, .first = 2, .count = 8, .private_pages = 1
+};
+```
+
+File page 2 appears at `VM_PROCESS_SHARED`. Both processes read the same
+physical bytes through their own ASID translations. The pin covers all
+eight pages until exit, including pages later copied. A missing page fails
+launch with `ENOENT`. A live pin prevents eviction and close. An optional
+flat program demand area must end at or below the view base.
+
+With the example budget, each process reserves one spare frame. Its first
+store copies a whole page on the kernel carrier, remaps only that process,
+then retries the instruction. More stores to that page reuse the copy.
+A store to a second distinct page ends the process with `paging_error`
+set to `ENOSPC`. Zero spares make the view strictly read-only. Private
+copies die at exit. There is no writeback to the source.
+
+#### Demand-paged user ELF
+
+Build a static little-endian ELF32 SH-4 executable with the
+[example linker script](../../tests/vm-test/program.ld). Use `ET_EXEC`,
+machine 42, SH-4 flags 9, one read/execute `PT_LOAD` at `VM_PROCESS_CODE`
+and optionally one read/write `PT_LOAD` at `VM_PROCESS_DATA`. Text has
+equal file and memory sizes and an even entry in the segment. Only
+`PT_NULL` padding is accepted alongside those loads. Keep file extents
+disjoint. The loader ignores section headers and physical addresses.
+
+```c
+vm_process_elf_t program = {
+    .path = "/cd/USER.ELF", .stack_bytes = 4096,
+    .resident_limit = 3, .budget_bytes = 100000, .argument = 5
+};
+vm_process_result_t result;
+int rc = vm_process_run_elf(&program, &result);
+```
+
+Use the direct ISO backend and keep the medium mounted and unchanged.
+The loader validates the headers, reads initialized data, zeroes BSS and
+hands the same descriptor to the text pager. Text takes the one demand
+range for this carrier. Set `resident_limit` between `min(3, text_pages)`
+and `text_pages` so a branch, delay slot and operand can coexist on retry.
+The ordinary file budget applies to text. Account separately for private
+data, stack, optional shared view and carrier overhead. Check `rc` before
+reading the result. Invalid images normally fail launch with `ENOEXEC`.
+A later read failure appears in `result.paging_error`.
+
+#### Compressed RAM swap
+
+Link `-llz4` and include [`<kos/vm_lz4.h>`](../../addons/include/kos/vm_lz4.h)
+to provide anonymous swap in RAM. For example, `vm_lz4_create(128, 262144)`
+allocates 128 logical page slots with 256 KiB for stored payloads. Check
+for `NULL`, then use `vm_lz4_device(store)` as `paging.swap` in a flat
+program or with `vm_file_open_blockdev(..., VM_BACKING_SWAP, ...)`. Set
+the mapping length in bytes (here `128 * 4096`) and choose a smaller
+resident frame limit.
+
+Each stored page uses 256-byte chunks. Incompressible pages cost 4096
+bytes. The example overcommits storage and may return `ENOSPC`. Budget
+4096 bytes per slot to guarantee payload capacity. A rejected replacement
+preserves the old slot and leaves kernel data dirty for retry. A user
+fault failure ends the program. Query an idle store with `vm_lz4_query()`.
+Its byte counters exclude the 8-byte slot entries, 4-byte chunk links,
+4 KiB scratch, LZ4 state and control structure. Give each mapping exclusive
+use. Call `vm_lz4_destroy()` only after close or process return.
 
 ### Executable reservations
 

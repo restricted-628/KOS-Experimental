@@ -101,7 +101,28 @@ Use a full-MMU target. The test checks private data and stacks across a
 yield, process-local faults, synthetic swap, a failed flush and opt-in KOSH
 dispatch. The success marker is `ISOLATE RESULT PASS`.
 
+Host checks include malformed ELF headers and descriptor retirement. Run
+`python3 tests/vm-test/run.py --lz4` with the pinned addon initialized to
+include compressed growth, raw fallback, failed replacement and dirty retry.
+
 For the direct ISO variant, add `-DTEST_DISC`, convert the ELF to binary
 with `$KOS_OBJCOPY -O binary process.elf process.bin` and use the existing
 `examples/dreamcast/basic/mmu/resident-file/make-disc.py` fixture. Check for
 `User ISO read and protection PASS` as well. Neither variant writes a disk.
+
+For the full process fixture, build liblz4 and run from the SDK root
+with the SH-4 toolchain on PATH. Use a fresh output directory.
+
+```sh
+sh-elf-as --little --isa=sh4 -o program.o tests/vm-test/program.s
+sh-elf-ld -m shlelf -T tests/vm-test/program.ld program.o -o USER.ELF
+kos-cc -DTEST_DISC -DTEST_ELF -DTEST_LZ4 tests/vm-test/process.c -o process.elf -llz4 -lkosh -lconio
+"$KOS_OBJCOPY" -O binary process.elf process.bin
+python3 examples/dreamcast/basic/mmu/resident-file/make-disc.py process.bin user-disc --program USER.ELF --scramble "$KOS_BASE/utils/scramble/scramble"
+```
+
+Boot `user-disc/disc.cue` with full MMU enabled. Check `User LZ4 swap PASS`,
+`User file sharing and copy-on-write PASS`, `User ELF demand and return PASS`
+and the final process marker. The program visits four text pages with three
+frames and returns to the evicted entry page. The fixture also checks
+read-only sharing, private-copy limits and pin lifetime during swap I/O.
