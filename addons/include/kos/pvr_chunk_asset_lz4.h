@@ -99,7 +99,9 @@ typedef struct pvr_chunk_asset_lz4_progress {
 
     Source, destination, and optional dictionary storage are borrowed until
     pvr_chunk_asset_lz4_state_destroy(). Source and destination must not
-    overlap. Creating state allocates the wrapper, upstream LZ4 Frame context,
+    overlap. Leave decoded bytes unchanged until completion because linked
+    frames can refer back to earlier output during subsequent steps.
+    Creating state allocates the wrapper, upstream LZ4 Frame context,
     and all frame scratch buffers before returning; ENOMEM is reported here.
     No payload is consumed or output written during creation. Subsequent steps
     allocate nothing. Scratch depends on the frame's advertised block size:

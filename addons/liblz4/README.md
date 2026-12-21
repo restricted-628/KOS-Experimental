@@ -18,6 +18,9 @@ for versioned Chunk model assets. It accepts one exact frame, checks its
 declared content size and dictionary identifier, leaves frame checksums on,
 rejects trailing bytes, and exposes a manually stepped decoder with a caller-
 selected output budget. Dictionaries remain caller-owned and optional.
+Keep previously decoded bytes unchanged until completion. Linked frames
+can use this contiguous output as history across steps. The adapter updates
+the section CRC with a 1 KiB read-only table shared by all decoders.
 State/job creation prepares the upstream context and scratch buffers without
 decoding payload or writing output. Allocation failure is reported as `ENOMEM`
 during setup; subsequent decode steps allocate nothing. This moves allocation
@@ -84,7 +87,9 @@ run synchronously without a service dependency.
 1. Before starting your executor, call `lz4_block_service_add()` once per
    direction you need. Give each worker a separate persistent fiber stack,
    an outstanding-job limit and a maximum uncompressed block size. The encoder
-   allocates one fast state sized by the linked codec, not an HC context.
+   allocates one fast state sized by the linked codec. Successful jobs
+   leave it ready for fast reset. Blocks remain independently decodable,
+   and the next job after a compression failure initializes the state again.
 2. Zero-initialize a caller-owned `lz4_block_job_t` and set its buffers and
    lengths. Submit with `lz4_block_submit()`. Jobs form the bounded FIFO;
    there is no allocation on submit or during codec work. A full queue
@@ -100,20 +105,21 @@ run synchronously without a service dependency.
    then call `lz4_block_service_destroy()` on each worker before releasing any
    still-pending jobs. A failed join is not retirement.
 
-## SH4ZAM copy option
+## Dreamcast memory operations
 
-With the pinned SH4ZAM submodule initialized, build the addon with:
+The default `LZ4_SH4ZAM_COPY=1` inlines fixed copies of up to 16 bytes
+with byte accesses that work at any alignment. Block and HC use SH4ZAM for
+the remaining copies, overlapping moves and fills. The normal KOS link
+group provides `libsh4zam.a`. Applications that do not already use those
+routines pay for their code in the linked executable.
+
+To compare against the upstream memory operations or minimize code size,
+rebuild the addon and relink your application.
 
 ```sh
-make -C addons/liblz4 LZ4_SH4ZAM_COPY=1
+make -C addons/liblz4 LZ4_SH4ZAM_COPY=0
 ```
 
-This uses the public `shz_memcpy` and `shz_memmove` routines for the upstream
-copy hooks used by `lz4.c` and `lz4hc.c`. Frame and block support, the decode
-loop, match distance, and heap policy use the same configuration as the
-standard build. KOS's normal Dreamcast link group supplies `libsh4zam.a`.
-
-The default `LZ4_SH4ZAM_COPY=0` selects the standard copies. Rebuilding the addon
-with either setting selects its corresponding objects without a clean. Relink
-consumers after switching. The option supports A/B comparisons on Dreamcast
-hardware. The host tools keep their portable build.
+Switching back to the default also requires a rebuild and relink. Neither
+direction requires cleaning. Both modes keep the same Block worker and
+Frame adapter optimizations. Host tools use the portable codec.

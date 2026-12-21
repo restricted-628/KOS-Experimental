@@ -6,6 +6,7 @@
 
 #include <kos/lz4_block_service.h>
 #include <arch/irq.h>
+#define LZ4_STATIC_LINKING_ONLY
 #include <lz4.h>
 #include <errno.h>
 #include <limits.h>
@@ -22,7 +23,7 @@ struct lz4_block_service {
     lz4_block_direction_t direction;
     void *workspace;
     size_t scratch_bytes;
-    bool entered, stopped;
+    bool entered, stopped, encoder_ready;
 };
 
 static int fail(int error) {
@@ -36,8 +37,14 @@ static int process(lz4_block_service_t *s, lz4_block_job_t *job) {
     int output = (int)job->destination_bytes;
 
     if(s->direction == LZ4_BLOCK_ENCODE) {
-        int n = LZ4_compress_fast_extState(s->workspace, job->source,
-                                          job->destination, input, output, 1);
+        /* Fast reset keeps jobs independent while letting LZ4 reuse its
+           hash table for small inputs. Initialize fully after any failure. */
+        int n = s->encoder_ready ?
+            LZ4_compress_fast_extState_fastReset(s->workspace, job->source,
+                                                 job->destination, input, output, 1) :
+            LZ4_compress_fast_extState(s->workspace, job->source,
+                                       job->destination, input, output, 1);
+        s->encoder_ready = n != 0;
         if(!n)
             return ENOSPC;
 

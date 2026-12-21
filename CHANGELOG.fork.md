@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Dreamcast liblz4
+
+- Inline small unaligned copies and use SH4ZAM for bulk memory operations
+  by default. Rebuild liblz4 and relink consumers. Set `LZ4_SH4ZAM_COPY=0`
+  for the upstream codec memory operations and a smaller link.
+- Reuse encoder state across independent Block jobs. Keep linked Frame
+  history in the caller's output and verify section CRCs with a shared
+  1 KiB table. Leave decoded bytes unchanged until completion.
+
 ## 2026-12-20 — SH4ZAM move dispatch
 
 - Advance the SH4ZAM pin from `1365c49d` to `45f72343` for SH-4 move

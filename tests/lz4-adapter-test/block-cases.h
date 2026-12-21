@@ -48,6 +48,28 @@ static void repeat_block(fiber_service_t *self) {
     }
 }
 
+/* Cross the 16-bit hash offset rollover and recover from a full output. */
+static void small_block(fiber_service_t *self) {
+    size_t n = 0;
+    int rc = lz4_block_poll(&repeat, &n);
+
+    if(repeat.destination_bytes == 1)
+        assert(rc < 0 && errno == ENOSPC);
+    else {
+        int bytes = (int)repeat.source_bytes;
+        assert(rc == 1 && n > 0);
+        assert(LZ4_decompress_safe((char *)encoded, (char *)output,
+                                   (int)n, bytes) == bytes);
+        assert(!memcmp(output, plain, repeat.source_bytes));
+    }
+    if(self->yields < 256) {
+        repeat.source_bytes = 256 + self->yields;
+        repeat.destination_bytes = self->yields == 7 ? 1 : sizeof(encoded);
+        plain[self->yields] ^= 0xa5;
+        assert(!lz4_block_submit(blocks, &repeat));
+    }
+}
+
 static void run_blocks(fiber_service_executor_t *executor, unsigned turns) {
     fiber_service_t *fiber = &executor->service;
     size_t calls = test_alloc_calls;
@@ -129,6 +151,16 @@ static void block_cases(void) {
     assert(lz4_block_poll(&repeat, NULL) < 0 && errno == EILSEQ);
     assert(lz4_block_poll(&other, NULL) < 0 && errno == EILSEQ);
     assert(consumed == 32);
+
+    e = (fiber_service_executor_t){0};
+    blocks = lz4_block_service_add(&e, stack, sizeof(stack), LZ4_BLOCK_ENCODE,
+                                   1, 512, 0);
+    repeat = (lz4_block_job_t){ .source = plain, .source_bytes = 256,
+        .destination = encoded, .destination_bytes = sizeof(encoded) };
+    assert(blocks && !lz4_block_submit(blocks, &repeat));
+    yield_observer = small_block;
+    run_blocks(&e, 256);
+    yield_observer = NULL;
 
     /* Executor torn down before first dispatch. */
     e = (fiber_service_executor_t){0};

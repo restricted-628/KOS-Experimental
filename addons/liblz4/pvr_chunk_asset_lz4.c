@@ -18,7 +18,6 @@
 
 struct pvr_chunk_asset_lz4_state {
     pvr_chunk_asset_section_t section;
-    const pvr_chunk_asset_lz4_dictionary_t *dictionary;
     uint8_t *destination;
     LZ4F_dctx *context;
     size_t source_offset;
@@ -29,18 +28,31 @@ struct pvr_chunk_asset_lz4_state {
     bool complete;
 };
 
+/* Reflected CRC-32. Each additional index bit XORs its contribution
+   into the previous half of the table, all at compile time. */
+#define CRC2(c) (c), ((c) ^ UINT32_C(0x77073096))
+#define CRC4(c) CRC2(c), CRC2((c) ^ UINT32_C(0xee0e612c))
+#define CRC8(c) CRC4(c), CRC4((c) ^ UINT32_C(0x076dc419))
+#define CRC16(c) CRC8(c), CRC8((c) ^ UINT32_C(0x0edb8832))
+#define CRC32(c) CRC16(c), CRC16((c) ^ UINT32_C(0x1db71064))
+#define CRC64(c) CRC32(c), CRC32((c) ^ UINT32_C(0x3b6e20c8))
+#define CRC128(c) CRC64(c), CRC64((c) ^ UINT32_C(0x76dc4190))
+#define CRC256(c) CRC128(c), CRC128((c) ^ UINT32_C(0xedb88320))
+static const uint32_t crc_table[256] = { CRC256(0u) };
+#undef CRC256
+#undef CRC128
+#undef CRC64
+#undef CRC32
+#undef CRC16
+#undef CRC8
+#undef CRC4
+#undef CRC2
+
 static uint32_t crc32_update(uint32_t crc, const void *data, size_t size) {
     const uint8_t *bytes = data;
-    size_t index;
 
-    for(index = 0; index < size; ++index) {
-        unsigned bit;
-
-        crc ^= bytes[index];
-        for(bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^
-                  (UINT32_C(0xedb88320) & (uint32_t)-(int32_t)(crc & 1u));
-    }
+    for(size_t i = 0; i < size; ++i)
+        crc = (crc >> 8) ^ crc_table[(uint8_t)(crc ^ bytes[i])];
     return crc;
 }
 
@@ -184,7 +196,6 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
     }
     state->section = *section;
     state->destination = destination;
-    state->dictionary = dictionary;
     state->crc = UINT32_MAX;
     result = LZ4F_createDecompressionContext(&state->context, LZ4F_VERSION);
     if(LZ4F_isError(result)) {
@@ -255,6 +266,9 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
                                    size_t output_budget) {
     const uint8_t *source;
     size_t step_output = 0;
+    /* Each step appends to the same borrowed output buffer. Linked frames
+       can keep their history there across calls instead of copying it. */
+    static const LZ4F_decompressOptions_t options = { .stableDst = 1 };
 
     if(!state || !output_budget) {
         errno = EINVAL;
@@ -280,18 +294,10 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
 
         if(output_bytes > budget_left)
             output_bytes = budget_left;
-        if(state->dictionary && state->section.dictionary_id) {
-            result = LZ4F_decompress_usingDict(
-                state->context, state->destination + state->output_offset,
-                &output_bytes, source + state->source_offset, &source_bytes,
-                state->dictionary->data, state->dictionary->size, NULL);
-        }
-        else {
-            result = LZ4F_decompress(
-                state->context, state->destination + state->output_offset,
-                &output_bytes, source + state->source_offset, &source_bytes,
-                NULL);
-        }
+        result = LZ4F_decompress(
+            state->context, state->destination + state->output_offset,
+            &output_bytes, source + state->source_offset, &source_bytes,
+            &options);
         if(LZ4F_isError(result))
             return state_fail(state, frame_errno(result));
 

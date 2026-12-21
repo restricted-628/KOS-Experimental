@@ -9,12 +9,11 @@ TARGET = liblz4.a
 .DEFAULT_GOAL := defaultall
 
 LZ4_LIB = upstream/lib
-LZ4_SH4ZAM_COPY ?= 0
+LZ4_SH4ZAM_COPY ?= 1
 LZ4_COPY_DIR = .build
 ifeq ($(LZ4_SH4ZAM_COPY),1)
 LZ4_COPY_DIR = .build/sh4zam
-LZ4_COPY_FLAGS = -include sh4zam/shz_mem.h \
-                 -DLZ4_memcpy=shz_memcpy -DLZ4_memmove=shz_memmove
+LZ4_COPY_FLAGS = -include lz4_sh4.h
 else ifneq ($(LZ4_SH4ZAM_COPY),0)
 $(error LZ4_SH4ZAM_COPY must be 0 or 1)
 endif
@@ -36,7 +35,7 @@ endif
 KOS_CFLAGS += $(KOS_CSTD) -Wextra -DLZ4F_HEAPMODE=1
 
 # Separate portable and hook objects so switching modes relinks the right code.
-$(LZ4_COPY_OBJS): $(LZ4_COPY_DIR)/%.o: $(LZ4_LIB)/%.c
+$(LZ4_COPY_OBJS): $(LZ4_COPY_DIR)/%.o: $(LZ4_LIB)/%.c Makefile
 	mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) $(LZ4_COPY_FLAGS) -MD -MP -c $< -o $@
 

@@ -335,6 +335,38 @@ static void frame_multiblock_test(void) {
     }
 }
 
+static void frame_history_test(void) {
+    /* First block is incompressible. Later blocks require its history.
+       Exercise both direct output and partial flushes across boundaries. */
+    enum { block = 65536, size = 2 * block + 4096 };
+    const size_t budgets[] = { block, block + 1, 4093 };
+    uint32_t seed = 1;
+    for(size_t i = 0; i < block; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        plain[i] = (uint8_t)(seed >> 24);
+    }
+    for(size_t i = block; i < size; ++i)
+        plain[i] = plain[i - 32767];
+
+    pvr_chunk_asset_section_t section = frame_fixture(
+        encoded, sizeof(encoded), plain, size, true, 3, true, NULL);
+    assert(section.stored_bytes < block + 1024);
+    for(size_t i = 0; i < sizeof(budgets) / sizeof(budgets[0]); ++i) {
+        memset(output, 0xa5, size + 2);
+        pvr_chunk_asset_lz4_state_t *state =
+            pvr_chunk_asset_lz4_state_create(&section, output + 1, size, NULL);
+        assert(state);
+        int rc;
+        do {
+            rc = pvr_chunk_asset_lz4_state_step(state, budgets[i]);
+        } while(rc == PVR_CHUNK_ASSET_LZ4_MORE);
+        assert(rc == PVR_CHUNK_ASSET_LZ4_COMPLETE);
+        assert(!memcmp(plain, output + 1, size));
+        assert(output[0] == 0xa5 && output[size + 1] == 0xa5);
+        pvr_chunk_asset_lz4_state_destroy(state);
+    }
+}
+
 static void frame_dictionary_test(void) {
     uint8_t dictionary_data[1024], wrong_data[1024], data[256];
     uint8_t frame[1024], wrong_output[256];
@@ -389,6 +421,7 @@ static void frame_dictionary_test(void) {
 static void frame_cases_test(void) {
     frame_boundary_test();
     frame_multiblock_test();
+    frame_history_test();
     frame_dictionary_test();
     printf("LZ4 frame boundary cases passed: %zu (sync and 3 step budgets each)\n",
            frame_case_count);
