@@ -27,7 +27,7 @@ grid.obj: $(EXAMPLE)/generate-grid.py
 	$(PYTHON) $< $@
 
 grid.pcm: grid.obj $(CONVERTER)
-	$(CONVERTER) --emit-asset --section-directory --join-strips $< $@
+	$(CONVERTER) --emit-asset --section-directory $< $@
 
 test: $(TARGET) grid.pcm
 	$(PYTHON) test.py ./$(TARGET) grid.pcm

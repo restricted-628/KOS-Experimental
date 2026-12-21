@@ -397,6 +397,10 @@ checked APIs and outer-container/codec checks remain intact. Host operation
 counts confirm three full PCC1 admissions become one; timing is unmeasured.
 See the matching CHANGELOG.fork.md entry for validation limits.
 
+**Owner decision, 2026-12-20:** Optimize opaque Chunk strips by default at
+conversion time. Preserve explicit ordered joining and one-strip-per-face
+output for applications that rely on authored order or strip ordinals.
+
 ## D17 — Sequential, source-led subsystem implementation
 
 **Accepted, 2026-10-03:** Work one helper's subsystem at a time, with named

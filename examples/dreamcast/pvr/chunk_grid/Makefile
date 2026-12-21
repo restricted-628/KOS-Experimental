@@ -22,7 +22,7 @@ grid.obj: generate-grid.py
 	$(PYTHON) $< $@
 
 grid.pcm: grid.obj $(CONVERTER)
-	$(CONVERTER) --emit-asset --section-directory --join-strips $< $@
+	$(CONVERTER) --emit-asset --section-directory $< $@
 
 grid-asset.c: grid.pcm $(BIN2C)
 	$(BIN2C) $< $@ grid_asset

@@ -14,12 +14,13 @@ def grid():
         for x in range(33):
             lines.append(f"v {x} {y} 0")
     lines.append("vn 0 0 1")
-    for y in range(16):
-        # Explicit strip-compatible face order; the converter joins adjacent
-        # authored faces without searching/reordering the mesh topology.
-        strip = [vertex for x in range(33)
-                 for vertex in ((y + 1) * 33 + x + 1, y * 33 + x + 1)]
-        for ordinal in range(64):
+    # Interleave rows so the converter must find shared edges across faces
+    # that are far apart in the input file.
+    rows = [[vertex for x in range(33)
+             for vertex in ((y + 1) * 33 + x + 1, y * 33 + x + 1)]
+            for y in range(16)]
+    for ordinal in range(64):
+        for strip in rows:
             a, b, c = strip[ordinal:ordinal + 3]
             if ordinal & 1:
                 a, b = b, a

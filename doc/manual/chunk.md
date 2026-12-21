@@ -358,8 +358,14 @@ changing authored semantics.
 
 The importer lowers authored triangle, triangle-strip, and triangle-fan
 primitives to the same canonical triangle stream. Alternating strip winding is
-resolved before the ordinary order-preserving strip optimizer runs. A base-
-color texture may select any present texture-coordinate set, and its finite
+resolved before strip construction. By default, `pvr-model-convert` searches
+each opaque batch for shared edges and can rotate and reorder faces to reduce
+strip count and polygon words. Masked and blended faces retain source order.
+Use `--join-strips` to limit joining to adjacent faces in authored order or
+`--no-join-strips` for one strip per face. Rebuild external strip indices and
+auxiliary attributes when changing the conversion policy.
+
+A base-color texture may select any present texture-coordinate set, and its finite
 offset, rotation, and nonuniform scale are baked on the host before signed
 UV8/UV10 or floating-point selection. Neither feature adds a target topology,
 texture-transform object, scene dependency, or per-frame calculation.

@@ -141,8 +141,14 @@ def run(converter, root, invoke, png_rgba):
     flipped = sections(convert(document, "flipped", ("--join-strips", "--flip-v")))
     assert struct.unpack_from("<8f", flipped[17][0], 64) == (
         2.25, 2, -1.75, 2, 2.25, 1.5, -1.75, 1.5)
+    # Rotation must preserve the auxiliary coordinates of the authored corners.
+    rotated = sections(convert(document, "rotated", ("--flip-winding",)))
+    assert struct.unpack_from("<4I", rotated[17][0], 40) == (0, 0, 4, 0)
+    assert struct.unpack_from("<8f", rotated[17][0], 64) == (
+        2.25, -1, 2.25, -0.5, -1.75, -1, -1.75, -0.5)
     # No join and flipped winding retain authored corner occurrences.
-    unjoined = sections(convert(document, "winding", ("--flip-winding",)))
+    unjoined = sections(convert(document, "winding",
+                                ("--no-join-strips", "--flip-winding")))
     assert struct.unpack_from("<4I", unjoined[17][0], 40) == (0, 0, 6, 0)
     assert struct.unpack_from("<12f", unjoined[17][0], 64) == (
         2.25, -1, 2.25, -.5, -1.75, -1,

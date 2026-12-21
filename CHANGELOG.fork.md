@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Automatic Chunk strip optimization
+
+- `pvr-model-convert` now finds shared edges across nonadjacent opaque faces.
+  Reconvert assets to use it. `--join-strips` retains ordered joining and
+  `--no-join-strips` reproduces the previous default.
+- The grid example interleaves 1,024 triangles and recovers 16 strips at
+  build time. The PCM2 format and runtime are unchanged.
+
 ## 2026-12-20 — Dreamcast liblz4
 
 - Inline small unaligned copies and use SH4ZAM for bulk memory operations

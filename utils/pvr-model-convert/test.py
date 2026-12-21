@@ -146,6 +146,72 @@ int main(void) {
     assert result.returncode == 0, (result.stdout, result.stderr)
 
 
+def test_strip_optimization(converter, root):
+    source = root / "strip.obj"
+    vertices = root / "strip.v"
+    polygons = root / "strip.p"
+
+    def convert(*options):
+        result = invoke(converter, *options, source, vertices, polygons)
+        assert result.returncode == 0, result.stderr
+        return vertices.read_bytes(), polygons.read_bytes()
+
+    # Canonicalize cyclic rotations, retaining both winding and multiplicity.
+    def oriented(faces):
+        return sorted(min((a, b, c), (b, c, a), (c, a, b)) for a, b, c in faces)
+
+    def expand(data):
+        words = struct.unpack(f"<{len(data) // 2}H", data)
+        assert words[4] == 64 and words[5] == len(words) - 7
+        cursor = 7
+        faces = []
+        for _ in range(words[6]):
+            count = words[cursor]
+            cursor += 1
+            strip = words[cursor:cursor + count]
+            cursor += count
+            for i in range(count - 2):
+                a, b, c = strip[i:i + 3]
+                faces.append((b, a, c) if i & 1 else (a, b, c))
+        assert words[cursor:] == (0xff,)
+        return faces
+
+    positions = "".join(f"v {x} {y} 0\n" for y in range(5) for x in range(5))
+    faces = []
+    for x in range(4):
+        for y in range(4):
+            a = 5 * y + x
+            faces.append((a + 5, a, a + 6))
+        for y in range(4):
+            a = 5 * y + x
+            faces.append((a + 6, a, a + 1))
+    body = "".join(f"f {a+1} {b+1} {c+1}\n" for a, b, c in faces)
+    write_text(source, positions + body)
+    raw = convert("--no-join-strips")
+    assert raw == convert("--join-strips")
+    assert expand(raw[1]) == faces
+    for flags in ((), ("--flip-winding",)):
+        v, p = convert(*flags)
+        assert v == raw[0] and len(p) < len(raw[1])
+        assert (v, p) == convert(*flags)
+        expected = [(a, c, b) for a, b, c in faces] if flags else faces
+        assert oriented(expand(p)) == oriented(expected)
+
+    result = invoke(converter, "--join-strips", "--no-join-strips",
+                    source, vertices, polygons)
+    assert result.returncode == 2
+    assert (vertices.read_bytes(), polygons.read_bytes()) == (v, p)
+
+    library = root / "glass.mtl"
+    write_text(library, "newmtl glass\nKd 1 1 1\nd 0.5\n")
+    write_text(source, positions + "usemtl glass\n" + body)
+    args = ("--material-library", library)
+    assert convert(*args) == convert(*args, "--no-join-strips")
+    for boundary in ("g mesh", "o object", "s off"):
+        write_text(source, positions + f"f 6 1 7\n{boundary}\nf 7 1 2\n")
+        assert convert() == convert("--no-join-strips")
+
+
 def main():
     if len(sys.argv) != 3:
         raise SystemExit("usage: test.py CONVERTER INSPECTOR")
@@ -156,6 +222,7 @@ def main():
         root = pathlib.Path(directory)
         from emissive_test import run as test_emissive
         test_emissive(converter, root, invoke, png_rgba)
+        test_strip_optimization(converter, root)
         source = root / "triangle.obj"
         vertices = root / "vertices.bin"
         polygons = root / "polygons.bin"
@@ -2635,6 +2702,11 @@ f 5 4 6
             default_joined_polygons,
         )
         assert result.returncode == 0, result.stderr
+        assert default_joined_polygons.read_bytes() == joined_polygons.read_bytes()
+        assert default_joined_vertices.read_bytes() == joined_vertices.read_bytes()
+        result = invoke(converter, "--no-join-strips", joined_source,
+                        default_joined_vertices, default_joined_polygons)
+        assert result.returncode == 0, result.stderr
         assert "strips_after=4\n" in result.stdout
         assert "triangles_joined=0\n" in result.stdout
         result = invoke(
@@ -2691,17 +2763,18 @@ f 1/1 2/2 3/3
 f 3/4 2/2 4/4
 """,
         )
-        result = invoke(
-            converter,
-            "--join-strips",
-            "--texture-id", "4",
-            attribute_boundary_source,
-            attribute_boundary_vertices,
-            attribute_boundary_polygons,
-        )
-        assert result.returncode == 0, result.stderr
-        assert "strips_after=2\n" in result.stdout
-        assert "triangles_joined=0\n" in result.stdout
+        for flags in ((), ("--join-strips",)):
+            result = invoke(
+                converter,
+                *flags,
+                "--texture-id", "4",
+                attribute_boundary_source,
+                attribute_boundary_vertices,
+                attribute_boundary_polygons,
+            )
+            assert result.returncode == 0, result.stderr
+            assert "strips_after=2\n" in result.stdout
+            assert "triangles_joined=0\n" in result.stdout
 
         normal_boundary_source = root / "normal-boundary.obj"
         normal_boundary_vertices = root / "normal-boundary-vertices.bin"
@@ -2718,16 +2791,17 @@ f 1//1 2//1 3//1
 f 3//2 2//1 4//1
 """,
         )
-        result = invoke(
-            converter,
-            "--join-strips",
-            normal_boundary_source,
-            normal_boundary_vertices,
-            normal_boundary_polygons,
-        )
-        assert result.returncode == 0, result.stderr
-        assert "strips_after=2\n" in result.stdout
-        assert "triangles_joined=0\n" in result.stdout
+        for flags in ((), ("--join-strips",)):
+            result = invoke(
+                converter,
+                *flags,
+                normal_boundary_source,
+                normal_boundary_vertices,
+                normal_boundary_polygons,
+            )
+            assert result.returncode == 0, result.stderr
+            assert "strips_after=2\n" in result.stdout
+            assert "triangles_joined=0\n" in result.stdout
 
         original_vertices = vertices.read_bytes()
         original_polygons = polygons.read_bytes()
@@ -2890,6 +2964,12 @@ vn 0 0 1
         assert "strips=2\n" in result.stdout
         assert f"triangles={joined_limit_triangles}\n" in result.stdout
         assert "maximum_strip_vertices=10922\n" in result.stdout
+
+        ordered = joined_limit_polygons.read_bytes()
+        result = invoke(converter, "--texture-id", "7", joined_limit_source,
+                        joined_limit_vertices, joined_limit_polygons)
+        assert result.returncode == 0, result.stderr
+        assert joined_limit_polygons.read_bytes() == ordered
 
         materials_source = root / "materials.obj"
         materials_vertices = root / "materials-vertices.bin"

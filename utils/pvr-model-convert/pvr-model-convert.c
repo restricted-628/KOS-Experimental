@@ -124,6 +124,7 @@ typedef struct source_corner {
 
 typedef struct source_triangle {
     source_corner_t corner[3];
+    size_t batch; /* glTF primitive or OBJ group/material boundary. */
     uint8_t strip_type;
     int texture_identifier;
     size_t material_definition;
@@ -247,7 +248,10 @@ typedef struct source_strip {
     size_t material_definition;
 } source_strip_t;
 
+typedef enum { STRIP_OPTIMIZE, STRIP_JOIN, STRIP_SEPARATE } strip_mode_t;
+
 typedef struct strip_plan {
+    size_t *order; /* Authored face and cyclic rotation, or NULL for identity. */
     source_strip_t *strips;
     size_t count;
     size_t capacity;
@@ -277,7 +281,7 @@ static void usage(FILE *stream, const char *program) {
     fprintf(stream,
             "usage: %s [--flip-winding] [--flip-v] [--texture-id ID | "
             "--material NAME=ID ...] [--material-library FILE ...] "
-            "[--join-strips] [--pvr-emissive] [--emit-c SYMBOL | --emit-asset "
+            "[--join-strips | --no-join-strips] [--pvr-emissive] [--emit-c SYMBOL | --emit-asset "
             "[--section-directory [--scene-root] [--rigid-skin] "
             "[--morph-target DX DY DZ] [--animation-offset DX DY DZ] "
             "[--cooked-cache]] "
@@ -359,6 +363,7 @@ static void output_streams_free(output_streams_t *streams) {
 }
 
 static void strip_plan_free(strip_plan_t *plan) {
+    free(plan->order);
     free(plan->strips);
     memset(plan, 0, sizeof(*plan));
 }
@@ -1915,6 +1920,7 @@ static int gltf_append_primitive(const cgltf_data *data,
             triangle.corner[2] = temporary;
         }
         triangle.texture_identifier = texture_mapping.texture_identifier;
+        triangle.batch = position_base;
         triangle.material_definition = material_index;
         if(triangle_type(model, &triangle) < 0 ||
            reserve_array(&allocation, &model->triangle_capacity,
@@ -3575,7 +3581,7 @@ static int triangle_type(const source_model_t *model,
 
 static int append_triangle(source_model_t *model, char *cursor,
                            int flip_winding, int texture_identifier,
-                           size_t material_definition) {
+                           size_t material_definition, size_t batch) {
     source_triangle_t triangle;
     void *allocation = model->triangles;
     size_t corner;
@@ -3597,6 +3603,7 @@ static int append_triangle(source_model_t *model, char *cursor,
         return -1;
     }
     triangle.texture_identifier = texture_identifier;
+    triangle.batch = batch;
     triangle.material_definition = material_definition;
     if(flip_winding) {
         source_corner_t temporary = triangle.corner[1];
@@ -3733,6 +3740,7 @@ static int load_obj_source(const char *path, source_model_t *model,
     size_t line_length;
     size_t line_number = 0;
     int active_texture = materials->count ? -2 : texture_identifier;
+    size_t batch = 0;
     size_t active_material = SIZE_MAX;
     int rv;
     int saved_errno;
@@ -3750,6 +3758,9 @@ static int load_obj_source(const char *path, source_model_t *model,
         if(!directive)
             continue;
 
+        if(!strcmp(directive, "usemtl") || !strcmp(directive, "g") ||
+           !strcmp(directive, "o") || !strcmp(directive, "s"))
+            batch = line_number;
         if(!strcmp(directive, "v"))
             rv = append_position(model, cursor);
         else if(!strcmp(directive, "vt"))
@@ -3758,7 +3769,7 @@ static int load_obj_source(const char *path, source_model_t *model,
             rv = append_normal(model, cursor);
         else if(!strcmp(directive, "f"))
             rv = append_triangle(model, cursor, flip_winding,
-                                 active_texture, active_material);
+                                 active_texture, active_material, batch);
         else if(!strcmp(directive, "usemtl"))
             rv = select_material(cursor, materials, library,
                                  &active_texture, &active_material);
@@ -3855,11 +3866,9 @@ static int append_strip(strip_plan_t *plan, const source_strip_t *strip) {
     return 0;
 }
 
-static int build_strip_plan(const source_model_t *model, int join_strips,
-                            strip_plan_t *plan) {
-    size_t first = 0;
-
-    while(first < model->triangle_count) {
+static int ordered_strips(const source_model_t *model, size_t first, size_t end,
+                          bool join_strips, strip_plan_t *plan) {
+    while(first < end) {
         const source_triangle_t *initial = &model->triangles[first];
         source_corner_t second_last = initial->corner[1];
         source_corner_t last = initial->corner[2];
@@ -3878,8 +3887,8 @@ static int build_strip_plan(const source_model_t *model, int join_strips,
             return -1;
         }
 
-        while(join_strips && first + strip.triangle_count <
-              model->triangle_count && strip.vertex_count < maximum) {
+        while(join_strips && first + strip.triangle_count < end &&
+              strip.vertex_count < maximum) {
             const source_triangle_t *next =
                 &model->triangles[first + strip.triangle_count];
             const source_corner_t *expected_first;
@@ -3941,6 +3950,233 @@ static size_t strip_batch(const strip_plan_t *plan, size_t first) {
         ++count;
     }
     return count;
+}
+
+/* An edge ID encodes a triangle and its first corner (3 * face + corner).
+   Only cyclic rotations are allowed. Never reverse a face to make it fit. */
+typedef struct {
+    uint32_t key;
+    size_t id;
+} strip_edge_t;
+
+typedef struct {
+    size_t across[3];
+    bool used;
+} strip_face_t;
+
+static int compare_edge(const void *a, const void *b) {
+    const strip_edge_t *x = a, *y = b;
+
+    if(x->key != y->key)
+        return x->key < y->key ? -1 : 1;
+    return (x->id > y->id) - (x->id < y->id);
+}
+
+/* Match only unambiguous edges. Positions fit in 16 bits, but every
+   attribute on both ends must agree before we can share references. */
+static void link_faces(const source_triangle_t *tri, size_t count,
+                       strip_face_t *faces, strip_edge_t *edges) {
+    for(size_t i = 0; i < count; ++i) {
+        for(size_t j = 0; j < 3; ++j) {
+            uint32_t a = tri[i].corner[j].position;
+            uint32_t b = tri[i].corner[(j + 1) % 3].position;
+            uint32_t key = a < b ? (a << 16) | b : (b << 16) | a;
+
+            edges[3 * i + j] = (strip_edge_t){ key, 3 * i + j };
+            faces[i].across[j] = SIZE_MAX;
+        }
+    }
+    qsort(edges, 3 * count, sizeof(*edges), compare_edge);
+    for(size_t i = 0, end; i < 3 * count; i = end) {
+        end = i + 1;
+        while(end < 3 * count && edges[end].key == edges[i].key)
+            ++end;
+        if(end - i != 2)
+            continue;
+        size_t a = edges[i].id, b = edges[i + 1].id;
+        const source_corner_t *x = tri[a / 3].corner;
+        const source_corner_t *y = tri[b / 3].corner;
+
+        if(corners_equal(&x[a % 3], &y[(b + 1) % 3]) &&
+           corners_equal(&x[(a + 1) % 3], &y[b % 3])) {
+            faces[a / 3].across[a % 3] = b;
+            faces[b / 3].across[b % 3] = a;
+        }
+    }
+}
+
+/* The next triangle enters through the reverse of the outgoing edge.
+   Alternate exits so each new third corner continues the PVR strip. */
+static size_t walk_strip(strip_face_t *faces, size_t id, size_t limit,
+                         size_t *order) {
+    size_t n = 0;
+
+    while(n < limit && id != SIZE_MAX && !faces[id / 3].used) {
+        strip_face_t *face = &faces[id / 3];
+
+        face->used = true;
+        order[n++] = id;
+        id = face->across[(id % 3 + (n & 1 ? 1 : 2)) % 3];
+    }
+    return n;
+}
+
+/* Compare variable strip overhead for one homogeneous run. Every plan
+   also pays the same one reference per triangle and the same state cost. */
+static size_t strip_overhead(const strip_plan_t *plan, size_t first) {
+    size_t stride = strip_vertex_words(plan->strips[first].strip_type);
+    size_t words = (plan->count - first) * (1 + 2 * stride);
+
+    while(first < plan->count) {
+        words += 3;
+        first += strip_batch(plan, first);
+    }
+    return words;
+}
+
+static int optimize_run(const source_triangle_t *tri, size_t first,
+                        size_t count, strip_plan_t *plan, size_t baseline) {
+    strip_plan_t trial = { 0 };
+    size_t *order = plan->order + first;
+    size_t limit = maximum_strip_vertices(tri->strip_type) - 2;
+    size_t written = 0;
+    int result = -1;
+
+    if(count > SIZE_MAX / (3 * sizeof(strip_edge_t))) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    strip_face_t *faces = calloc(count, sizeof(*faces));
+    strip_edge_t *edges = malloc(3 * count * sizeof(*edges));
+    if(!faces || !edges)
+        goto out;
+    link_faces(tri, count, faces, edges);
+
+    /* Start at boundaries before the interior. Reuse the edge array as
+       a deterministic seed list, with vertex ID then input order as ties. */
+    for(size_t i = 0; i < count; ++i) {
+        unsigned degree = 0;
+        uint32_t lowest = UINT16_MAX;
+        for(size_t j = 0; j < 3; ++j) {
+            degree += faces[i].across[j] != SIZE_MAX;
+            if(tri[i].corner[j].position < lowest)
+                lowest = tri[i].corner[j].position;
+        }
+        edges[i] = (strip_edge_t){ (degree << 16) | lowest, i };
+    }
+    qsort(edges, count, sizeof(*edges), compare_edge);
+    for(size_t i = 0; i < count; ++i) {
+        size_t seed = edges[i].id;
+        size_t best = 0, start = 0;
+
+        if(faces[seed].used)
+            continue;
+        /* Bound speculation even when several seeds reach the same tail. */
+        for(size_t j = 0; j < 3; ++j) {
+            size_t id = 3 * seed + j;
+            size_t n = walk_strip(faces, id, limit < 32 ? limit : 32,
+                                  order + written);
+            if(n > best) {
+                start = id;
+                best = n;
+            }
+            for(size_t k = 0; k < n; ++k)
+                faces[order[written + k] / 3].used = false;
+        }
+        size_t n = walk_strip(faces, start, limit, order + written);
+        source_strip_t strip = {
+            .first_triangle = first + written,
+            .triangle_count = n,
+            .vertex_count = n + 2,
+            .strip_type = tri->strip_type,
+            .texture_identifier = tri->texture_identifier,
+            .material_definition = tri->material_definition
+        };
+        if(append_strip(&trial, &strip) < 0)
+            goto out;
+        written += n;
+    }
+    if(trial.count < plan->count - baseline &&
+       strip_overhead(&trial, 0) < strip_overhead(plan, baseline)) {
+        memcpy(plan->strips + baseline, trial.strips,
+               trial.count * sizeof(*trial.strips));
+        plan->count = baseline + trial.count;
+        for(size_t i = 0; i < count; ++i)
+            order[i] += 3 * first;
+    }
+    else {
+        for(size_t i = 0; i < count; ++i)
+            order[i] = 3 * (first + i);
+    }
+    result = 0;
+out:
+    free(edges);
+    free(faces);
+    strip_plan_free(&trial);
+    return result;
+}
+
+static bool reorderable(const source_model_t *model,
+                        const material_library_t *library,
+                        const source_triangle_t *face) {
+    if(library->count) {
+        const material_definition_t *material =
+            &library->definitions[face->material_definition];
+        if(material->alpha_mode != MATERIAL_ALPHA_OPAQUE)
+            return false;
+    }
+    for(size_t j = 0; j < 3; ++j) {
+        size_t p = face->corner[j].position;
+        if(p == face->corner[(j + 1) % 3].position ||
+           (model->has_colors && model->colors[p].value[3] < 1.0f))
+            return false;
+    }
+    return true;
+}
+
+static int build_strip_plan(const source_model_t *model,
+                            const material_library_t *library,
+                            strip_mode_t mode, strip_plan_t *plan) {
+    size_t count = model->triangle_count;
+
+    if(mode != STRIP_OPTIMIZE)
+        return ordered_strips(model, 0, count, mode == STRIP_JOIN, plan);
+
+    if(count > SIZE_MAX / sizeof(*plan->order) || count > SIZE_MAX / 3) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    plan->order = malloc(count * sizeof(*plan->order));
+    if(!plan->order)
+        return -1;
+    for(size_t i = 0; i < count; ++i)
+        plan->order[i] = 3 * i;
+
+    for(size_t first = 0, end; first < count; first = end) {
+        const source_triangle_t *tri = &model->triangles[first];
+        size_t baseline = plan->count;
+        bool optimize = reorderable(model, library, tri);
+
+        end = first + 1;
+        while(optimize && end < count) {
+            const source_triangle_t *next = &model->triangles[end];
+            if(next->batch != tri->batch || next->strip_type != tri->strip_type ||
+               next->texture_identifier != tri->texture_identifier ||
+               next->material_definition != tri->material_definition ||
+               !reorderable(model, library, next))
+                break;
+            ++end;
+        }
+        if(ordered_strips(model, first, end, optimize, plan) < 0)
+            return -1;
+        /* Skip the graph if the ordered plan already attains the lower
+           bound imposed by the record and vertex count fields. */
+        size_t limit = maximum_strip_vertices(tri->strip_type) - 2;
+        if(plan->count - baseline > 1 + (end - first - 1) / limit &&
+           optimize_run(tri, first, end - first, plan, baseline) < 0)
+            return -1;
+    }
+    return 0;
 }
 
 static size_t material_value_count(
@@ -4231,7 +4467,7 @@ static void emit_corner(uint16_t **output, const source_model_t *model,
 
 static int generate_streams(const source_model_t *model,
                             const material_library_t *library,
-                            int join_strips, output_streams_t *streams) {
+                            strip_mode_t mode, output_streams_t *streams) {
     strip_plan_t plan = { 0 };
     uint32_t *vertex_output;
     uint16_t *polygon_output;
@@ -4240,7 +4476,7 @@ static int generate_streams(const source_model_t *model,
     int active_texture = -1;
     size_t active_material = SIZE_MAX;
 
-    if(build_strip_plan(model, join_strips, &plan) < 0 ||
+    if(build_strip_plan(model, library, mode, &plan) < 0 ||
        calculate_sizes(model, &plan, library, streams) < 0 ||
        calculate_bounds(model, streams) < 0)
         goto fail;
@@ -4358,35 +4594,25 @@ static int generate_streams(const source_model_t *model,
         *polygon_output++ = (uint16_t)count;
         for(strip = 0; strip < count; ++strip) {
             const source_strip_t *source_strip = &plan.strips[first + strip];
-            const source_triangle_t *initial =
-                &model->triangles[source_strip->first_triangle];
-            size_t triangle;
-            size_t corner;
 
             *polygon_output++ = (uint16_t)source_strip->vertex_count;
-            for(corner = 0; corner < 3u; ++corner) {
-                emit_corner(&polygon_output, model, &initial->corner[corner],
-                            type);
-                streams->references[reference_cursor++] = (pvr_reference_ir_t){
-                    .triangle = source_strip->first_triangle,
-                    .corner = (unsigned)corner,
-                    .vertex = (uint16_t)initial->corner[corner].position
-                };
-            }
-            for(triangle = 1; triangle < source_strip->triangle_count;
-                ++triangle) {
-                const source_triangle_t *source = &model->triangles[
-                    source_strip->first_triangle + triangle];
+            for(size_t t = 0; t < source_strip->triangle_count; ++t) {
+                size_t index = source_strip->first_triangle + t;
+                size_t id = plan.order ? plan.order[index] : 3 * index;
+                const source_triangle_t *source = &model->triangles[id / 3];
 
-                /* The join plan proved the shared edge already matches;
-                   only corner 2 contributes a new emitted reference. Keep
-                   its authored occurrence even if its position ID repeats. */
-                emit_corner(&polygon_output, model, &source->corner[2], type);
-                streams->references[reference_cursor++] = (pvr_reference_ir_t){
-                    .triangle = source_strip->first_triangle + triangle,
-                    .corner = 2,
-                    .vertex = (uint16_t)source->corner[2].position
-                };
+                /* The shared edge is already in the strip. Keep the actual
+                   authored occurrence for auxiliary UV and layer lookups. */
+                for(unsigned j = t ? 2 : 0; j < 3; ++j) {
+                    unsigned corner = (id % 3 + j) % 3;
+                    const source_corner_t *ref = &source->corner[corner];
+                    emit_corner(&polygon_output, model, ref, type);
+                    streams->references[reference_cursor++] = (pvr_reference_ir_t){
+                        .triangle = id / 3,
+                        .corner = corner,
+                        .vertex = (uint16_t)ref->position
+                    };
+                }
             }
         }
         first += count;
@@ -7725,7 +7951,7 @@ int main(int argc, char **argv) {
     pvr_chunk_skin_weight_t *rigid_weights = NULL;
     int flip_winding = 0;
     int flip_v = 0;
-    int join_strips = 0;
+    strip_mode_t strip_mode = STRIP_OPTIMIZE;
     int pvr_emissive = 0;
     int emit_asset = 0;
     int lz4_vertices = 0;
@@ -7757,8 +7983,16 @@ int main(int argc, char **argv) {
             flip_winding = 1;
         else if(!strcmp(argv[argument], "--flip-v"))
             flip_v = 1;
-        else if(!strcmp(argv[argument], "--join-strips"))
-            join_strips = 1;
+        else if(!strcmp(argv[argument], "--join-strips") ||
+                !strcmp(argv[argument], "--no-join-strips")) {
+            strip_mode_t requested = !strcmp(argv[argument], "--join-strips") ?
+                                     STRIP_JOIN : STRIP_SEPARATE;
+            if(strip_mode != STRIP_OPTIMIZE && strip_mode != requested) {
+                fprintf(stderr, "select only one strip policy\n");
+                goto out;
+            }
+            strip_mode = requested;
+        }
         else if(!strcmp(argv[argument], "--pvr-emissive"))
             pvr_emissive = 1;
         else if(!strcmp(argv[argument], "--texture-id")) {
@@ -8114,7 +8348,7 @@ int main(int argc, char **argv) {
                 goto out;
             }
             if(generate_streams(
-                   &source_models[model], &library, join_strips,
+                   &source_models[model], &library, strip_mode,
                    &model_streams[model]) < 0 ||
                validate_generated(
                    &source_models[model], &model_streams[model],

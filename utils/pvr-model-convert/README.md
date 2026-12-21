@@ -6,7 +6,7 @@ The generated model and every optional section are admitted by the exact
 runtime validators before temporary output is published.
 
 ```text
-pvr-model-convert [--flip-winding] [--flip-v] [--join-strips] \
+pvr-model-convert [--flip-winding] [--flip-v] [--join-strips | --no-join-strips] \
     [--texture-id ID | --material NAME=ID ...] \
     [--material-library FILE ...] \
     [--emit-c SYMBOL | --emit-asset [--section-directory \
@@ -127,7 +127,7 @@ output streams are released. Each emitted strip reference records its authored
 triangle/corner and expected position index. After emission, the real Chunk
 decoder verifies those indices and fills the strip ordinal, reversed flag,
 UV-presence flag and decoded UV pair. This accounts for signed quantization,
-joined strips and record splitting without changing any output-file bytes.
+strip rotation, joining and record splitting.
 The map costs one `pvr_reference_ir_t` per emitted reference on the host;
 it is never serialized or added to the target runtime.
 
@@ -240,17 +240,30 @@ Material records are emitted only when the selected definition changes. OBJ
 `mtllib` declarations are never opened implicitly: the command line is the
 sole authority over host file access and library ordering.
 
-By default, arbitrary triangle topology is represented as three-vertex strips,
-preserving the converter's original byte stream. glTF triangle strips and fans
-are first expanded according to their defined winding, so they use the same
-checked path without adding topology modes to the target. `--join-strips`
-performs a bounded, order-preserving optimization over adjacent source faces.
-A face joins
-only when its complete position/UV/normal corner identities match the next edge
-required by alternating triangle-strip winding. The optimizer never reorders
-faces and never crosses an attribute form, selected material, or resolved
-texture-state boundary, so transparent draw order remains source order. This
-deliberately excludes global graph stripification and topology guessing.
+By default, the converter looks for shared edges across opaque faces, even
+when the faces are far apart in the input. It first expands glTF strips and
+fans into triangles with the authored winding. Within each compatible run it
+tries cyclic rotations and follows shared edges, alternating the winding at
+each step. It keeps the reordered plan only if that run needs both fewer
+strips and fewer polygon words than joining adjacent faces in source order.
+
+Shared corners must agree on position, UV, normal and auxiliary UVs. The
+search stops at glTF primitive boundaries, OBJ `o`, `g`, `s` and `usemtl`
+directives, and changes in material, texture or attribute format. Masked and
+blended faces, faces with vertex alpha below one, and faces with repeated
+indices stay in place as individual strips.
+
+A texture ID alone carries no transparency information. If the application
+chooses blending at runtime, depends on depth ties or uses a particular
+provoking vertex, select an explicit policy.
+
+- `--join-strips` joins only consecutive faces whose corners already match
+  the required edge in order. It preserves source face order.
+- `--no-join-strips` emits one three-vertex strip per face, reproducing the
+  previous default. Use it when external data assumes one strip per face.
+
+Regenerate external strip indices and per-reference data alongside the model
+when changing policies. The converter remaps its own auxiliary UVs.
 
 Joined strips split before either the 15-bit vertex count or the enclosing
 16-bit record payload would overflow. Consecutive strips with compatible state
