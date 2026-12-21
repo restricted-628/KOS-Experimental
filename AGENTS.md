@@ -51,6 +51,11 @@ new standing policy from an implementation convenience.
 
 ## Fork policy and dependencies
 
+- Use GCC 16.2.0 for SH-4 builds. Verify the version and target first.
+  Skip older SH-4 compiler compatibility work. GCC 17 is the next version
+  to evaluate. Use the pinned ARM compiler for AICA firmware. Apple Clang
+  is permitted for host tests.
+
 - Use the KallistiOS Handbook for Dreamcast hardware rules. Use versioned
   SDKs to check implementation behavior, not as the hardware specification.
 
