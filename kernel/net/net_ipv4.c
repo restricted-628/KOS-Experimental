@@ -91,6 +91,10 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         /* Set the destination to the datalink layer broadcast address. */
         memset(dest_mac, 0xFF, 6);
     }
+    else if(eth && (dest_ip[0] & 0xf0) == 0xe0) {
+        const uint8_t mac[6] = {1, 0, 0x5e, dest_ip[1] & 0x7f, dest_ip[2], dest_ip[3]};
+        memcpy(dest_mac, mac, 6);
+    }
     else if(eth) {
         /* Is it in our network? */
         if(!is_in_network(net->ip_addr, dest_ip, net->netmask)) {
@@ -169,7 +173,7 @@ int net_ipv4_send(netif_t *net, const uint8_t *data, size_t size, int id, int tt
     hdr.tos = tos;
     hdr.length = htons(size + 20);
     hdr.packet_id = id;
-    hdr.flags_frag_offs = 0;
+    hdr.flags_frag_offs = proto == IPPROTO_TCP ? htons(0x4000) : 0;
     hdr.ttl = ttl;
     hdr.protocol = proto;
     hdr.checksum = 0;
@@ -215,7 +219,7 @@ int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,
     hdr->tos = tos;
     hdr->length = htons(size + sizeof(ip_hdr_t));
     hdr->packet_id = id;
-    hdr->flags_frag_offs = 0;
+    hdr->flags_frag_offs = proto == IPPROTO_TCP ? htons(0x4000) : 0;
     hdr->ttl = ttl;
     hdr->protocol = proto;
     hdr->checksum = 0;
@@ -323,6 +327,10 @@ int net_ipv4_input_proto(netif_t *src, const ip_hdr_t *ip, const uint8_t *data) 
 
     /* Send the packet along to the appropriate protocol. */
     switch(ip->protocol) {
+        case 2: /* IGMP */
+            if(ip->ttl == 1 && datalen >= 8 && !net_ipv4_checksum(data, datalen, 0))
+                net_group_input(data, datalen, false);
+            return 0;
         case IPPROTO_ICMP:
             ++ipv4_stats.pkt_recv;
             return net_icmp_input(src, ip, data, datalen);
@@ -330,6 +338,12 @@ int net_ipv4_input_proto(netif_t *src, const ip_hdr_t *ip, const uint8_t *data) 
         default:
             rv = fs_socket_input(src, AF_INET, ip->protocol, ip, data, datalen);
 
+            if(rv == NET_PORT_UNREACHABLE) {
+                if(ip->dest == INADDR_BROADCAST || (ntohl(ip->dest) >> 28) == 14 ||
+                   !memcmp(&ip->dest, src->broadcast, 4))
+                    return 0;
+                return net_icmp_send_dest_unreach(src, 3, (const uint8_t *)ip);
+            }
             if(rv > -2) {
                 ++ipv4_stats.pkt_recv;
                 return rv;

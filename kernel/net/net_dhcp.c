@@ -708,7 +708,11 @@ int net_dhcp_init(void) {
     addr.sin_port = htons(DHCP_CLIENT_PORT);
     addr.sin_addr.s_addr = INADDR_ANY;
 
-    if(bind(dhcp_sock, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+    int broadcast = 1;
+    if(setsockopt(dhcp_sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast)) < 0 ||
+       bind(dhcp_sock, (struct sockaddr *)&addr, sizeof(addr)) == -1) {
+        close(dhcp_sock);
+        dhcp_sock = -1;
         return -2;
     }
 

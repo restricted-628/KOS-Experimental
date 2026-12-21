@@ -16,6 +16,29 @@ __BEGIN_DECLS
 #include <kos/net.h>
 #include <netinet/in.h>
 
+/* Default-interface host membership. IPv4 groups use mapped addresses. */
+#define NET_GROUP_LIMIT 32
+static inline bool net_is_group(const struct in6_addr *addr) {
+    return IN6_IS_ADDR_MULTICAST(addr) ||
+           (IN6_IS_ADDR_V4MAPPED(addr) && (addr->s6_addr[12] & 0xf0) == 0xe0);
+}
+int net_group_change(const struct in6_addr *addr, bool join);
+void net_group_input(const uint8_t *data, size_t size, bool v6);
+
+/* Protocol dispatch result for an unclaimed unicast datagram. */
+#define NET_PORT_UNREACHABLE (-3)
+
+struct net_feedback {
+    struct in6_addr local, remote;
+    uint16_t sport, dport;
+    uint32_t seq, mtu;
+    int error, protocol;
+};
+
+void net_tcp_feedback(const struct net_feedback *msg);
+void net_udp_feedback(const struct net_feedback *msg);
+void net_icmp_feedback(const uint8_t *data, size_t size, const struct in6_addr *target, bool v6);
+
 /* One retained frame per unresolved neighbor, charged across both families. */
 struct net_pending {
     size_t size;

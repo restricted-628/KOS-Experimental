@@ -158,7 +158,7 @@ static int frag_import(netif_t *src, const void *hdr, unsigned ihl, const uint8_
         frag->data = NULL;
         frag_remove(frag);
         mutex_unlock(&frag_mutex);
-        int rv = v6 ? net_ipv6_input(src, frame, length, NULL) :
+        int rv = v6 ? net_ipv6_dispatch(src, frame, length, true) :
                       net_ipv4_input_proto(src, (ip_hdr_t *)frame, packet + MAX_HEADER);
         free(packet);
         return rv;
@@ -286,7 +286,7 @@ int net_ipv6_reassemble(netif_t *net, const ipv6_hdr_t *ip,
         packet->length = htons(len);
         packet->next_header = part->protocol;
         memcpy(packet + 1, data + sizeof(*part), len);
-        int rv = net_ipv6_input(net, (const uint8_t *)packet, sizeof(*packet) + len, NULL);
+        int rv = net_ipv6_dispatch(net, (const uint8_t *)packet, sizeof(*packet) + len, true);
         free(packet);
         return rv;
     }

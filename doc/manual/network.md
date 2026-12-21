@@ -17,9 +17,32 @@ Normal networking also handles IPv4 loopback (127.0.0.1) and IPv6 loopback (::1)
 
 Loopback queues at most 32 waiting packets with a 128 KiB data budget. A full queue returns `ENOBUFS`. A successful UDP send means the stack accepted the packet. The receiver may still drop it. Each UDP or UDP-Lite socket accepts up to 256 records and defaults to 64 KiB of payload. Set `SO_RCVBUF` to a positive byte count up to 128 KiB. All receive queues share 256 KiB including record storage. A zero-byte datagram is a valid record.
 
-ARP and IPv6 neighbor discovery retain one outgoing packet per unresolved neighbor within a shared 128 KiB budget. IPv4 and IPv6 can reassemble eight datagrams at once with up to 128 KiB of shared payload storage. When a limit is reached, new fragments can displace the oldest other incomplete datagram. IPv6 atomic fragments bypass the queue. IPv6 supports a Fragment header immediately after the base header. General extension header chains are outside this implementation.
+ARP and IPv6 neighbor discovery retain one outgoing packet per unresolved neighbor within a shared 128 KiB budget. IPv4 and IPv6 can reassemble eight datagrams at once with up to 128 KiB of shared payload storage. When a limit is reached, new fragments can displace the oldest other incomplete datagram. IPv6 atomic fragments bypass the queue. The IPv6 input path walks Hop-by-Hop Options, Routing with zero segments left, Fragment and Destination Options. It validates header and option lengths before dispatch. A reassembled payload can carry Destination Options. Nested fragments and active source routes are rejected.
 
 Use `shutdown(fd, SHUT_RD)` to wake blocked UDP readers. Join socket users and close all descriptors, including duplicates, before network shutdown. A successful loopback run establishes no physical adapter or loader handoff guarantees.
+
+## Socket deadlines and errors
+
+Set `SO_RCVTIMEO` and `SO_SNDTIMEO` at `SOL_SOCKET` with a `struct timeval`. Zero disables the application timeout. Positive fractions round up to a millisecond. A blocked receive, accept or TCP send returns `-1` with `EWOULDBLOCK` on expiry if no bytes are available. A partial transfer can return a positive count. UDP has no socket send queue to wait on. These deadlines do not cancel a packet already handed to the interface.
+
+After `connect()` returns `EINPROGRESS`, poll for `POLLOUT` and check `SO_ERROR` even when poll reports an error or hangup. Reading the integer clears the pending error. TCP limits connection setup to 30 seconds or a shorter positive send timeout. Close a failed socket and create a new one for the next attempt.
+
+Use `shutdown(fd, SHUT_WR)` to send a FIN after queued bytes are acknowledged. Continue reading replies until EOF. TCP retries lost control packets and negotiates selective acknowledgments when the peer supports them. The receiver reports up to four ranges per ACK. The sender retains up to eight ranges and discards them on retransmission timeout. Enable `SO_KEEPALIVE` for long-lived connections. Probes start after two idle hours and repeat every 75 seconds. Eight unanswered probes cause a timeout.
+
+Set TCP buffer sizes before connecting or on the listener for future accepts. A resize that would disturb queued data or shrink a live receive window fails with `EBUSY`. For listener replacement, enable `SO_REUSEADDR` before binding both listeners and close the old listener first. Existing accepted peers continue to use their original connection.
+
+Matched ICMP and ICMPv6 errors can wake pollers. TCP reduces its segment size and resends outstanding bytes after valid packet-too-big feedback. Connected UDP and UDP-Lite sockets retain a lower path MTU for ten minutes. On `EMSGSIZE`, reduce the payload and retry. A pending datagram error can also be consumed by a send or an empty receive.
+
+## UDP discovery and multicast
+
+IPv4 broadcast sends require `SO_BROADCAST`. For multicast, bind the receive port and join the group on each receiving socket. To share the port, enable `SO_REUSEADDR` before each bind. Use the default interface. Close releases all of a socket's memberships.
+
+| Family | Membership request and interface | Join and leave | Sender controls |
+| --- | --- | --- | --- |
+| IPv4 at `IPPROTO_IP` | `struct ip_mreq`, `INADDR_ANY` or the local IPv4 address | `IP_ADD_MEMBERSHIP`, `IP_DROP_MEMBERSHIP` | `IP_MULTICAST_TTL`, `IP_MULTICAST_LOOP` |
+| IPv6 at `IPPROTO_IPV6` | `struct ipv6_mreq`, interface index zero | `IPV6_JOIN_GROUP`, `IPV6_LEAVE_GROUP` | `IPV6_MULTICAST_HOPS`, `IPV6_MULTICAST_LOOP` |
+
+The default hop count is one and local delivery is enabled. A zero hop count limits delivery to local receivers. The stack allows eight memberships per socket and 32 total. Each broadcast or multicast datagram reaches at most 32 sockets subject to queue space. The network worker sends IGMPv2 and MLDv1 reports on the default device. Actual reception also depends on the adapter's multicast filter and the network. See the [dual-stack socket probe](../../tests/net-host-test/options.c) for complete call sequences.
 
 ## Adapter selection
 

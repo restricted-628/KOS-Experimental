@@ -227,7 +227,10 @@ Socket design still requires evidence-led reconciliation, not an ABI cast.
 algorithms to KOS sockets, contiguous buffers and the network worker. Keep
 adapter-free startup opt-in. Track poll readiness by the shared socket so
 descriptor reuse does not redirect events. See the [network manual](doc/manual/network.md)
-for queue limits. The D11 hardware and loader holds remain in effect.
+for queue limits. Keep TCP selective acknowledgments, socket deadlines, ICMP
+feedback and default-interface multicast bounded within the existing host
+stack. Require explicit broadcast permission and enable it in DHCP. The D11
+hardware and loader holds remain in effect.
 
 ## D11 — Research before networking changes
 

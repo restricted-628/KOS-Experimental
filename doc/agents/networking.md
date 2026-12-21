@@ -38,13 +38,15 @@ Relevant existing documentation (dated claims must be rechecked):
 
 ## Validation entry points
 
-After building the assigned checkout, compile the local SH-4 socket probe from its root.
+After building the assigned checkout, compile the local SH-4 socket probes from its root.
 
 ```sh
 kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/target.c -o /tmp/net-host.elf
+kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/options.c -o /tmp/net-options.elf
+kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/packets.c -o /tmp/net-packets.elf
 ```
 
-Run the ELF and check for `PASS host stack`. It needs no adapter and exercises checksums, UDP, UDP-Lite, poll, descriptor reuse, shutdown and TCP over both families.
+Run each ELF without an adapter. Check for `PASS host stack` on the first and `PASS net features` on the other two. The first covers checksums, UDP, UDP-Lite, poll, descriptor reuse, shutdown and TCP over both families. The second covers options, errors, backpressure, listener replacement, half-close and local groups. The third feeds IPv6 extension chains and quoted path MTU feedback into the stack. Use a separate peer or a simulated interface to check on-wire loss recovery and membership reports.
 
 Host test directories with inspected Makefile targets:
 

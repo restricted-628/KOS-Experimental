@@ -41,6 +41,9 @@ typedef struct {
     uint32_t id;
 } __packed ipv6_frag_hdr_t;
 
+/* Skip locally consumable extension headers. Stop at a fragment or transport. */
+int net_ipv6_walk(uint8_t *next, const uint8_t *payload, size_t size, bool reassembled);
+int net_ipv6_dispatch(netif_t *src, const uint8_t *pkt, size_t size, bool reassembled);
 int net_ipv6_reassemble(netif_t *net, const ipv6_hdr_t *ip,
                         const uint8_t *data, size_t size);
 int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,

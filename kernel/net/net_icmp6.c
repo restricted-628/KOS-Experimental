@@ -14,6 +14,7 @@
 #include <kos/timer.h>
 #include <kos/dbglog.h>
 
+#include "net_core.h"
 #include "net_icmp6.h"
 #include "net_ipv6.h"
 #include "net_ipv4.h"   /* For net_ipv4_checksum() */
@@ -431,6 +432,8 @@ int net_icmp6_input(netif_t *net, ipv6_hdr_t *ip, const uint8_t *d, size_t s) {
                                          ntohs(ip->length), IPV6_HDR_ICMP);
     int i;
 
+    if(s < 8)
+        return -1;
     /* Find the ICMPv6 header */
     icmp = (icmp6_hdr_t *)d;
 
@@ -443,6 +446,16 @@ int net_icmp6_input(netif_t *net, ipv6_hdr_t *ip, const uint8_t *d, size_t s) {
     }
 
     switch(icmp->type) {
+        case 130: /* MLD query */
+        case 131: /* MLD report */
+            if(ip->hop_limit == 1 && IN6_IS_ADDR_LINKLOCAL(&ip->src_addr) && !icmp->code)
+                net_group_input(d, s, true);
+            break;
+        case ICMP6_MESSAGE_DEST_UNREACHABLE:
+        case 2: /* Packet Too Big */
+        case 3: /* Time Exceeded */
+            net_icmp_feedback(d, s, &ip->dst_addr, true);
+            break;
         case ICMP6_MESSAGE_ECHO:
             net_icmp6_input_128(net, ip, icmp, d, s);
             break;
@@ -716,7 +729,9 @@ static int send_err_pkt(netif_t *net, uint8_t buf[1240], int ptr,
     }
 
     /* Pick the address we'll send from */
-    if(IN6_IS_ADDR_LINKLOCAL(&odst) || IN6_IS_ADDR_MC_LINKLOCAL(&odst)) {
+    if(IN6_IS_ADDR_LOOPBACK(&odst))
+        src = in6addr_loopback;
+    else if(IN6_IS_ADDR_LINKLOCAL(&odst) || IN6_IS_ADDR_MC_LINKLOCAL(&odst)) {
         src = net->ip6_lladdr;
     }
     else if(net->ip6_addr_count) {

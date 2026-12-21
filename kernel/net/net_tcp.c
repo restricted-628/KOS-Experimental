@@ -27,6 +27,7 @@
 #include <kos/dbglog.h>
 
 #include "net_core.h"
+#include "net_sockopt.h"
 #include "net_tcp_flow.h"
 #include "net_ipv4.h"
 #include "net_ipv6.h"
@@ -75,22 +76,11 @@
    real socket created for them until they are accept()ed.
 
    On matching sockets:
-   All new sockets (including those created by accept()) are added to the head
-   of the list. Since we cannot bind a socket to an already used port for
-   listening, that means that any fully-created sockets should appear in the
-   list in front of those created for listening to a port (and thus that are
-   only partially-created). This simplifies the procedure for finding matching
-   sockets for incoming packets, since this makes sure that the fully-created
-   socket will be found first if it exists when simply iterating through the
-   list of sockets.
+   SO_REUSEADDR can put a new listener ahead of an accepted connection.
+   An exact peer match always takes precedence over the listener.
 
-   On what's actually here:
-   I didn't bother implementing any TCP extensions beyond RFC 793. That means
-   that I just ignore things like the timestamp option and the selective
-   acknowledgement option. That also means that the window size maxes out at
-   65535. Some extensions may be implemented in the future, if I see fit to do
-   so. That all said, everything in here works just fine over IPv4 or IPv6, and
-   can be used just fine to communicate with "normal" TCP/IP implementations.
+   Selective ACK is negotiated per connection. Sequence arithmetic uses a
+   16-bit advertised window without window scaling or timestamps.
 */
 
 typedef struct tcp_hdr {
@@ -114,6 +104,7 @@ struct lsock {
     uint32_t isn;
     uint32_t wnd;
     uint16_t mss;
+    bool sack;
 };
 
 /* Send/receive variables... */
@@ -143,7 +134,12 @@ struct tcp_ooo_seg {
     uint16_t len;
 };
 
+struct sack_range {
+    uint32_t left, right;
+};
+
 struct tcp_sock {
+    struct net_options opt;
     LIST_ENTRY(tcp_sock) sock_list;
     struct sockaddr_in6 local_addr;
     struct sockaddr_in6 remote_addr;
@@ -163,6 +159,7 @@ struct tcp_sock {
 
     union {
         struct {
+            unsigned waiters;
             int backlog;
             int head;
             int tail;
@@ -184,8 +181,13 @@ struct tcp_sock {
             uint32_t sndbuf_head;
             uint32_t sndbuf_acked;
             uint32_t sndbuf_tail;
-            uint64_t timer;
+            uint64_t timer, deadline, last_rx;
+            unsigned retries, probes;
+            int failure, soft_error;
             struct tcp_flow flow;
+            bool sack;
+            uint8_t reported;
+            struct sack_range received[8];
             condvar_t send_cv;
             condvar_t recv_cv;
             struct tcp_ooo_seg ooo[TCP_OOO_MAX];
@@ -250,11 +252,15 @@ static rw_semaphore_t tcp_sem = RWSEM_INITIALIZER;
 /* Internal flags */
 #define TCP_IFLAG_CANBEDEL      0x00000001
 #define TCP_IFLAG_QUEUEDCLOSE   0x00000002
-#define TCP_IFLAG_ACCEPTWAIT    0x00000004
+#define TCP_KEEP_IDLE_MS        7200000u
+#define TCP_KEEP_INTERVAL_MS      75000u
+#define TCP_KEEP_PROBES               8u
 
 #define TCP_OPT_EOL             0
 #define TCP_OPT_NOP             1
 #define TCP_OPT_MSS             2
+#define TCP_OPT_SACK_OK         4
+#define TCP_OPT_SACK            5
 
 /* A few macros for comparing sequence numbers */
 #define SEQ_LT(x, y)    (((int32_t)((x) - (y))) < 0)
@@ -273,7 +279,27 @@ static void tcp_rst(netif_t *net, const struct in6_addr *src,
 static int tcp_send_syn(struct tcp_sock *sock, int ack);
 static void tcp_send_ack(struct tcp_sock *sock);
 static void tcp_send_data(struct tcp_sock *sock, int resend);
-static void tcp_send_fin_ack(struct tcp_sock *sock);
+static void tcp_send_fin_ack(struct tcp_sock *sock, uint32_t seq);
+
+/* The ring tracks data only. A FIN consumes one sequence number exactly
+   once and can be retransmitted without moving either ring cursor. */
+static void tcp_finish(struct tcp_sock *s) {
+    s->intflags &= ~TCP_IFLAG_QUEUEDCLOSE;
+    s->state = s->state == TCP_STATE_CLOSE_WAIT ? TCP_STATE_LAST_ACK : TCP_STATE_FIN_WAIT_1;
+    s->data.timer = timer_ms_gettime64();
+    s->data.deadline = s->data.timer + 2 * TCP_DEFAULT_MSL;
+    s->data.retries = 0;
+    tcp_send_fin_ack(s, s->data.snd.nxt);
+    ++s->data.snd.nxt;
+}
+
+static void tcp_fail(struct tcp_sock *s, int error) {
+    s->data.failure = s->opt.error = error;
+    s->state = TCP_STATE_CLOSED | TCP_STATE_RESET;
+    s->poll_pending |= POLLERR | POLLHUP;
+    cond_broadcast(&s->data.recv_cv);
+    cond_broadcast(&s->data.send_cv);
+}
 static void tcp_abort(struct tcp_sock *sock);
 
 /* Sockets interface... */
@@ -390,8 +416,8 @@ retry:
     switch(sock->state) {
         case TCP_STATE_LISTEN:
 
-            for(i = sock->listen.head; i < sock->listen.tail; ++i) {
-                ls = sock->listen.queue + i;
+            for(i = 0; i < sock->listen.count; ++i) {
+                ls = sock->listen.queue + (sock->listen.head + i) % sock->listen.backlog;
 
                 /* Reset the connection */
                 tcp_rst(ls->net, &ls->local_addr.sin6_addr,
@@ -402,15 +428,22 @@ retry:
 
             /* If we were waiting on an accept call, then we have to let it
                handle tearing down the connection... */
-            if(sock->intflags & TCP_IFLAG_ACCEPTWAIT) {
+            if(sock->listen.waiters) {
                 sock->state = TCP_STATE_CLOSED;
-                goto ret_no_remove;
+                cond_broadcast(&sock->listen.cv);
+                mutex_unlock(&sock->mutex);
+                rwsem_write_unlock(&tcp_sem);
+                return;
             }
 
             free(sock->listen.queue);
             cond_destroy(&sock->listen.cv);
             goto ret_remove;
 
+        case TCP_STATE_CLOSED:
+            if(!sock->data.net)
+                goto ret_remove;
+            __fallthrough;
         case TCP_STATE_SYN_SENT:
             free(sock->data.rcvbuf);
             free(sock->data.sndbuf);
@@ -437,9 +470,7 @@ retry:
         case TCP_STATE_SYN_RECEIVED:
             /* Don't have to worry about queued packets, since we don't allow
                any queueing until after the connection is established. */
-            tcp_send_fin_ack(sock);
-            ++sock->data.snd.nxt;
-            sock->state = TCP_STATE_FIN_WAIT_1;
+            tcp_finish(sock);
             goto ret_no_remove;
 
         case TCP_STATE_CLOSE_WAIT:
@@ -449,9 +480,7 @@ retry:
                 goto ret_no_remove;
             }
 
-            tcp_send_fin_ack(sock);
-            ++sock->data.snd.nxt;
-            sock->state = TCP_STATE_LAST_ACK;
+            tcp_finish(sock);
             goto ret_no_remove;
 
         case TCP_STATE_CLOSED | TCP_STATE_RESET:
@@ -464,8 +493,7 @@ retry:
         case TCP_STATE_CLOSING:
         case TCP_STATE_LAST_ACK:
         case TCP_STATE_TIME_WAIT:
-            /* Uh... shouldn't get here... */
-            dbglog(DBG_KDEBUG, "close() on TCP socket in invalid state!\n");
+            /* The application may already have called shutdown(SHUT_WR). */
             goto ret_no_remove;
     }
 
@@ -529,6 +557,7 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
     }
 
     /* See if there are any waiting connections... */
+    uint64_t deadline = net_deadline(sock->opt.receive_ms);
     while(!sock->listen.count) {
         if(!canblock) {
             errno = EWOULDBLOCK;
@@ -538,13 +567,24 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
 
         /* There are no waiting connections and we can block, so block while we
            wait for an incoming connection. */
-        sock->intflags |= TCP_IFLAG_ACCEPTWAIT;
-        cond_wait(&sock->listen.cv, &sock->mutex);
+        ++sock->listen.waiters;
+        int rv = net_wait(&sock->listen.cv, &sock->mutex, deadline);
+        --sock->listen.waiters;
+        if(rv < 0 && sock->state != TCP_STATE_CLOSED) {
+            mutex_unlock(&sock->mutex);
+            return -1;
+        }
 
         /* If we come out of the wait in the closed state, that means that the
            user has run a close() on the socket in another thread. Bail out in a
            graceful fashion. */
         if(sock->state == TCP_STATE_CLOSED) {
+            /* Only the last woken acceptor retires the closed listener. */
+            if(sock->listen.waiters) {
+                mutex_unlock(&sock->mutex);
+                errno = EINTR;
+                return -1;
+            }
             mutex_unlock(&sock->mutex);
             rwsem_write_lock(&tcp_sem);
             mutex_lock(&sock->mutex);
@@ -637,6 +677,8 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
     }
 
     /* Fill in the important parts */
+    sock2->opt = sock->opt;
+    sock2->opt.error = 0;
     sock2->domain = sock->domain;
     sock2->sock = newhnd->fd;
     sock2->poll_key = (uintptr_t)newhnd;
@@ -745,6 +787,8 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
     sock2->data.snd.una = sock2->data.snd.iss;
     sock2->data.snd.wnd = lsock.wnd;
     sock2->data.snd.wl1 = sock2->data.snd.iss;
+    sock2->data.net = lsock.net;
+    sock2->data.sack = lsock.sack;
     sock2->data.snd.mss = lsock.mss;
     flow_init(&sock2->data.flow, lsock.mss);
     sock2->data.rcv.nxt = lsock.isn + 1;
@@ -755,7 +799,8 @@ static int net_tcp_accept(net_socket_t *hnd, struct sockaddr *addr,
 
     /* Send the <SYN,ACK> packet now, add it to the list, and clean up. */
     tcp_send_syn(sock2, 1);
-    sock2->data.timer = timer_ms_gettime64();
+    sock2->data.last_rx = sock2->data.timer = timer_ms_gettime64();
+    sock2->data.deadline = sock2->data.timer + 2 * TCP_DEFAULT_MSL;
     fd = sock2->sock;
     LIST_INSERT_HEAD(&tcp_socks, sock2, sock_list);
     mutex_unlock(&sock2->mutex);
@@ -830,7 +875,7 @@ static int net_tcp_bind(net_socket_t *hnd, const struct sockaddr *addr,
         errno = EINVAL;
         return -1;
     }
-    else if(sock->state != TCP_STATE_CLOSED) {
+    else if(sock->state != TCP_STATE_CLOSED || sock->data.net) {
         mutex_unlock(&sock->mutex);
         rwsem_write_unlock(&tcp_sem);
         errno = EISCONN;
@@ -866,7 +911,11 @@ static int net_tcp_bind(net_socket_t *hnd, const struct sockaddr *addr,
                 return -1;
             }
 
-            if(iter->local_addr.sin6_port == realaddr6.sin6_port) {
+            /* Never permit two listeners or replace a live unaccepted SYN. */
+            if(iter->local_addr.sin6_port == realaddr6.sin6_port &&
+               !(sock->opt.reuse && (iter->state == TCP_STATE_TIME_WAIT ||
+                 (iter->opt.reuse && iter->remote_addr.sin6_port &&
+                  iter->state != TCP_STATE_SYN_SENT)))) {
                 mutex_unlock(&iter->mutex);
                 mutex_unlock(&sock->mutex);
                 rwsem_write_unlock(&tcp_sem);
@@ -982,7 +1031,7 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
         return -1;
 
     /* Make sure the socket is still in the CLOSED state */
-    if(sock->state != TCP_STATE_CLOSED) {
+    if(sock->state != TCP_STATE_CLOSED || sock->data.net) {
         if(sock->state == TCP_STATE_LISTEN) {
             errno = EOPNOTSUPP;
         }
@@ -1116,10 +1165,15 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
     sock->data.snd.una = sock->data.snd.iss;
     sock->data.snd.nxt = sock->data.snd.iss + 1;
     sock->state = TCP_STATE_SYN_SENT;
-    sock->data.timer = timer_ms_gettime64();
+    sock->data.last_rx = sock->data.timer = timer_ms_gettime64();
+    int connect_ms = 2 * TCP_DEFAULT_MSL;
+    if(sock->opt.send_ms && sock->opt.send_ms < connect_ms)
+        connect_ms = sock->opt.send_ms;
+    sock->data.deadline = sock->data.timer + connect_ms;
 
     /* Send a <SYN> packet */
     if(tcp_send_syn(sock, 0) == -1) {
+        tcp_fail(sock, errno);
         rwsem_write_unlock(&tcp_sem);
         mutex_unlock(&sock->mutex);
         return -1;
@@ -1139,15 +1193,15 @@ static int net_tcp_connect(net_socket_t *hnd, const struct sockaddr *addr,
 
     /* Block until the connection can be established... */
     if(cond_wait_timed(&sock->data.send_cv, &sock->mutex,
-                       2 * TCP_DEFAULT_MSL)) {
+                       connect_ms) && sock->state == TCP_STATE_SYN_SENT) {
+        tcp_fail(sock, ETIMEDOUT);
         errno = ETIMEDOUT;
-        sock->state = TCP_STATE_CLOSED;
         mutex_unlock(&sock->mutex);
         return -1;
     }
 
     if(sock->state & TCP_STATE_RESET) {
-        errno = ECONNREFUSED;
+        errno = sock->data.failure;
         mutex_unlock(&sock->mutex);
         return -1;
     }
@@ -1172,7 +1226,7 @@ static int net_tcp_listen(net_socket_t *hnd, int backlog) {
 
     /* Make sure the socket is still in the closed state, otherwise we can't
        actually move it to the listening state */
-    if(sock->state != TCP_STATE_CLOSED) {
+    if(sock->state != TCP_STATE_CLOSED || sock->data.net) {
         mutex_unlock(&sock->mutex);
         rwsem_read_unlock(&tcp_sem);
         errno = EINVAL;
@@ -1240,19 +1294,32 @@ static ssize_t net_tcp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
     rwsem_read_unlock(&tcp_sem);
 
     /* Make sure they haven't shut down the socket... */
+    uint64_t deadline = net_deadline(sock->opt.receive_ms);
+    if((sock->state & 0x0f) == TCP_STATE_LISTEN) {
+        errno = ENOTCONN;
+        size = -1;
+        goto out;
+    }
     if(sock->flags & (SHUT_RD << 24)) {
         goto out;
     }
 
     /* Make sure its not reset already */
     if(sock->state & TCP_STATE_RESET) {
-        errno = ECONNRESET;
+        errno = sock->data.failure ? sock->data.failure : ECONNRESET;
         size = -1;
         goto out;
     }
 
     /* See if we have any data */
-    if(!sock->data.rcvbuf_cur_sz) {
+    while(!sock->data.rcvbuf_cur_sz) {
+        if(sock->flags & (SHUT_RD << 24))
+            goto out;
+        if(sock->state & TCP_STATE_RESET) {
+            errno = sock->data.failure ? sock->data.failure : ECONNRESET;
+            size = -1;
+            goto out;
+        }
         /* Check if we're in a state where there's not going to be any more
            messages coming in. */
         if(sock->state == TCP_STATE_CLOSED ||
@@ -1270,18 +1337,10 @@ static ssize_t net_tcp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
             goto out;
         }
 
-        cond_wait(&sock->data.recv_cv, &sock->mutex);
-    }
-
-    /* Once we get here, we should have data, unless the other side has closed
-       the connection... */
-    if(!sock->data.rcvbuf_cur_sz) {
-        if(sock->state & TCP_STATE_RESET) {
-            errno = ECONNRESET;
+        if(net_wait(&sock->data.recv_cv, &sock->mutex, deadline) < 0) {
             size = -1;
+            goto out;
         }
-
-        goto out;
     }
 
     /* If we're supposed to fill the whole buffer, see if we have enough. */
@@ -1303,8 +1362,11 @@ static ssize_t net_tcp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
 
             /* Wait around until we have enough data in the queue to satisfy the
                request... */
-            while(sock->data.rcvbuf_cur_sz < length) {
-                cond_wait(&sock->data.recv_cv, &sock->mutex);
+            while(sock->data.rcvbuf_cur_sz < length &&
+                  sock->data.rcvbuf_cur_sz < sock->rcvbuf_sz) {
+                if(net_wait(&sock->data.recv_cv, &sock->mutex, deadline) < 0 ||
+                   (sock->flags & (SHUT_RD << 24)))
+                    break;
 
                 /* Connection closed or reset while waiting; stop blocking forever. */
                 if(sock->state == TCP_STATE_CLOSED ||
@@ -1321,7 +1383,7 @@ static ssize_t net_tcp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
     /* Nothing buffered: report reset as error, otherwise signal end-of-stream. */
     if(sock->data.rcvbuf_cur_sz == 0) {
         if(sock->state & TCP_STATE_RESET) {
-            errno = ECONNRESET;
+            errno = sock->data.failure ? sock->data.failure : ECONNRESET;
             size = -1;
         }
 
@@ -1459,7 +1521,7 @@ static ssize_t net_tcp_sendto(net_socket_t *hnd, const void *message,
     /* Check to make sure the socket is connected. */
     switch(sock->state) {
         case TCP_STATE_CLOSED | TCP_STATE_RESET:
-            errno = ECONNRESET;
+            errno = sock->data.failure ? sock->data.failure : ECONNRESET;
             size = -1;
             goto out;
 
@@ -1488,7 +1550,8 @@ static ssize_t net_tcp_sendto(net_socket_t *hnd, const void *message,
     }
 
     /* See if we have space to buffer at least some of the data... */
-    if(sock->data.sndbuf_cur_sz == sock->sndbuf_sz) {
+    uint64_t deadline = net_deadline(sock->opt.send_ms);
+    while(sock->data.sndbuf_cur_sz == sock->sndbuf_sz) {
         /* Can we block? */
         if((sock->flags & FS_SOCKET_NONBLOCK) || (flags & MSG_DONTWAIT) ||
            irq_inside_int()) {
@@ -1497,21 +1560,20 @@ static ssize_t net_tcp_sendto(net_socket_t *hnd, const void *message,
             goto out;
         }
 
-        cond_wait(&sock->data.send_cv, &sock->mutex);
+        if(net_wait(&sock->data.send_cv, &sock->mutex, deadline) < 0) {
+            size = -1;
+            goto out;
+        }
+        if(sock->flags & (SHUT_WR << 24)) {
+            errno = EPIPE;
+            size = -1;
+            goto out;
+        }
 
-        /* If we still don't have any buffer space, its because the connection
-           has either been closed or reset by the other side... */
-        if(sock->data.sndbuf_cur_sz == sock->sndbuf_sz) {
-            if(sock->state & TCP_STATE_RESET) {
-                errno = ECONNRESET;
-                size = -1;
-                goto out;
-            }
-            else {
-                errno = ENOTCONN;
-                size = -1;
-                goto out;
-            }
+        if(sock->state & TCP_STATE_RESET) {
+            errno = sock->data.failure ? sock->data.failure : ECONNRESET;
+            size = -1;
+            goto out;
         }
     }
 
@@ -1559,18 +1621,32 @@ static int net_tcp_shutdownsock(net_socket_t *hnd, int how) {
     if(!(sock = net_tcp_read_lock_and_get_sock(hnd, &tcp_sem)))
         return -1;
 
-    if(how & 0xFFFFFFFC) {
+    if(!how || (how & ~SHUT_RDWR) || (sock->state & TCP_STATE_RESET) ||
+       sock->state < TCP_STATE_SYN_RECEIVED || (sock->state & TCP_STATE_ACCEPTING)) {
+        errno = !how || (how & ~SHUT_RDWR) ? EINVAL : ENOTCONN;
         mutex_unlock(&sock->mutex);
         rwsem_read_unlock(&tcp_sem);
-        errno = EINVAL;
         return -1;
     }
 
-    sock->flags |= (how << 24);
-
+    uintptr_t key = sock->poll_key;
+    sock->flags |= how << 24;
+    if(how & SHUT_RD)
+        cond_broadcast(&sock->data.recv_cv);
+    if(how & SHUT_WR) {
+        if(sock->state == TCP_STATE_ESTABLISHED || sock->state == TCP_STATE_CLOSE_WAIT ||
+           sock->state == TCP_STATE_SYN_RECEIVED) {
+            if(sock->data.sndbuf_cur_sz || sock->state == TCP_STATE_SYN_RECEIVED)
+                sock->intflags |= TCP_IFLAG_QUEUEDCLOSE;
+            else
+                tcp_finish(sock);
+        }
+        cond_broadcast(&sock->data.send_cv);
+    }
     mutex_unlock(&sock->mutex);
     rwsem_read_unlock(&tcp_sem);
-
+    if(key)
+        __poll_socket_event(key, POLLRDNORM | POLLWRNORM);
     return 0;
 }
 
@@ -1591,13 +1667,26 @@ static int net_tcp_getsockopt(net_socket_t *hnd, int level, int option_name,
         case SOL_SOCKET:
 
             switch(option_name) {
+                case SO_ERROR:
+                    if(*option_len < sizeof(int))
+                        goto ret_inval;
+                    tmp = sock->opt.error;
+                    sock->opt.error = 0;
+                    goto copy_int;
+                case SO_RCVTIMEO:
+                case SO_SNDTIMEO:
+                    net_get_timeout(option_name == SO_RCVTIMEO ? sock->opt.receive_ms :
+                                    sock->opt.send_ms, option_value, option_len);
+                    goto simply_return;
+                case SO_REUSEADDR:
+                    tmp = sock->opt.reuse;
+                    goto copy_int;
+                case SO_KEEPALIVE:
+                    tmp = sock->opt.keepalive;
+                    goto copy_int;
                 case SO_ACCEPTCONN:
                     tmp = sock->state == TCP_STATE_LISTEN;
                     goto copy_int;
-
-                case SO_ERROR:
-                    /* Checking/resetting errors not implemented */
-                    goto simply_return;
 
                 case SO_RCVBUF:
                     tmp = sock->rcvbuf_sz;
@@ -1699,51 +1788,68 @@ static int net_tcp_setsockopt(net_socket_t *hnd, int level, int option_name,
     switch(level) {
         case SOL_SOCKET:
             switch(option_name) {
+                case SO_RCVTIMEO:
+                case SO_SNDTIMEO:
+                    if(!net_set_timeout(option_name == SO_RCVTIMEO ? &sock->opt.receive_ms :
+                                        &sock->opt.send_ms, option_value, option_len))
+                        goto ret_inval;
+                    goto ret_success;
+                case SO_REUSEADDR:
+                case SO_KEEPALIVE:
+                    if(option_len != sizeof(int))
+                        goto ret_inval;
+                    memcpy(&tmp, option_value, sizeof(int));
+                    if(option_name == SO_REUSEADDR)
+                        sock->opt.reuse = tmp != 0;
+                    else
+                        sock->opt.keepalive = tmp != 0;
+                    goto ret_success;
                 case SO_ACCEPTCONN:
                 case SO_ERROR:
                 case SO_TYPE:
                     goto ret_inval;
 
                 case SO_RCVBUF:
-                    if(option_len != sizeof(uint32_t))
+                case SO_SNDBUF: {
+                    bool rx = option_name == SO_RCVBUF;
+                    uint32_t *limit = rx ? &sock->rcvbuf_sz : &sock->sndbuf_sz;
+                    if(option_len != sizeof(tmp))
                         goto ret_inval;
+                    memcpy(&tmp, option_value, sizeof(tmp));
+                    /* The receive window is 16-bit. Send staging is local. */
+                    if(tmp < (rx ? 256 : 2048))
+                        tmp = rx ? 256 : 2048;
+                    if(tmp > (rx ? 65535 : 1024 * 1024))
+                        tmp = rx ? 65535 : 1024 * 1024;
+                    if(*limit == (unsigned)tmp)
+                        goto ret_success;
 
-                    tmp = *(uint32_t *)option_value;
-                    /* Receive buffer size must be in the range 256 - 65535 */
-                    if(tmp < 256)
-                        tmp = 256;
-                    else if(tmp > 65535)
-                        tmp = 65535;
-
-                    new_ptr = realloc(sock->data.rcvbuf, tmp);
+                    /* connect/accept allocate the rings. The listener uses
+                       the same union for its backlog, never for buffers. */
+                    if((sock->state & ~TCP_STATE_ACCEPTING) == TCP_STATE_LISTEN ||
+                       (sock->state == TCP_STATE_CLOSED && !sock->data.net)) {
+                        *limit = tmp;
+                        goto ret_success;
+                    }
+                    /* A live ring cannot be moved with outstanding offsets.
+                       Do not withdraw receive space already advertised. */
+                    if(rx ? (sock->data.rcvbuf_cur_sz || sock->data.ooo_count ||
+                             (unsigned)tmp < *limit) : sock->data.sndbuf_cur_sz) {
+                        mutex_unlock(&sock->mutex);
+                        rwsem_read_unlock(&tcp_sem);
+                        errno = EBUSY;
+                        return -1;
+                    }
+                    uint8_t **ring = rx ? &sock->data.rcvbuf : &sock->data.sndbuf;
+                    new_ptr = realloc(*ring, tmp);
                     if(!new_ptr)
                         goto ret_nomem;
-
-                    sock->data.rcvbuf = new_ptr;
-                    sock->rcvbuf_sz = tmp;
+                    *ring = new_ptr;
+                    *limit = tmp;
+                    if(rx)
+                        sock->data.rcv.wnd = tmp;
                     goto ret_success;
-
-                case SO_SNDBUF:
-                    if(option_len != sizeof(uint32_t))
-                        goto ret_inval;
-
-                    tmp = *(uint32_t *)option_value;
-                    /* Local staging send buffer size for outbound data
-                       (unsent + unacked). Not a wire value, so unlike SO_RCVBUF
-                       it isn't bound by the 16-bit window field. */
-                    if(tmp < 2048)
-                        tmp = 2048;
-                    else if(tmp > 1024 * 1024)
-                        tmp = 1024 * 1024;
-
-                    new_ptr = realloc(sock->data.sndbuf, tmp);
-                    if(!new_ptr) {
-                        goto ret_nomem;
-                    }
-
-                    sock->data.sndbuf = new_ptr;
-                    sock->sndbuf_sz = tmp;
-                    goto ret_success;
+                }
             }
 
             break;
@@ -2079,6 +2185,10 @@ static short net_tcp_poll(net_socket_t *hnd, short events) {
             break;
 
         case TCP_STATE_CLOSED:
+            if(sock->data.net)
+                rv |= POLLRDNORM | POLLHUP;
+            break;
+
         case TCP_STATE_SYN_SENT:
             break;
 
@@ -2090,6 +2200,7 @@ static short net_tcp_poll(net_socket_t *hnd, short events) {
 
         case TCP_STATE_TIME_WAIT:
         case TCP_STATE_CLOSING:
+        case TCP_STATE_LAST_ACK:
             rv |= POLLRDNORM;
             break;
 
@@ -2102,12 +2213,17 @@ static short net_tcp_poll(net_socket_t *hnd, short events) {
 
         case TCP_STATE_FIN_WAIT_1:
         case TCP_STATE_FIN_WAIT_2:
-        case TCP_STATE_LAST_ACK:
             if(sock->data.rcvbuf_cur_sz)
                 rv |= POLLRDNORM;
             break;
     }
 
+    if(sock->opt.error)
+        rv |= POLLERR;
+    if(sock->flags & (SHUT_RD << 24))
+        rv |= POLLRDNORM;
+    if(sock->flags & (SHUT_WR << 24))
+        rv &= ~(POLLWRNORM | POLLWRBAND);
     mutex_unlock(&sock->mutex);
     rwsem_read_unlock(&tcp_sem);
     return rv & (events | POLLHUP | POLLERR);
@@ -2190,7 +2306,9 @@ static unsigned tcp_max_segment(netif_t *net, const struct in6_addr *peer) {
 }
 
 static int tcp_send_syn(struct tcp_sock *sock, int ack) {
-    uint8_t rawpkt[sizeof(tcp_hdr_t) + 4];
+    bool offer = !ack || sock->data.sack;
+    uint8_t rawpkt[sizeof(tcp_hdr_t) + 8];
+    unsigned len = sizeof(tcp_hdr_t) + (offer ? 8 : 4);
     tcp_hdr_t *hdr = (tcp_hdr_t *)rawpkt;
     uint16_t cs;
 
@@ -2201,36 +2319,42 @@ static int tcp_send_syn(struct tcp_sock *sock, int ack) {
     hdr->ack = htonl(sock->data.rcv.nxt);
 
     if(ack) {
-        hdr->off_flags = htons(TCP_FLAG_SYN | TCP_FLAG_ACK | TCP_OFFSET(6));
+        hdr->off_flags = htons(TCP_FLAG_SYN | TCP_FLAG_ACK | TCP_OFFSET(len / 4));
     }
     else {
-        hdr->off_flags = htons(TCP_FLAG_SYN | TCP_OFFSET(6));
+        hdr->off_flags = htons(TCP_FLAG_SYN | TCP_OFFSET(len / 4));
     }
 
     hdr->wnd = htons(sock->data.rcv.wnd);
     hdr->checksum = 0;
     hdr->urg = 0;
 
-    /* Fill in our SYN options. The only one we worry about right now is MSS. */
+    /* Fill in our SYN options. */
     hdr->options[0] = TCP_OPT_MSS;
     hdr->options[1] = 4;
     unsigned mss = tcp_max_segment(sock->data.net, &sock->remote_addr.sin6_addr);
     hdr->options[2] = mss >> 8;
     hdr->options[3] = mss & 0xFF;
 
+    if(offer) {
+        hdr->options[4] = TCP_OPT_SACK_OK;
+        hdr->options[5] = 2;
+        hdr->options[6] = hdr->options[7] = TCP_OPT_EOL;
+    }
+
     /* Calculate the real checksum */
     cs = net_ipv6_checksum_pseudo(&sock->local_addr.sin6_addr,
                                   &sock->remote_addr.sin6_addr,
-                                  sizeof(tcp_hdr_t) + 4, IPPROTO_TCP);
-    hdr->checksum = net_ipv4_checksum(rawpkt, sizeof(tcp_hdr_t) + 4, cs);
+                                  len, IPPROTO_TCP);
+    hdr->checksum = net_ipv4_checksum(rawpkt, len, cs);
 
-    return net_ipv6_send(sock->data.net, rawpkt, sizeof(tcp_hdr_t) + 4,
+    return net_ipv6_send(sock->data.net, rawpkt, len,
                          sock->hop_limit, sock->tos, IPPROTO_TCP,
                          &sock->local_addr.sin6_addr,
                          &sock->remote_addr.sin6_addr);
 }
 
-static void tcp_send_fin_ack(struct tcp_sock *sock) {
+static void tcp_send_fin_ack(struct tcp_sock *sock, uint32_t seq) {
     uint8_t rawpkt[sizeof(tcp_hdr_t)];
     tcp_hdr_t *hdr = (tcp_hdr_t *)rawpkt;
     uint16_t cs;
@@ -2238,7 +2362,7 @@ static void tcp_send_fin_ack(struct tcp_sock *sock) {
     /* Fill in the base packet */
     hdr->src_port = sock->local_addr.sin6_port;
     hdr->dst_port = sock->remote_addr.sin6_port;
-    hdr->seq = htonl(sock->data.snd.nxt);
+    hdr->seq = htonl(seq);
     hdr->ack = htonl(sock->data.rcv.nxt);
     hdr->off_flags = htons(TCP_FLAG_FIN | TCP_FLAG_ACK | TCP_OFFSET(5));
     hdr->wnd = htons(sock->data.rcv.wnd);
@@ -2256,29 +2380,49 @@ static void tcp_send_fin_ack(struct tcp_sock *sock) {
                   &sock->remote_addr.sin6_addr);
 }
 
-static void tcp_send_ack(struct tcp_sock *sock) {
-    tcp_hdr_t hdr;
+static void tcp_ack_at(struct tcp_sock *sock, uint32_t seq) {
+    uint8_t packet[sizeof(tcp_hdr_t) + 36];
+    tcp_hdr_t *hdr = (tcp_hdr_t *)packet;
+    unsigned len = sizeof(*hdr);
+    if(sock->data.sack && sock->data.ooo_count) {
+        /* Most recently received range first. Up to four blocks fit. */
+        unsigned count = sock->data.ooo_count > 4 ? 4 : sock->data.ooo_count;
+        uint8_t *o = hdr->options;
+        o[0] = o[1] = TCP_OPT_NOP;
+        o[2] = TCP_OPT_SACK;
+        o[3] = 2 + count * 8;
+        for(unsigned i = 0; i < count; ++i) {
+            const struct tcp_ooo_seg *r = &sock->data.ooo[i];
+            uint32_t bounds[2] = { htonl(r->seq), htonl(r->seq + r->len) };
+            memcpy(o + 4 + i * 8, bounds, 8);
+        }
+        len += 4 + count * 8;
+    }
     uint16_t c;
 
     /* Fill in the base packet */
-    hdr.src_port = sock->local_addr.sin6_port;
-    hdr.dst_port = sock->remote_addr.sin6_port;
-    hdr.seq = htonl(sock->data.snd.nxt);
-    hdr.ack = htonl(sock->data.rcv.nxt);
-    hdr.off_flags = htons(TCP_FLAG_ACK | TCP_OFFSET(5));
-    hdr.wnd = htons(sock->data.rcv.wnd);
-    hdr.checksum = 0;
-    hdr.urg = 0;
+    hdr->src_port = sock->local_addr.sin6_port;
+    hdr->dst_port = sock->remote_addr.sin6_port;
+    hdr->seq = htonl(seq);
+    hdr->ack = htonl(sock->data.rcv.nxt);
+    hdr->off_flags = htons(TCP_FLAG_ACK | TCP_OFFSET(len / 4));
+    hdr->wnd = htons(sock->data.rcv.wnd);
+    hdr->checksum = 0;
+    hdr->urg = 0;
 
     /* Calculate the real checksum */
     c = net_ipv6_checksum_pseudo(&sock->local_addr.sin6_addr,
                                  &sock->remote_addr.sin6_addr,
-                                 sizeof(tcp_hdr_t), IPPROTO_TCP);
-    hdr.checksum = net_ipv4_checksum((const uint8_t *)&hdr, sizeof(tcp_hdr_t), c);
+                                 len, IPPROTO_TCP);
+    hdr->checksum = net_ipv4_checksum(packet, len, c);
 
-    net_ipv6_send(sock->data.net, (const uint8_t *)&hdr, sizeof(tcp_hdr_t),
+    net_ipv6_send(sock->data.net, packet, len,
                   sock->hop_limit, sock->tos, IPPROTO_TCP, &sock->local_addr.sin6_addr,
                   &sock->remote_addr.sin6_addr);
+}
+
+static void tcp_send_ack(struct tcp_sock *sock) {
+    tcp_ack_at(sock, sock->data.snd.nxt);
 }
 
 /* Reset the connection, leaving the socket closed. */
@@ -2311,12 +2455,27 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
     bool replay = flow->recovery == FLOW_TIMEOUT;
     if(replay || resend) {
         seq = replay ? flow->retry : sock->data.snd.una;
+        /* On additional duplicate ACKs advance through reported ranges to
+           the next missing byte. Always retry UNA first on a partial ACK. */
+        if(!replay && sock->data.reported && SEQ_GT(flow->retry, seq)) {
+            seq = flow->retry;
+            uint32_t high = seq;
+            for(unsigned i = 0; i < sock->data.reported; ++i) {
+                struct sack_range r = sock->data.received[i];
+                if(SEQ_LE(r.left, seq) && SEQ_GT(r.right, seq))
+                    seq = r.right;
+                if(SEQ_GT(r.right, high))
+                    high = r.right;
+            }
+            if(SEQ_GE(seq, high))
+                return;
+        }
         unacked = seq - sock->data.snd.una;
         head = sock->data.sndbuf_acked + unacked;
         if(head >= sock->sndbuf_sz)
             head -= sock->sndbuf_sz;
-        if(!replay && wnd > sock->data.snd.mss)
-            wnd = sock->data.snd.mss;
+        if(!replay && wnd > unacked + sock->data.snd.mss)
+            wnd = unacked + sock->data.snd.mss;
         if(wnd > flight)
             wnd = flight;
     }
@@ -2361,6 +2520,14 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
         if(snd > sock->data.snd.mss)
             snd = sock->data.snd.mss;
 
+        if(resend && !replay) {
+            for(unsigned i = 0; i < sock->data.reported; ++i) {
+                uint32_t gap = sock->data.received[i].left - seq;
+                if(gap && gap < snd)
+                    snd = gap;
+            }
+            wnd = snd;
+        }
         if(snd > sock->data.sndbuf_cur_sz - unacked)
             snd = sock->data.sndbuf_cur_sz - unacked;
 
@@ -2402,7 +2569,7 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
     uint64_t now = timer_ms_gettime64();
     if(!flight || resend)
         sock->data.timer = now;
-    if(replay)
+    if(replay || (resend && flow->recovery == FLOW_FAST))
         flow->retry = seq;
     if(unacked > flight) {
         if(!resend)
@@ -2424,11 +2591,11 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
 static struct tcp_sock *find_sock(const struct in6_addr *src,
                                   const struct in6_addr *dst,
                                   uint16_t sport, uint16_t dport, int domain) {
-    struct tcp_sock *i;
+    struct tcp_sock *i, *listener = NULL;
 
     LIST_FOREACH(i, &tcp_socks, sock_list) {
         /* Ignore any closed sockets */
-        if(i->state == TCP_STATE_CLOSED)
+        if(i->state == TCP_STATE_CLOSED || (i->state & TCP_STATE_RESET))
             continue;
 
         /* Ignore any sockets that are IPv6 only when we have an incoming IPv4
@@ -2450,16 +2617,115 @@ static struct tcp_sock *find_sock(const struct in6_addr *src,
                 i->local_addr.sin6_port != dport)
             continue;
 
-        if(mutex_lock_irqsafe(&i->mutex))
-            return (struct tcp_sock *) -1;
-
-        /* Because we always add new sockets to the head of the list, this
-           should be sufficient to match the socket. See the comment at the top
-           of the file for more discussion of this, if you're interested. */
-        return i;
+        /* A replacement listener can precede surviving accepted sockets. */
+        if((i->state & ~TCP_STATE_ACCEPTING) == TCP_STATE_LISTEN) {
+            listener = i;
+            continue;
+        }
+        break;
     }
+    if(!i)
+        i = listener;
+    if(i && mutex_lock_irqsafe(&i->mutex))
+        return (struct tcp_sock *)-1;
+    return i;
+}
 
-    return NULL;
+/* Only act on feedback quoting this connection and outstanding bytes.
+   Reduce the segment size for this peer, never the interface MTU. */
+void net_tcp_feedback(const struct net_feedback *msg) {
+    int family = IN6_IS_ADDR_V4MAPPED(&msg->local) ? AF_INET : AF_INET6;
+    if(rwsem_read_lock_irqsafe(&tcp_sem))
+        return;
+    uintptr_t key = 0;
+    short events = 0;
+    struct tcp_sock *s = find_sock(&msg->remote, &msg->local, msg->dport,
+                                   msg->sport, family);
+    if(s && s != (struct tcp_sock *)-1) {
+        if(s->state >= TCP_STATE_SYN_SENT && !(s->state & TCP_STATE_ACCEPTING) &&
+           msg->seq - s->data.snd.una < s->data.snd.nxt - s->data.snd.una) {
+            if(msg->mtu) {
+                unsigned mss = msg->mtu - (family == AF_INET ? 40 : 60);
+                if(mss < s->data.snd.mss && s->data.sndbuf_cur_sz) {
+                    s->data.snd.mss = mss;
+                    s->data.reported = 0;
+                    struct tcp_flow *flow = &s->data.flow;
+                    flow->sampling = false;
+                    flow->recovery = FLOW_TIMEOUT;
+                    flow->recover = s->data.snd.nxt;
+                    flow->retry = s->data.snd.una;
+                    tcp_send_data(s, 1);
+                }
+            }
+            else if(s->state == TCP_STATE_SYN_SENT && msg->error == ECONNREFUSED) {
+                tcp_fail(s, msg->error);
+                key = s->poll_key;
+                events = s->poll_pending;
+                s->poll_pending = 0;
+            }
+            else
+                s->data.soft_error = msg->error;
+        }
+        mutex_unlock(&s->mutex);
+    }
+    rwsem_read_unlock(&tcp_sem);
+    if(key)
+        __poll_socket_event(key, events);
+}
+
+/* Store only hints within the current flight. Cumulative ACKs alone free
+   bytes. Discard hints at timeout so a reneging receiver can recover. */
+static void tcp_report(struct tcp_sock *s, uint32_t left, uint32_t right) {
+    uint32_t base = s->data.snd.una;
+    if(left - base >= right - base || right - base > s->data.snd.nxt - base)
+        return;
+    struct sack_range *ranges = s->data.received;
+    for(unsigned i = 0; i < s->data.reported; ) {
+        if(SEQ_LT(right, ranges[i].left) || SEQ_GT(left, ranges[i].right)) {
+            ++i;
+            continue;
+        }
+        if(SEQ_LT(ranges[i].left, left))
+            left = ranges[i].left;
+        if(SEQ_GT(ranges[i].right, right))
+            right = ranges[i].right;
+        ranges[i] = ranges[--s->data.reported];
+    }
+    if(s->data.reported < 8)
+        ranges[s->data.reported++] = (struct sack_range){left, right};
+}
+
+static bool tcp_options(const tcp_hdr_t *tcp, uint16_t flags, uint16_t *mss,
+                        bool *sack, struct tcp_sock *s) {
+    unsigned bytes = TCP_GET_OFFSET(flags) - sizeof(*tcp);
+    const uint8_t *p = tcp->options;
+    while(bytes) {
+        if(*p == TCP_OPT_EOL)
+            break;
+        if(*p == TCP_OPT_NOP) {
+            ++p;
+            --bytes;
+            continue;
+        }
+        if(bytes < 2 || p[1] < 2 || p[1] > bytes)
+            return false;
+        unsigned len = p[1];
+        if(mss && *p == TCP_OPT_MSS && len == 4)
+            *mss = (p[2] << 8) | p[3];
+        if(sack && *p == TCP_OPT_SACK_OK && len == 2)
+            *sack = true;
+        if(s && *p == TCP_OPT_SACK && len >= 10 && (len - 2) % 8 == 0) {
+            for(unsigned j = 2; j < len; j += 8) {
+                uint32_t pair[2];
+                memcpy(pair, p + j, sizeof(pair));
+                if(SEQ_GT(ntohl(pair[0]), ntohl(tcp->ack)))
+                    tcp_report(s, ntohl(pair[0]), ntohl(pair[1]));
+            }
+        }
+        bytes -= len;
+        p += len;
+    }
+    return true;
 }
 
 /* This function is basically a direct implementation of the first two and a
@@ -2470,7 +2736,6 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
                       const struct in6_addr *dsta, const tcp_hdr_t *tcp,
                       struct tcp_sock *s, uint16_t flags, int size) {
     int j = 0;
-    int end_of_opts;
     uint16_t mss = IN6_IS_ADDR_V4MAPPED(srca) ? 536 : 1220;
 
     (void)size;
@@ -2483,36 +2748,9 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
     if(flags & TCP_FLAG_ACK)
         return -1;
 
-    /* Parse options now, in case we need to update the max segment size. */
-    end_of_opts = TCP_GET_OFFSET(flags) - 20;
-
-    while(j < end_of_opts) {
-        switch(tcp->options[j]) {
-            case TCP_OPT_EOL:
-                j = end_of_opts;
-                break;
-
-            case TCP_OPT_NOP:
-                ++j;
-                break;
-
-            case TCP_OPT_MSS:
-                if(j + 4 > end_of_opts || tcp->options[j + 1] != 4)
-                    return -1;
-
-                mss = (tcp->options[j + 2] << 8) | tcp->options[j + 3];
-                j += 4;
-                break;
-
-            default:
-
-                /* Skip unknown options */
-                if(j + 1 > end_of_opts || j + tcp->options[j + 1] > end_of_opts)
-                    return -1;
-
-                j += tcp->options[j + 1];
-        }
-    }
+    bool sack = false;
+    if(!tcp_options(tcp, flags, &mss, &sack, NULL))
+        return -1;
 
     /* Silently cap the MSS... */
     unsigned limit = tcp_max_segment(src, srca);
@@ -2523,12 +2761,14 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
        silently ignore them for now. We also ignore the precedence... Thus, the
        next thing is to make sure that we don't already have this connection in
        the queue... */
-    for(j = s->listen.head; j < s->listen.tail; ++j) {
+    for(int k = 0; k < s->listen.count; ++k) {
+        j = (s->listen.head + k) % s->listen.backlog;
         if(ADDR_EQUAL(s->listen.queue[j].remote_addr.sin6_addr, *srca) &&
                 ADDR_EQUAL(s->listen.queue[j].local_addr.sin6_addr, *dsta) &&
                 s->listen.queue[j].remote_addr.sin6_port == tcp->src_port) {
             s->listen.queue[j].isn = ntohl(tcp->seq);
             s->listen.queue[j].mss = mss;
+            s->listen.queue[j].sack = sack;
             return 0;
         }
     }
@@ -2548,6 +2788,7 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
     s->listen.queue[s->listen.tail].local_addr.sin6_port = tcp->dst_port;
     s->listen.queue[s->listen.tail].isn = ntohl(tcp->seq);
     s->listen.queue[s->listen.tail].mss = mss;
+    s->listen.queue[s->listen.tail].sack = sack;
     s->listen.queue[s->listen.tail].wnd = ntohs(tcp->wnd);
     ++s->listen.count;
     ++s->listen.tail;
@@ -2570,8 +2811,7 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
                        struct tcp_sock *s, uint16_t flags, int size) {
     uint32_t ack, seq;
     int sz = size - TCP_GET_OFFSET(flags), gotack = 0;
-    int j = 0, end_of_opts;
-    int mss = IN6_IS_ADDR_V4MAPPED(srca) ? 536 : 1220;
+    uint16_t mss = IN6_IS_ADDR_V4MAPPED(srca) ? 536 : 1220;
 
     (void)src;
 
@@ -2592,10 +2832,7 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
     /* Next, we check the RST bit */
     if(flags & TCP_FLAG_RST) {
         if(gotack) {
-            s->state = TCP_STATE_CLOSED | TCP_STATE_RESET;
-            s->poll_pending |= POLLHUP;
-            cond_signal(&s->data.recv_cv);
-            cond_signal(&s->data.send_cv);
+            tcp_fail(s, ECONNREFUSED);
             return 0;
         }
     }
@@ -2607,37 +2844,8 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
         s->data.rcv.nxt = seq + 1;
         s->data.rcv.irs = seq;
 
-        end_of_opts = TCP_GET_OFFSET(flags) - 20;
-
-        while(j < end_of_opts) {
-            switch(tcp->options[j]) {
-                case TCP_OPT_EOL:
-                    j = end_of_opts;
-                    break;
-
-                case TCP_OPT_NOP:
-                    ++j;
-                    break;
-
-                case TCP_OPT_MSS:
-
-                    if(j + 4 > end_of_opts || tcp->options[j + 1] != 4)
-                        return -1;
-
-                    mss = (tcp->options[j + 2] << 8) | tcp->options[j + 3];
-                    j += 4;
-                    break;
-
-                default:
-
-                    /* Skip unknown options */
-                    if(j + 1 > end_of_opts ||
-                            j + tcp->options[j + 1] > end_of_opts)
-                        return -1;
-
-                    j += tcp->options[j + 1];
-            }
-        }
+        if(!tcp_options(tcp, flags, &mss, &s->data.sack, NULL))
+            return -1;
 
         int limit = tcp_max_segment(src, srca);
         s->data.snd.mss = !mss || mss > limit ? limit : mss;
@@ -2650,6 +2858,7 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
             /* If the ack covers our iss, then we've established the connection.
                Update the state and ack it. */
             if(SEQ_GT(ack, s->data.snd.iss)) {
+                s->data.retries = 0;
                 s->state = TCP_STATE_ESTABLISHED;
                 tcp_send_ack(s);
                 s->poll_pending |= (POLLWRNORM | POLLWRBAND);
@@ -2672,19 +2881,30 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
 /* Returns 0 on success, -1 if table is full (data NOT buffered). */
 static int tcp_ooo_add(struct tcp_sock *s, uint32_t seq, size_t sz,
                         const uint8_t *data) {
-    if(s->data.ooo_count >= TCP_OOO_MAX)
-        return -1;
 
     /* Each sequence in the advertised window has its own ring slot.
        Check the whole range, including the gap before the segment. */
     uint32_t gap = seq - s->data.rcv.nxt;
     if(gap >= s->data.rcv.wnd || sz > s->data.rcv.wnd - gap)
         return -1;
-    for(int i = 0; i < s->data.ooo_count; i++) {
-        uint32_t ooo_end = s->data.ooo[i].seq + s->data.ooo[i].len;
-        if(SEQ_GT(seq + sz, s->data.ooo[i].seq) && SEQ_LT(seq, ooo_end))
-            return -1;
+    uint32_t left = seq, right = seq + sz;
+    for(int i = 0; i < s->data.ooo_count; ++i) {
+        struct tcp_ooo_seg r = s->data.ooo[i];
+        if(SEQ_LT(r.seq + r.len, seq) || SEQ_GT(r.seq, seq + sz))
+            continue;
+        if(SEQ_LT(r.seq, left))
+            left = r.seq;
+        if(SEQ_GT(r.seq + r.len, right))
+            right = r.seq + r.len;
     }
+    int n = 0;
+    for(int i = 0; i < s->data.ooo_count; ++i) {
+        struct tcp_ooo_seg r = s->data.ooo[i];
+        if(SEQ_LT(r.seq + r.len, left) || SEQ_GT(r.seq, right))
+            s->data.ooo[n++] = r;
+    }
+    if(n == TCP_OOO_MAX)
+        return -1;
 
     /* Place data at correct offset in the circular buffer */
     uint32_t offset = (s->data.rcvbuf_tail + gap) % s->rcvbuf_sz;
@@ -2698,9 +2918,9 @@ static int tcp_ooo_add(struct tcp_sock *s, uint32_t seq, size_t sz,
         memcpy(s->data.rcvbuf, data + first, sz - first);
     }
 
-    s->data.ooo[s->data.ooo_count].seq = seq;
-    s->data.ooo[s->data.ooo_count].len = (uint16_t)sz;
-    s->data.ooo_count++;
+    memmove(s->data.ooo + 1, s->data.ooo, n * sizeof(s->data.ooo[0]));
+    s->data.ooo[0] = (struct tcp_ooo_seg){ left, right - left };
+    s->data.ooo_count = n + 1;
     return 0;
 }
 
@@ -2780,7 +3000,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
         if(!(flags & TCP_FLAG_RST))
             tcp_abort(s);
         else
-            s->state = TCP_STATE_RESET | TCP_STATE_CLOSED;
+            s->state = TCP_STATE_CLOSED | TCP_STATE_RESET;
 
         return 0;
     }
@@ -2831,10 +3051,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
             return 0;
         }
         else {
-            s->state = TCP_STATE_RESET | TCP_STATE_CLOSED;
-            s->poll_pending |= POLLHUP;
-            cond_signal(&s->data.recv_cv);
-            cond_signal(&s->data.send_cv);
+            tcp_fail(s, ECONNRESET);
             return 0;
         }
     }
@@ -2858,6 +3075,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
     if(s->state == TCP_STATE_SYN_RECEIVED) {
         if(SEQ_LE(s->data.snd.una, ack) && SEQ_LE(ack, s->data.snd.nxt)) {
             s->state = TCP_STATE_ESTABLISHED;
+            s->data.retries = 0;
             acksyn = 1;
         }
         else {
@@ -2867,12 +3085,25 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
     }
 
     /* Check the ack number for validity */
+    if(s->data.sack && SEQ_GE(ack, s->data.snd.una) && SEQ_LE(ack, s->data.snd.nxt)) {
+        for(unsigned i = 0; i < s->data.reported; ) {
+            if(SEQ_LE(s->data.received[i].left, ack))
+                s->data.received[i] = s->data.received[--s->data.reported];
+            else
+                ++i;
+        }
+        if(TCP_GET_OFFSET(flags) > sizeof(*tcp))
+            tcp_options(tcp, flags, NULL, NULL, s);
+    }
+
     if(SEQ_LT(s->data.snd.una, ack) && SEQ_LE(ack, s->data.snd.nxt)) {
         bool partial = false;
         uint32_t bytes = ack - s->data.snd.una - acksyn;
         if(bytes > s->data.sndbuf_cur_sz)
             bytes = s->data.sndbuf_cur_sz; /* FIN consumes sequence space only. */
         if(bytes) {
+            s->data.soft_error = 0;
+            s->data.retries = 0;
             s->data.timer = timer_ms_gettime64();
             partial = flow_ack(&s->data.flow, s->data.snd.mss, bytes, ack,
                                s->data.timer);
@@ -2894,8 +3125,10 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
         }
 
         if(s->state == TCP_STATE_ESTABLISHED || s->state == TCP_STATE_CLOSE_WAIT) {
-            if(partial)
+            if(partial && (!s->data.reported || SEQ_LE(s->data.flow.retry, ack))) {
+                s->data.flow.retry = ack;
                 tcp_send_data(s, 1);
+            }
             if(s->data.flow.recovery == FLOW_TIMEOUT ||
                s->data.snd.nxt - ack < s->data.sndbuf_cur_sz)
                 tcp_send_data(s, 0);
@@ -2925,6 +3158,8 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
         else if(flight && flow->recovery == FLOW_FAST) {
             if(flow->window < UINT16_MAX) {
                 flow->window += s->data.snd.mss;
+                if(s->data.reported)
+                    tcp_send_data(s, 1);
                 if(flow->window > UINT16_MAX)
                     flow->window = UINT16_MAX;
                 if(s->data.sndbuf_cur_sz > flight)
@@ -2943,6 +3178,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
 
             /* If the FIN has been acked, go to the FIN-WAIT-2 state. */
             if(ack == s->data.snd.nxt) {
+                s->data.timer = timer_ms_gettime64();
                 s->state = TCP_STATE_FIN_WAIT_2;
             }
 
@@ -3065,12 +3301,13 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
 
     /* Finally, check the FIN bit. We don't try to ack it if the packet had too
        much data. */
-    if(!bad_pkt && (flags & TCP_FLAG_FIN)) {
+    if(!bad_pkt && (flags & TCP_FLAG_FIN) && seq + sz == s->data.rcv.nxt) {
         /* ACK the FIN */
         ++s->data.rcv.nxt;
         tcp_send_ack(s);
         s->poll_pending |= POLLRDNORM;
-        cond_signal(&s->data.recv_cv);
+        /* EOF is persistent and every blocked reader must observe it. */
+        cond_broadcast(&s->data.recv_cv);
 
         /* Do the various processing that needs to be done based on our state */
         switch(s->state) {
@@ -3081,7 +3318,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
 
             case TCP_STATE_FIN_WAIT_1:
 
-                if(ack < s->data.snd.nxt) {
+                if(SEQ_LT(ack, s->data.snd.nxt)) {
                     s->state = TCP_STATE_CLOSING;
                 }
 
@@ -3138,6 +3375,8 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
             return -1;
     }
 
+    if(size < sizeof(tcp_hdr_t))
+        return -1;
     tcp = (const tcp_hdr_t *)data;
 
     /* Check the TCP checksum */
@@ -3151,6 +3390,8 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
     }
 
     flags = ntohs(tcp->off_flags);
+    if(TCP_GET_OFFSET(flags) < sizeof(*tcp) || TCP_GET_OFFSET(flags) > size)
+        return -1;
 
     if(rwsem_read_lock_irqsafe(&tcp_sem))
         return -1;
@@ -3161,6 +3402,12 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
         if(s == (struct tcp_sock *) - 1) {
             rwsem_read_unlock(&tcp_sem);
             return 0;
+        }
+
+        /* Record peer activity separately from the retransmission clock. */
+        if(!(s->state & TCP_STATE_ACCEPTING) && s->state >= TCP_STATE_SYN_SENT) {
+            s->data.last_rx = timer_ms_gettime64();
+            s->data.probes = 0;
         }
 
         /* We have to do different things for different states, so figure out
@@ -3221,9 +3468,14 @@ static int net_tcp_input(netif_t *src, int domain, const void *hdr,
     return 0;
 }
 
+static void tcp_expire(struct tcp_sock *s) {
+    tcp_fail(s, s->data.soft_error ? s->data.soft_error : ETIMEDOUT);
+}
+
 static void net_tcp_job(workqueue_t *wq, workqueue_job_t *job) {
     struct tcp_sock *i, *tmp;
     uint64_t timer;
+    bool failed = false;
 
     rwsem_read_lock(&tcp_sem);
 
@@ -3236,27 +3488,17 @@ static void net_tcp_job(workqueue_t *wq, workqueue_job_t *job) {
                 break;
 
             case TCP_STATE_SYN_SENT:
-
-                /* If our last <SYN> was sent more than one  retransmission
-                   timeout period ago and we are still in the SYN-SENT state,
-                   send another one. */
-                if(i->data.timer + TCP_DEFAULT_RTTO <= timer) {
-                    tcp_send_syn(i, 0);
-                    i->data.timer = timer;
-                }
-
-                break;
-
             case TCP_STATE_SYN_RECEIVED:
-
-                /* If our last <SYN,ACK> was sent more than one  retransmission
-                   timeout period ago and we are still in the SYN-RECEIVED
-                   state, send another one. */
-                if(i->data.timer + TCP_DEFAULT_RTTO <= timer) {
-                    tcp_send_syn(i, 1);
-                    i->data.timer = timer;
+                if(timer >= i->data.deadline) {
+                    tcp_expire(i);
+                    failed = true;
                 }
-
+                else if(timer - i->data.timer >= ((unsigned)TCP_DEFAULT_RTTO << i->data.retries)) {
+                    tcp_send_syn(i, i->state == TCP_STATE_SYN_RECEIVED);
+                    i->data.timer = timer;
+                    if(i->data.retries < 3)
+                        ++i->data.retries;
+                }
                 break;
 
             case TCP_STATE_TIME_WAIT:
@@ -3281,42 +3523,79 @@ static void net_tcp_job(workqueue_t *wq, workqueue_job_t *job) {
 
                 if(i->data.sndbuf_cur_sz &&
                         i->data.timer + i->data.flow.timeout <= timer) {
+                    if(++i->data.retries > 8 &&
+                       (i->data.snd.wnd || (i->intflags & TCP_IFLAG_CANBEDEL) ||
+                        timer - i->data.last_rx > 120000)) {
+                        tcp_expire(i);
+                        failed = true;
+                        break;
+                    }
+                    i->data.reported = 0;
                     flow_loss(&i->data.flow, i->data.snd.mss,
                               i->data.snd.una, i->data.snd.nxt, true);
                     tcp_send_data(i, 1);
                 }
-                else if(!i->data.sndbuf_cur_sz &&
-                        (i->intflags & TCP_IFLAG_QUEUEDCLOSE)) {
-                    if(i->state == TCP_STATE_ESTABLISHED) {
-                        i->state = TCP_STATE_FIN_WAIT_1;
+                else if(!i->data.sndbuf_cur_sz && (i->intflags & TCP_IFLAG_QUEUEDCLOSE))
+                    tcp_finish(i);
+                else if(i->opt.keepalive && !i->data.sndbuf_cur_sz &&
+                        timer - i->data.last_rx >= TCP_KEEP_IDLE_MS +
+                        TCP_KEEP_INTERVAL_MS * i->data.probes) {
+                    if(i->data.probes >= TCP_KEEP_PROBES) {
+                        tcp_expire(i);
+                        failed = true;
                     }
                     else {
-                        i->state = TCP_STATE_LAST_ACK;
+                        ++i->data.probes;
+                        tcp_ack_at(i, i->data.snd.una - 1);
                     }
-
-                    tcp_send_fin_ack(i);
-                    ++i->data.snd.nxt;
-                    i->data.timer = timer;
                 }
-
                 break;
 
             case TCP_STATE_FIN_WAIT_1:
-            case TCP_STATE_FIN_WAIT_2:
             case TCP_STATE_CLOSING:
             case TCP_STATE_LAST_ACK:
-
-                /* Don't keep a closed socket forever if the peer never
-                   finishes closing the connection. */
+                if(timer >= i->data.deadline) {
+                    tcp_expire(i);
+                    failed = true;
+                }
+                else if(timer - i->data.timer >= ((unsigned)TCP_DEFAULT_RTTO << i->data.retries)) {
+                    tcp_send_fin_ack(i, i->data.snd.nxt - 1);
+                    i->data.timer = timer;
+                    if(i->data.retries < 3)
+                        ++i->data.retries;
+                }
+                break;
+            case TCP_STATE_FIN_WAIT_2:
                 if((i->intflags & TCP_IFLAG_CANBEDEL) &&
-                        i->data.timer + 2 * TCP_DEFAULT_MSL <= timer)
+                   timer - i->data.timer >= 2 * TCP_DEFAULT_MSL)
                     tcp_abort(i);
-
                 break;
         }
     }
 
     rwsem_read_unlock(&tcp_sem);
+
+    /* Poll takes its own mutex before querying sockets. Drain timed failures
+       without carrying socket pointers across the unlock. */
+    if(failed) {
+        for(;;) {
+            uintptr_t key = 0;
+            rwsem_read_lock(&tcp_sem);
+            LIST_FOREACH(i, &tcp_socks, sock_list) {
+                mutex_lock_scoped(&i->mutex);
+                if(i->poll_pending & POLLERR) {
+                    i->poll_pending = 0;
+                    key = i->poll_key;
+                    if(key)
+                        break;
+                }
+            }
+            rwsem_read_unlock(&tcp_sem);
+            if(!key)
+                break;
+            __poll_socket_event(key, POLLERR | POLLHUP);
+        }
+    }
 
     /* Go through and clean up any sockets that need to be destroyed. */
     rwsem_write_lock(&tcp_sem);

@@ -236,9 +236,7 @@ int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
 int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
                    const eth_hdr_t *eth) {
     ipv6_hdr_t *ip;
-    uint8_t next_hdr;
     size_t len;
-    int rv;
 
     if(pktsize < sizeof(ipv6_hdr_t)) {
         /* This is obviously a bad packet, drop it */
@@ -256,27 +254,101 @@ int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,
         return -1;
     }
 
-    /* Parse the header to find the payload */
-    next_hdr = ip->next_header;
-
     if(eth)
         net_ndp_insert(src, eth->src, &ip->src_addr, 1);
+    return net_ipv6_dispatch(src, pkt, sizeof(*ip) + len, false);
+}
 
+/* RFC 8200 host processing. A fragment can carry destination options,
+   but it cannot restart the hop-by-hop chain or re-enter reassembly. */
+int net_ipv6_walk(uint8_t *next, const uint8_t *data, size_t size, bool reassembled) {
+    size_t off = 0;
+    bool routed = false, dest = false;
+    for(;;) {
+        if(*next == IPV6_HDR_EXT_FRAGMENT)
+            return reassembled ? -1 : (int)off;
+        if(*next != IPV6_HDR_EXT_HOP_BY_HOP && *next != IPV6_HDR_EXT_ROUTING &&
+           *next != IPV6_HDR_EXT_DESTINATION)
+            return (int)off;
+        if(size - off < 8)
+            return -1;
+        const uint8_t *p = data + off;
+        size_t len = (p[1] + 1u) * 8;
+        if(len > size - off)
+            return -1;
+        if(*next == IPV6_HDR_EXT_ROUTING) {
+            /* This host does not forward source routes. */
+            if(reassembled || routed || p[3])
+                return -1;
+            routed = true;
+            dest = false;
+        }
+        else {
+            if(*next == IPV6_HDR_EXT_HOP_BY_HOP) {
+                if(off || reassembled)
+                    return -1;
+            }
+            else {
+                if(dest)
+                    return -1;
+                dest = true;
+            }
+            for(size_t i = 2; i < len; ) {
+                unsigned type = p[i++];
+                if(!type)
+                    continue;
+                if(i == len || p[i] > len - i - 1 || (type & 0xc0))
+                    return -1;
+                i += 1u + p[i];
+            }
+        }
+        *next = p[0];
+        off += len;
+    }
+}
+
+int net_ipv6_dispatch(netif_t *src, const uint8_t *pkt, size_t pktsize, bool reassembled) {
+    const ipv6_hdr_t *ip = (const ipv6_hdr_t *)pkt;
+    const uint8_t *data = pkt + sizeof(*ip);
+    size_t len = pktsize - sizeof(*ip);
+    uint8_t next_hdr = ip->next_header;
+    int off = net_ipv6_walk(&next_hdr, data, len, reassembled);
+    if(off < 0) {
+        ++ipv6_stats.pkt_recv_bad_proto;
+        return -1;
+    }
+    ipv6_hdr_t normalized;
+    if(off) {
+        data += off;
+        len -= off;
+        normalized = *ip;
+        normalized.next_header = next_hdr;
+        normalized.length = htons(len);
+        ip = &normalized;
+    }
+    int rv;
     switch(next_hdr) {
+        case IPV6_HDR_NONE:
+            return 0;
         case IPV6_HDR_EXT_FRAGMENT:
-            return net_ipv6_reassemble(src, ip, pkt + sizeof(*ip), len);
+            return net_ipv6_reassemble(src, ip, data, len);
 
         case IPV6_HDR_ICMP:
-            return net_icmp6_input(src, ip, pkt + sizeof(ipv6_hdr_t), len);
+            if(!off)
+                normalized = *ip;
+            return net_icmp6_input(src, &normalized, data, len);
 
         default:
-            rv = fs_socket_input(src, AF_INET6, next_hdr, pkt,
-                                 pkt + sizeof(ipv6_hdr_t), len);
+            rv = fs_socket_input(src, AF_INET6, next_hdr, ip, data, len);
+            if(rv == NET_PORT_UNREACHABLE)
+                return net_icmp6_send_dest_unreach(src, 4, pkt, pktsize);
 
             if(rv == -2) {
                 /* We don't know what to do with this packet, so send an ICMPv6
                    message indicating that. */
                 ++ipv6_stats.pkt_recv_bad_proto;
+                if(off)
+                    return -1;
                 return net_icmp6_send_param_prob(src,
                                                  ICMP6_PARAM_PROB_UNK_HEADER, 6,
                                                  pkt, pktsize);

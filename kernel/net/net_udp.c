@@ -22,6 +22,7 @@
 #include <netinet/udplite.h>
 
 #include "net_core.h"
+#include "net_sockopt.h"
 #include "net_ipv4.h"
 #include "net_ipv6.h"
 
@@ -53,6 +54,7 @@ TAILQ_HEAD(udp_pkt_queue, udp_pkt);
 #define UDPSOCK_LITE_RCVCOV 0x00000002
 
 struct udp_sock {
+    struct net_options opt;
     LIST_ENTRY(udp_sock) sock_list;
     struct sockaddr_in6 local_addr;
     struct sockaddr_in6 remote_addr;
@@ -61,6 +63,12 @@ struct udp_sock {
     uint32_t int_flags;
     int domain;
     int proto;
+    struct in6_addr groups[8];
+    unsigned group_count;
+    int group_hops;
+    bool group_loop;
+    uint32_t path_mtu;
+    uint64_t mtu_expiry;
     int hop_limit;
     int tos;
     uintptr_t poll_key;
@@ -86,7 +94,7 @@ static net_udp_stats_t udp_stats = { 0 };
 
 static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
                             const struct sockaddr_in6 *dst, const uint8_t *data,
-                            size_t size, uint32_t flags, int hops, int tos,
+                            size_t size, bool loop, int hops, int tos,
                             uint32_t iflags, int proto, uint16_t cscov);
 
 static int net_udp_accept(net_socket_t *hnd, struct sockaddr *addr,
@@ -115,6 +123,8 @@ static int udp_bind_port(struct udp_sock *sock, struct sockaddr_in6 *addr) {
             if(it == sock || it->proto != sock->proto || it->local_addr.sin6_port != port)
                 continue;
             if(it->domain != sock->domain && ((it->flags | sock->flags) & FS_SOCKET_V6ONLY))
+                continue;
+            if(addr->sin6_port && sock->opt.reuse && it->opt.reuse)
                 continue;
             if(IN6_IS_ADDR_UNSPECIFIED(&addr->sin6_addr) ||
                IN6_IS_ADDR_UNSPECIFIED(&it->local_addr.sin6_addr) ||
@@ -355,7 +365,7 @@ static ssize_t net_udp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
         return -1;
     }
 
-    if(TAILQ_EMPTY(&udpsock->packets) &&
+    if(!udpsock->opt.error && TAILQ_EMPTY(&udpsock->packets) &&
        ((udpsock->flags & FS_SOCKET_NONBLOCK) || (flags & MSG_DONTWAIT) ||
         irq_inside_int())) {
         mutex_unlock(&udp_mutex);
@@ -363,9 +373,16 @@ static ssize_t net_udp_recvfrom(net_socket_t *hnd, void *buffer, size_t length,
         return -1;
     }
 
+    uint64_t deadline = net_deadline(udpsock->opt.receive_ms);
     while(TAILQ_EMPTY(&udpsock->packets)) {
+        if(udpsock->opt.error) {
+            errno = udpsock->opt.error;
+            udpsock->opt.error = 0;
+            mutex_unlock(&udp_mutex);
+            return -1;
+        }
         ++udpsock->readers;
-        int rv = cond_wait(&udpsock->ready, &udp_mutex);
+        int rv = net_wait(&udpsock->ready, &udp_mutex, deadline);
         --udpsock->readers;
         if(udpsock->closing) {
             if(!udpsock->readers)
@@ -447,7 +464,8 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
     struct udp_sock *udpsock;
     struct sockaddr_in *realaddr;
     struct sockaddr_in6 realaddr6;
-    uint32_t sflags, iflags;
+    uint32_t iflags;
+    bool loop;
     int hops, proto, tos;
     uint16_t cscov;
     struct sockaddr_in6 local_addr;
@@ -476,7 +494,17 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
             goto err;
         }
 
+        if(udpsock->opt.error) {
+            errno = udpsock->opt.error;
+            udpsock->opt.error = 0;
+            goto err;
+        }
         realaddr6 = udpsock->remote_addr;
+        if(udpsock->path_mtu && timer_ms_gettime64() < udpsock->mtu_expiry &&
+           length > udpsock->path_mtu - (IN6_IS_ADDR_V4MAPPED(&realaddr6.sin6_addr) ? 28 : 48)) {
+            errno = EMSGSIZE;
+            goto err;
+        }
     }
     else if(addr == NULL) {
         errno = EDESTADDRREQ;
@@ -519,6 +547,15 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
         goto err;
     }
 
+    if(IN6_IS_ADDR_V4MAPPED(&realaddr6.sin6_addr) && !udpsock->opt.broadcast) {
+        const uint8_t *dst = &realaddr6.sin6_addr.s6_addr[12];
+        if(realaddr6.sin6_addr.__s6_addr.__s6_addr32[3] == INADDR_BROADCAST ||
+           (net_default_dev && memcmp(dst, net_default_dev->broadcast, 4) == 0)) {
+            errno = EACCES;
+            goto err;
+        }
+    }
+
     if(!realaddr6.sin6_port || ((udpsock->flags & FS_SOCKET_V6ONLY) &&
                                IN6_IS_ADDR_V4MAPPED(&realaddr6.sin6_addr))) {
         errno = EINVAL;
@@ -528,16 +565,16 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
         goto err;
 
     local_addr = udpsock->local_addr;
-    sflags = udpsock->flags;
+    loop = udpsock->group_loop;
     iflags = udpsock->int_flags;
-    hops = udpsock->hop_limit;
+    hops = net_is_group(&realaddr6.sin6_addr) ? udpsock->group_hops : udpsock->hop_limit;
     proto = udpsock->proto;
     tos = udpsock->tos;
     cscov = udpsock->udp_lite.send_cscov;
     mutex_unlock(&udp_mutex);
 
     return net_udp_send_raw(NULL, &local_addr, &realaddr6,
-                            (const uint8_t *)message, length, sflags, hops, tos,
+                            (const uint8_t *)message, length, loop, hops, tos,
                             iflags, proto, cscov);
 err:
     mutex_unlock(&udp_mutex);
@@ -558,7 +595,7 @@ static int net_udp_shutdownsock(net_socket_t *hnd, int how) {
         return -1;
     }
 
-    if(how & 0xFFFFFFFC) {
+    if(!how || (how & 0xFFFFFFFC)) {
         mutex_unlock(&udp_mutex);
         errno = EINVAL;
         return -1;
@@ -602,6 +639,8 @@ static int net_udp_socket(net_socket_t *hnd, int domain, int type, int proto) {
     TAILQ_INIT(&udpsock->packets);
     udpsock->ready = (condvar_t)COND_INITIALIZER;
     udpsock->limit = 65536;
+    udpsock->group_hops = 1;
+    udpsock->group_loop = true;
     udpsock->poll_key = (uintptr_t)hnd;
     udpsock->domain = domain;
     udpsock->proto = proto;
@@ -647,6 +686,8 @@ static void net_udp_close(net_socket_t *hnd) {
         free(pkt);
     }
 
+    while(udpsock->group_count)
+        net_group_change(&udpsock->groups[--udpsock->group_count], false);
     LIST_REMOVE(udpsock, sock_list);
     hnd->data = NULL;
     udpsock->closing = true;
@@ -657,10 +698,73 @@ static void net_udp_close(net_socket_t *hnd) {
     mutex_unlock(&udp_mutex);
 }
 
+static unsigned group_index(const struct udp_sock *s, const struct in6_addr *addr) {
+    for(unsigned i = 0; i < s->group_count; ++i)
+        if(!memcmp(&s->groups[i], addr, sizeof(*addr)))
+            return i;
+    return s->group_count;
+}
+
+static bool local_interface(uint32_t ip) {
+    return ip == INADDR_ANY ||
+           ip == htonl(net_ipv4_address(net_default_dev ? net_default_dev->ip_addr :
+                                                         net_loop_if.ip_addr));
+}
+
+static int udp_membership(struct udp_sock *s, int option, const void *arg, socklen_t len) {
+    struct in6_addr addr = IN6ADDR_ANY_INIT;
+    bool join = option == IP_ADD_MEMBERSHIP || option == IPV6_JOIN_GROUP;
+    if(s->domain == AF_INET) {
+        struct ip_mreq req;
+        if(len != sizeof(req))
+            goto invalid;
+        memcpy(&req, arg, sizeof(req));
+        if(!local_interface(req.imr_interface.s_addr))
+            goto invalid;
+        addr.s6_addr[10] = addr.s6_addr[11] = 255;
+        addr.__s6_addr.__s6_addr32[3] = req.imr_multiaddr.s_addr;
+    }
+    else {
+        struct ipv6_mreq req;
+        if(len != sizeof(req))
+            goto invalid;
+        memcpy(&req, arg, sizeof(req));
+        if(req.ipv6mr_interface || !IN6_IS_ADDR_MULTICAST(&req.ipv6mr_multiaddr))
+            goto invalid;
+        addr = req.ipv6mr_multiaddr;
+    }
+    if(!net_is_group(&addr))
+        goto invalid;
+    unsigned i = group_index(s, &addr);
+    if(join && (i != s->group_count || i == 8)) {
+        errno = i == 8 ? ENOBUFS : EADDRINUSE;
+        return -1;
+    }
+    if(!join && i == s->group_count) {
+        errno = EADDRNOTAVAIL;
+        return -1;
+    }
+    if(net_group_change(&addr, join) < 0)
+        return -1;
+    if(join)
+        s->groups[s->group_count++] = addr;
+    else
+        s->groups[i] = s->groups[--s->group_count];
+    return 0;
+invalid:
+    errno = EINVAL;
+    return -1;
+}
+
 static int net_udp_getsockopt(net_socket_t *hnd, int level, int option_name,
                               void *option_value, socklen_t *option_len) {
     struct udp_sock *sock;
     int tmp;
+
+    if(!option_value || !option_len) {
+        errno = EFAULT;
+        return -1;
+    }
 
     if(mutex_lock_irqsafe(&udp_mutex))
         return -1;
@@ -674,6 +778,23 @@ static int net_udp_getsockopt(net_socket_t *hnd, int level, int option_name,
     switch(level) {
         case SOL_SOCKET:
             switch(option_name) {
+                case SO_ERROR:
+                    if(*option_len < sizeof(int))
+                        goto ret_inval;
+                    tmp = sock->opt.error;
+                    sock->opt.error = 0;
+                    goto copy_int;
+                case SO_RCVTIMEO:
+                case SO_SNDTIMEO:
+                    net_get_timeout(option_name == SO_RCVTIMEO ? sock->opt.receive_ms :
+                                    sock->opt.send_ms, option_value, option_len);
+                    goto simply_return;
+                case SO_REUSEADDR:
+                    tmp = sock->opt.reuse;
+                    goto copy_int;
+                case SO_BROADCAST:
+                    tmp = sock->opt.broadcast;
+                    goto copy_int;
                 case SO_ACCEPTCONN:
                     tmp = 0;
                     goto copy_int;
@@ -693,6 +814,15 @@ static int net_udp_getsockopt(net_socket_t *hnd, int level, int option_name,
                 goto ret_inval;
 
             switch(option_name) {
+                case IP_MULTICAST_TTL:
+                    tmp = sock->group_hops;
+                    goto copy_int;
+                case IP_MULTICAST_LOOP:
+                    tmp = sock->group_loop;
+                    goto copy_int;
+                case IP_MULTICAST_IF:
+                    tmp = 0; /* The default interface. */
+                    goto copy_int;
                 case IP_TTL:
                     tmp = sock->hop_limit;
                     goto copy_int;
@@ -708,6 +838,15 @@ static int net_udp_getsockopt(net_socket_t *hnd, int level, int option_name,
                 goto ret_inval;
 
             switch(option_name) {
+                case IPV6_MULTICAST_HOPS:
+                    tmp = sock->group_hops;
+                    goto copy_int;
+                case IPV6_MULTICAST_LOOP:
+                    tmp = sock->group_loop;
+                    goto copy_int;
+                case IPV6_MULTICAST_IF:
+                    tmp = 0; /* The default interface. */
+                    goto copy_int;
                 case IPV6_UNICAST_HOPS:
                     tmp = sock->hop_limit;
                     goto copy_int;
@@ -773,6 +912,7 @@ copy_int:
         memcpy(option_value, &tmp, *option_len);
     }
 
+simply_return:
     mutex_unlock(&udp_mutex);
     return 0;
 }
@@ -781,6 +921,11 @@ static int net_udp_setsockopt(net_socket_t *hnd, int level, int option_name,
                               const void *option_value, socklen_t option_len) {
     struct udp_sock *sock;
     int tmp;
+
+    if(!option_value) {
+        errno = EFAULT;
+        return -1;
+    }
 
     if(mutex_lock_irqsafe(&udp_mutex))
         return -1;
@@ -794,7 +939,22 @@ static int net_udp_setsockopt(net_socket_t *hnd, int level, int option_name,
     switch(level) {
         case SOL_SOCKET:
             switch(option_name) {
-                case SO_ACCEPTCONN:
+                case SO_RCVTIMEO:
+                case SO_SNDTIMEO:
+                    if(!net_set_timeout(option_name == SO_RCVTIMEO ? &sock->opt.receive_ms :
+                                        &sock->opt.send_ms, option_value, option_len))
+                        goto ret_inval;
+                    goto ret_success;
+                case SO_REUSEADDR:
+                case SO_BROADCAST:
+                    if(option_len != sizeof(int))
+                        goto ret_inval;
+                    memcpy(&tmp, option_value, sizeof(int));
+                    if(option_name == SO_REUSEADDR)
+                        sock->opt.reuse = tmp != 0;
+                    else
+                        sock->opt.broadcast = tmp != 0;
+                    goto ret_success;
                 case SO_RCVBUF:
                     if(option_len != sizeof(tmp))
                         goto ret_inval;
@@ -803,6 +963,7 @@ static int net_udp_setsockopt(net_socket_t *hnd, int level, int option_name,
                         goto ret_inval;
                     sock->limit = tmp;
                     goto ret_success;
+                case SO_ACCEPTCONN:
                 case SO_ERROR:
                 case SO_TYPE:
                     goto ret_inval;
@@ -815,6 +976,35 @@ static int net_udp_setsockopt(net_socket_t *hnd, int level, int option_name,
                 goto ret_inval;
 
             switch(option_name) {
+                case IP_ADD_MEMBERSHIP:
+                case IP_DROP_MEMBERSHIP: {
+                    int rv = udp_membership(sock, option_name, option_value, option_len);
+                    mutex_unlock(&udp_mutex);
+                    return rv;
+                }
+                case IP_MULTICAST_IF:
+                    if(option_len != sizeof(tmp))
+                        goto ret_inval;
+                    memcpy(&tmp, option_value, sizeof(tmp));
+                    if(!local_interface((uint32_t)tmp))
+                        goto ret_inval;
+                    goto ret_success;
+                case IP_MULTICAST_TTL:
+                case IP_MULTICAST_LOOP:
+                    if(option_len == 1)
+                        tmp = *(const uint8_t *)option_value;
+                    else if(option_len == sizeof(tmp))
+                        memcpy(&tmp, option_value, sizeof(tmp));
+                    else
+                        goto ret_inval;
+                    if(option_name == IP_MULTICAST_TTL) {
+                        if(tmp < -1 || tmp > 255)
+                            goto ret_inval;
+                        sock->group_hops = tmp < 0 ? 1 : tmp;
+                    }
+                    else
+                        sock->group_loop = tmp != 0;
+                    goto ret_success;
                 case IP_TTL:
                     if(option_len != sizeof(int))
                         goto ret_inval;
@@ -851,6 +1041,35 @@ static int net_udp_setsockopt(net_socket_t *hnd, int level, int option_name,
                 goto ret_inval;
 
             switch(option_name) {
+                case IPV6_JOIN_GROUP:
+                case IPV6_LEAVE_GROUP: {
+                    int rv = udp_membership(sock, option_name, option_value, option_len);
+                    mutex_unlock(&udp_mutex);
+                    return rv;
+                }
+                case IPV6_MULTICAST_IF:
+                    if(option_len != sizeof(tmp))
+                        goto ret_inval;
+                    memcpy(&tmp, option_value, sizeof(tmp));
+                    if(tmp != 0)
+                        goto ret_inval;
+                    goto ret_success;
+                case IPV6_MULTICAST_HOPS:
+                case IPV6_MULTICAST_LOOP:
+                    if(option_len == 1)
+                        tmp = *(const uint8_t *)option_value;
+                    else if(option_len == sizeof(tmp))
+                        memcpy(&tmp, option_value, sizeof(tmp));
+                    else
+                        goto ret_inval;
+                    if(option_name == IPV6_MULTICAST_HOPS) {
+                        if(tmp < -1 || tmp > 255)
+                            goto ret_inval;
+                        sock->group_hops = tmp < 0 ? 1 : tmp;
+                    }
+                    else
+                        sock->group_loop = tmp != 0;
+                    goto ret_success;
                 case IPV6_UNICAST_HOPS:
                     if(option_len != sizeof(int))
                         goto ret_inval;
@@ -1142,6 +1361,36 @@ out:
     return rv;
 }
 
+void net_udp_feedback(const struct net_feedback *msg) {
+    if(mutex_lock_irqsafe(&udp_mutex))
+        return;
+    uintptr_t key = 0;
+    struct udp_sock *s;
+    LIST_FOREACH(s, &net_udp_sockets, sock_list) {
+        if(s->proto != msg->protocol || s->local_addr.sin6_port != msg->sport ||
+           !s->remote_addr.sin6_port || s->remote_addr.sin6_port != msg->dport ||
+           memcmp(&s->remote_addr.sin6_addr, &msg->remote, 16))
+            continue;
+        if(!IN6_IS_ADDR_UNSPECIFIED(&s->local_addr.sin6_addr) &&
+           memcmp(&s->local_addr.sin6_addr, &msg->local, 16))
+            continue;
+        if(msg->mtu) {
+            uint64_t now = timer_ms_gettime64();
+            if(now < s->mtu_expiry && msg->mtu >= s->path_mtu)
+                break;
+            s->path_mtu = msg->mtu;
+            s->mtu_expiry = now + 600000;
+        }
+        s->opt.error = msg->error;
+        key = s->poll_key;
+        cond_broadcast(&s->ready);
+        break;
+    }
+    mutex_unlock(&udp_mutex);
+    if(key)
+        __poll_socket_event(key, POLLERR);
+}
+
 static short net_udp_poll(net_socket_t *hnd, short events) {
     struct udp_sock *sock;
     short rv = POLLWRNORM;
@@ -1154,12 +1403,14 @@ static short net_udp_poll(net_socket_t *hnd, short events) {
         return POLLNVAL;
     }
 
+    if(sock->opt.error)
+        rv |= POLLERR;
     if(!TAILQ_EMPTY(&sock->packets) || (sock->flags & (SHUT_RD << 24)))
         rv |= POLLRDNORM;
 
     mutex_unlock(&udp_mutex);
 
-    return rv & events;
+    return rv & (events | POLLERR);
 }
 
 /* NetBSD 11 udp_input / udp6_input adapted for KOS. See NETBSD-LICENSES.
@@ -1217,11 +1468,19 @@ static int net_udp_input(netif_t *src, int domain, const void *ip,
 
     if(mutex_lock_irqsafe(&udp_mutex))
         return -1;
+    bool multicast = net_is_group(&dst);
+    bool broadcast = domain == AF_INET && (dst.__s6_addr.__s6_addr32[3] == INADDR_BROADCAST ||
+                     (src && src != &net_loop_if && !memcmp(dst.s6_addr + 12, src->broadcast, 4)));
+    bool matched = false;
+    uintptr_t keys[NET_GROUP_LIMIT];
+    unsigned count = 0;
     struct udp_sock *sock;
     LIST_FOREACH(sock, &net_udp_sockets, sock_list) {
         if(sock->proto != proto || sock->local_addr.sin6_port != hdr->dst_port)
             continue;
         if(domain == AF_INET ? (sock->flags & FS_SOCKET_V6ONLY) : sock->domain == AF_INET)
+            continue;
+        if(multicast && group_index(sock, &dst) == sock->group_count)
             continue;
         if(!IN6_IS_ADDR_UNSPECIFIED(&sock->local_addr.sin6_addr) &&
            memcmp(&sock->local_addr.sin6_addr, &dst, sizeof(dst)))
@@ -1230,11 +1489,11 @@ static int net_udp_input(netif_t *src, int domain, const void *ip,
            (sock->remote_addr.sin6_port != from.sin6_port ||
             memcmp(&sock->remote_addr.sin6_addr, &from.sin6_addr, sizeof(dst))))
             continue;
+        matched = true;
         if((sock->flags & (SHUT_RD << 24)) ||
            ((sock->int_flags & UDPSOCK_LITE_RCVCOV) && covered < size &&
             covered < sock->udp_lite.recv_cscov)) {
-            mutex_unlock(&udp_mutex);
-            return 0;
+            continue;
         }
 
         /* Bound both bytes and records, including empty datagrams. */
@@ -1243,6 +1502,8 @@ static int net_udp_input(netif_t *src, int domain, const void *ip,
         if(sock->records >= 256 || sock->bytes + len > sock->limit ||
            buffered + sizeof(*pkt) + len > 256 * 1024 ||
            !(pkt = malloc(sizeof(*pkt) + len))) {
+            if(multicast || broadcast)
+                continue;
             mutex_unlock(&udp_mutex);
             errno = ENOBUFS;
             return -1;
@@ -1257,15 +1518,16 @@ static int net_udp_input(netif_t *src, int domain, const void *ip,
         ++udp_stats.pkt_recv;
         cond_signal(&sock->ready);
 
-        /* Poll takes its own lock before querying UDP. */
-        uintptr_t key = sock->poll_key;
-        mutex_unlock(&udp_mutex);
-        __poll_socket_event(key, POLLRDNORM);
-        return 0;
+        keys[count++] = sock->poll_key;
+        if((!multicast && !broadcast) || count == NET_GROUP_LIMIT)
+            break;
     }
-    ++udp_stats.pkt_recv_no_sock;
+    if(!matched && !multicast && !broadcast)
+        ++udp_stats.pkt_recv_no_sock;
     mutex_unlock(&udp_mutex);
-    return -1;
+    for(unsigned i = 0; i < count; ++i)
+        __poll_socket_event(keys[i], POLLRDNORM);
+    return matched || multicast || broadcast ? 0 : NET_PORT_UNREACHABLE;
 
 bad_size:
     ++udp_stats.pkt_recv_bad_size;
@@ -1274,7 +1536,7 @@ bad_size:
 
 static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
                             const struct sockaddr_in6 *dst, const uint8_t *data,
-                            size_t size, uint32_t flags, int hops, int tos,
+                            size_t size, bool loop, int hops, int tos,
                             uint32_t iflags, int proto, uint16_t cscov) {
     bool v4 = IN6_IS_ADDR_V4MAPPED(&dst->sin6_addr);
     if(size > UINT16_MAX - sizeof(udp_hdr_t) - (v4 ? sizeof(ip_hdr_t) : 0)) {
@@ -1286,9 +1548,8 @@ static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
     int err;
     struct in6_addr srcaddr = src->sin6_addr;
 
-    (void)flags;
-
-    if(net_loop_destination(&dst->sin6_addr))
+    bool multicast = net_is_group(&dst->sin6_addr);
+    if(net_loop_destination(&dst->sin6_addr) || (multicast && !net_default_dev))
         net = &net_loop_if;
     if(!net) {
         net = net_default_dev;
@@ -1300,14 +1561,14 @@ static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
         }
     }
 
-    if(IN6_IS_ADDR_UNSPECIFIED(&src->sin6_addr)) {
+    if(IN6_IS_ADDR_UNSPECIFIED(&src->sin6_addr) || net_is_group(&src->sin6_addr)) {
         if(IN6_IS_ADDR_V4MAPPED(&dst->sin6_addr)) {
             srcaddr.__s6_addr.__s6_addr16[5] = 0xFFFF;
             srcaddr.__s6_addr.__s6_addr32[3] =
                 htonl(net_ipv4_address(net->ip_addr));
         }
         else {
-            if(IN6_IS_ADDR_LOOPBACK(&dst->sin6_addr)) {
+            if(net == &net_loop_if || IN6_IS_ADDR_LOOPBACK(&dst->sin6_addr)) {
                 srcaddr = in6addr_loopback;
             }
             else if(IN6_IS_ADDR_LINKLOCAL(&dst->sin6_addr) ||
@@ -1356,8 +1617,26 @@ static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
     }
 
     /* Pass everything off to the network layer to do the rest. */
-    err = net_ipv6_send(net, buf, size, hops, tos, proto, &srcaddr,
-                        &dst->sin6_addr);
+    err = 0;
+    if(multicast && loop) {
+        /* Use the bounded, deferred loopback queue. No socket locks held. */
+        if(v4) {
+            ip_hdr_t ip = { .version_ihl = 0x45, .protocol = proto,
+                .ttl = hops, .length = htons(sizeof(ip) + size),
+                .src = srcaddr.__s6_addr.__s6_addr32[3],
+                .dest = dst->sin6_addr.__s6_addr.__s6_addr32[3] };
+            ip.checksum = net_ipv4_checksum((const uint8_t *)&ip, sizeof(ip), 0);
+            err = net_loop_send(&ip, sizeof(ip), buf, size);
+        }
+        else {
+            ipv6_hdr_t ip = { .version_lclass = 0x60, .next_header = proto,
+                .hop_limit = hops, .length = htons(size),
+                .src_addr = srcaddr, .dst_addr = dst->sin6_addr };
+            err = net_loop_send(&ip, sizeof(ip), buf, size);
+        }
+    }
+    if(!multicast || (hops && net != &net_loop_if))
+        err = net_ipv6_send(net, buf, size, hops, tos, proto, &srcaddr, &dst->sin6_addr);
     if(buf != local)
         free(buf);
 

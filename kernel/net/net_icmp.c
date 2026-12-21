@@ -19,6 +19,9 @@
 #include <kos/timer.h>
 #include <arpa/inet.h>
 
+#include <errno.h>
+#include "net_core.h"
+#include "net_ipv6.h"
 #include "net_icmp.h"
 #include "net_ipv4.h"
 
@@ -114,10 +117,91 @@ static void net_icmp_input_8(netif_t *src, const ip_hdr_t *ip, icmp_hdr_t *icmp,
     net_ipv4_send(src, d, s, ip->packet_id, 255, 0, 1, ip->dest, ip->src);
 }
 
+/* Router errors contain only a prefix of the original datagram. Match
+   the quoted endpoints and transport identity before notifying a socket. */
+void net_icmp_feedback(const uint8_t *data, size_t size, const struct in6_addr *target, bool v6) {
+    struct net_feedback msg = {0};
+    if(size < 8)
+        return;
+    unsigned type = data[0], code = data[1];
+    const uint8_t *q = data + 8;
+    size -= 8;
+    unsigned length, headers;
+    if(v6) {
+        if(size < 40 || q[0] >> 4 != 6)
+            return;
+        memcpy(&msg.local, q + 8, 16);
+        memcpy(&msg.remote, q + 24, 16);
+        if(IN6_IS_ADDR_V4MAPPED(&msg.local) || IN6_IS_ADDR_V4MAPPED(&msg.remote))
+            return;
+        uint8_t next = q[6];
+        int off = net_ipv6_walk(&next, q + 40, size - 40, false);
+        if(off < 0)
+            return;
+        headers = 40 + off;
+        if(next == IPV6_HDR_EXT_FRAGMENT) {
+            if(size - headers < 8 || q[headers + 2] || (q[headers + 3] & 0xf8))
+                return;
+            next = q[headers];
+            headers += 8;
+            off = net_ipv6_walk(&next, q + headers, size - headers, true);
+            if(off < 0)
+                return;
+            headers += off;
+        }
+        msg.protocol = next;
+        length = 40 + ((q[4] << 8) | q[5]);
+    }
+    else {
+        if(size < 20 || q[0] >> 4 != 4 || (q[6] & 31) || q[7])
+            return;
+        headers = (q[0] & 15) * 4;
+        if(headers < 20 || headers > size || net_ipv4_checksum(q, headers, 0))
+            return;
+        msg.local.s6_addr[10] = msg.local.s6_addr[11] = 255;
+        msg.remote = msg.local;
+        memcpy(&msg.local.s6_addr[12], q + 12, 4);
+        memcpy(&msg.remote.s6_addr[12], q + 16, 4);
+        msg.protocol = q[9];
+        length = (q[2] << 8) | q[3];
+    }
+    if(size < headers + 8 || length < headers + 8 || memcmp(&msg.local, target, 16))
+        return;
+    memcpy(&msg.sport, q + headers, 2);
+    memcpy(&msg.dport, q + headers + 2, 2);
+    memcpy(&msg.seq, q + headers + 4, 4);
+    msg.seq = ntohl(msg.seq);
+    if(v6 ? type == 2 : (type == 3 && code == 4)) {
+        uint32_t mtu;
+        memcpy(&mtu, data + 4, 4);
+        mtu = ntohl(mtu);
+        if(!v6)
+            mtu &= 0xffff;
+        if(!mtu || mtu >= length || (v6 && code))
+            return;
+        unsigned minimum = v6 ? 1280 : 68;
+        msg.mtu = mtu < minimum ? minimum : mtu;
+        msg.error = EMSGSIZE;
+    }
+    else if(v6 ? type == 3 : type == 11)
+        msg.error = ETIMEDOUT;
+    else if(v6 ? type == 1 : type == 3)
+        msg.error = code == (v6 ? 4 : 3) ? ECONNREFUSED :
+                    code == 0 ? ENETUNREACH : EHOSTUNREACH;
+    else
+        return;
+    if(msg.protocol == IPPROTO_TCP)
+        net_tcp_feedback(&msg);
+    else if(msg.protocol == IPPROTO_UDP || msg.protocol == IPPROTO_UDPLITE)
+        net_udp_feedback(&msg);
+}
+
 int net_icmp_input(netif_t *src, const ip_hdr_t *ip, const uint8_t *d, size_t s) {
     icmp_hdr_t *icmp;
     int i;
 
+    if(s < 8)
+        return -1;
     /* Find ICMP header */
     icmp = (icmp_hdr_t*)d;
 
@@ -135,17 +219,16 @@ int net_icmp_input(netif_t *src, const ip_hdr_t *ip, const uint8_t *d, size_t s)
             break;
 
         case ICMP_MESSAGE_DEST_UNREACHABLE:
-            dbglog(DBG_WARNING, "net_icmp: Destination unreachable,"
-                   " code %d\n", icmp->code);
+        case ICMP_MESSAGE_TIME_EXCEEDED: {
+            struct in6_addr target = IN6ADDR_ANY_INIT;
+            target.s6_addr[10] = target.s6_addr[11] = 255;
+            memcpy(&target.s6_addr[12], &ip->dest, 4);
+            net_icmp_feedback(d, s, &target, false);
             break;
+        }
 
         case ICMP_MESSAGE_ECHO:
             net_icmp_input_8(src, ip, icmp, d, s);
-            break;
-
-        case ICMP_MESSAGE_TIME_EXCEEDED:
-            dbglog(DBG_WARNING, "net_icmp: Time exceeded, code %d\n",
-                   icmp->code);
             break;
 
         default:
@@ -210,7 +293,7 @@ int net_icmp_send_dest_unreach(netif_t *net, uint8_t code, const uint8_t *msg) {
     icmp_hdr_t *icmp;
     const ip_hdr_t *orig_msg = (ip_hdr_t *)msg;
     int hdrsz = (orig_msg->version_ihl & 0x0F) << 2;
-    int sz = ((hdrsz + 8) > orig_msg->length) ? orig_msg->length : (hdrsz + 8);
+    int sz = hdrsz + 8 > ntohs(orig_msg->length) ? ntohs(orig_msg->length) : hdrsz + 8;
     uint8_t databuf[sizeof(icmp_hdr_t) + sz];
 
     icmp = (icmp_hdr_t *)databuf;
@@ -235,7 +318,7 @@ int net_icmp_send_time_exceeded(netif_t *net, uint8_t code, const uint8_t *msg) 
     icmp_hdr_t *icmp;
     const ip_hdr_t *orig_msg = (ip_hdr_t *)msg;
     int hdrsz = (orig_msg->version_ihl & 0x0F) << 2;
-    int sz = ((hdrsz + 8) > orig_msg->length) ? orig_msg->length : (hdrsz + 8);
+    int sz = hdrsz + 8 > ntohs(orig_msg->length) ? ntohs(orig_msg->length) : hdrsz + 8;
     uint8_t databuf[sizeof(icmp_hdr_t) + sz];
 
     icmp = (icmp_hdr_t *)databuf;

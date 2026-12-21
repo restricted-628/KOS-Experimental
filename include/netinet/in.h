@@ -236,6 +236,17 @@ extern const struct in6_addr in6addr_loopback;
     @{
 */
 
+/** IPv4 host group and local interface address, both in network order. */
+struct ip_mreq {
+    struct in_addr imr_multiaddr;
+    struct in_addr imr_interface;
+};
+
+#define IP_MULTICAST_IF     27  /**< Local IPv4 address, or INADDR_ANY. */
+#define IP_MULTICAST_TTL    28  /**< Multicast hop count. */
+#define IP_MULTICAST_LOOP   29  /**< Deliver a local copy. */
+#define IP_ADD_MEMBERSHIP   30  /**< Join a group with struct ip_mreq. */
+#define IP_DROP_MEMBERSHIP  31  /**< Leave a group with struct ip_mreq. */
 #define IP_TTL              24  /**< \brief TTL for unicast (get/set) */
 #define IP_TOS              26  /**< \brief Type of service (get/set) */
 
@@ -259,6 +270,12 @@ extern const struct in6_addr in6addr_loopback;
 
     @{
 */
+
+/** IPv6 host group. Interface zero selects the default interface. */
+struct ipv6_mreq {
+    struct in6_addr ipv6mr_multiaddr;
+    unsigned ipv6mr_interface;
+};
 
 #define IPV6_JOIN_GROUP     17  /**< \brief Join a multicast group (set) */
 #define IPV6_LEAVE_GROUP    18  /**< \brief Leave a multicast group (set) */

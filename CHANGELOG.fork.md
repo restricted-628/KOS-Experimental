@@ -119,13 +119,20 @@ it is a historical index, not evidence that those changes passed tests.
 - Add IPv4 and IPv6 loopback to normal networking and allow local sockets
   without an adapter through `net_init_loopback()`.
 - Bound UDP and UDP-Lite receive queues, pending neighbor packets and IP
-  reassembly. Support IPv6 fragmentation directly after the base header.
+  reassembly. Walk IPv6 host extension headers before transport dispatch.
 - Adapt the NetBSD SH checksum for SH-4, add TCP congestion control and
   adaptive retransmission, and wake pollers across duplicated sockets.
 - Refresh RTT estimates during sustained sends and recover multiple TCP losses
   in one window. Use family-specific MSS defaults when peers omit the option.
 - Recheck readiness on poll wakeups. Reclaim old partial datagrams under
   pressure and process IPv6 atomic fragments outside the reassembly queue.
+- Add negotiated TCP selective acknowledgments, bounded connection and FIN
+  retries, write half-close, keepalive and socket deadlines. Preserve accepted
+  connections across listener replacement and expose pending socket errors.
+- Process matched ICMP and ICMPv6 errors and path MTU reductions. Support
+  UDP group membership with IGMPv2 and MLDv1 reports, local delivery and
+  shared filters. IPv4 broadcast sends now require `SO_BROADCAST`. DHCP
+  enables the option during initialization.
 
 ## 2026-12-20 — SH4ZAM overlapping moves
 
