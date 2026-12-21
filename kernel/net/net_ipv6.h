@@ -8,6 +8,7 @@
 #ifndef __LOCAL_NET_IPV6_H
 #define __LOCAL_NET_IPV6_H
 
+#include <stdbool.h>
 #include <kos/net.h>
 
 #include "net_ipv4.h"
