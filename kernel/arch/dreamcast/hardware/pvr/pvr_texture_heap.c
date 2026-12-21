@@ -96,10 +96,47 @@ int pvr_texture_heap_free(pvr_texture_heap_t *heap, pvr_texture_handle_t handle)
     pvr_texture_heap_slot_t *s = lookup(heap, handle);
     if(!s)
         return -1;
-    if(s->pinned || s->upload)
+    if(s->pinned || s->upload || s->writer)
         return fail(EBUSY);
     *s = (pvr_texture_heap_slot_t){0};
     return 0;
+}
+
+int pvr_texture_heap_begin_write(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,
+                                 pvr_texture_write_t *write) {
+    pvr_texture_heap_slot_t *s = lookup(heap, handle);
+    if(!s)
+        return -1;
+    if(!write)
+        return fail(EINVAL);
+    if(s->ready || s->pinned || s->upload || s->writer)
+        return fail(EBUSY);
+    if(heap->serial == UINT64_MAX)
+        return fail(EOVERFLOW);
+    s->writer = ++heap->serial;
+    *write = (pvr_texture_write_t){handle, s->writer, s->surface.vram,
+                                   s->surface.byte_size, s->span};
+    return 0;
+}
+
+static int finish_write(pvr_texture_heap_t *heap, const pvr_texture_write_t *write,
+                        bool ready) {
+    if(!write)
+        return fail(EINVAL);
+    pvr_texture_heap_slot_t *s = lookup(heap, write->handle);
+    if(!s || !s->writer || s->writer != write->attempt)
+        return fail(ESTALE);
+    s->writer = 0;
+    s->ready = ready;
+    return 0;
+}
+
+int pvr_texture_heap_commit_write(pvr_texture_heap_t *heap, const pvr_texture_write_t *write) {
+    return finish_write(heap, write, true);
+}
+
+int pvr_texture_heap_abort_write(pvr_texture_heap_t *heap, const pvr_texture_write_t *write) {
+    return finish_write(heap, write, false);
 }
 
 int pvr_texture_heap_upload(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,
@@ -107,7 +144,7 @@ int pvr_texture_heap_upload(pvr_texture_heap_t *heap, pvr_texture_handle_t handl
     pvr_texture_heap_slot_t *s = lookup(heap, handle);
     if(!s)
         return -1;
-    if(s->pinned || s->upload)
+    if(s->pinned || s->upload || s->writer)
         return fail(EBUSY);
     if(async_dma) {
         if(pvr_txr_surface_upload_async(&s->surface, source, bytes, &s->upload) < 0)

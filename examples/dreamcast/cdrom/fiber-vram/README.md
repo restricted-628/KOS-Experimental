@@ -1,6 +1,6 @@
 # Direct disc-to-VRAM DMA with application fibers
 
-This example reads a prepared 128 x 128 linear RGB565 texture (32 KiB, sixteen
+This example reads a prepared 256 x 256 linear RGB565 texture (128 KiB, 64
 cooked sectors) straight from the optical drive into allocated texture RAM.
 It uses `<kos/fiber_disc.h>` with two application-owned fibers, not a service
 executor. A sibling keeps doing bounded work while the loader is parked.
@@ -27,10 +27,10 @@ engine. The default filesystem and payload paths are direct, not BIOS.
 
 ## Ownership sequence
 
-1. Initialize PVR and allocate the texture plus two 32-byte guard regions using
-   `pvr_mem_malloc`. Keep its texture-memory aperture; do not substitute the
-   other VRAM aperture, which has a different byte layout.
-2. Submit `fiber_disc_read_dma` into the aligned interior of the allocation.
+1. Allocate the texture and two 128-byte guard surfaces in the movable heap.
+   Borrow all three with `pvr_texture_heap_begin_write`. Keep the returned
+   texture-memory aperture. The other aperture has a different byte layout.
+2. Submit `fiber_disc_read_dma` into the aligned texture destination.
    No rendering, uploads, or other DMA may touch this allocation yet. This is
    the ordinary one-shot read API, not the RAM-only staged stream API.
 3. The main fiber pumps completion and dispatches ready fibers. The loader's
@@ -39,8 +39,9 @@ engine. The default filesystem and payload paths are direct, not BIOS.
 4. Await returns only after the underlying request and callback retire. Check
    the terminal state and byte count; destroy the read and adapter. Verify all
    texture words against the generated pattern and check both guards.
-5. Only a successful, verified read is rendered. The example submits 180 frames
-   and waits for `pvr_wait_render_done` before freeing the texture. A final
+5. Commit the verified write, or abort after retirement on failure. Submit
+   180 frames and retire each tracked scene at COMPLETE, then wait for
+   `pvr_wait_render_done` before freeing the texture. A final
    `pvr_wait_ready` alone is not a last-frame texture-lifetime fence.
 
 The main loop has a 30-second application deadline (including queue residence)

@@ -18,6 +18,13 @@ Start with the final surface layout. The bytes on disc, the VRAM allocation and 
 | `pvr_chunk_texture_image_surface_init()` | Expand once on CPU into a twiddled index chain | Flycast fallback. Check the smallest PAL4 mip levels visually. |
 | `pvr_chunk_texture_image_surface_init_native()` | Retain the packed codebook and indices in VRAM | Experimental. Physical sampling offsets still need verification. |
 
+For external writes to a movable texture, reserve an unpublished slot with
+`pvr_texture_heap_begin_write`. Its physical address and capacity bound the
+entire DMA span, including any padding. Keep the token until the request
+and callback retire. Commit only verified bytes, otherwise abort. Never use
+the write pointer for sampling. See [fiber-vram](../../examples/dreamcast/cdrom/fiber-vram)
+and the [libPVR bank adapter](../../addons/libPVR/README.md#movable-bank-textures).
+
 For packed PTX1 chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
 
 ## Detailed reference

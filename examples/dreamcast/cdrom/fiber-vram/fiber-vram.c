@@ -5,6 +5,7 @@
    No RAM payload staging, service executor, or BIOS fallback.
 */
 #include <kos.h>
+#include <dc/pvr/pvr_texture_heap.h>
 #include <kos/fiber_disc.h>
 #include <dc/fs_iso9660.h>
 #include <errno.h>
@@ -14,7 +15,7 @@
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-#define GUARD_BYTES 32u
+#define GUARD_BYTES 128u
 #define SECTORS (TEXTURE_BYTES / 2048u)
 _Static_assert(TEXTURE_BYTES % 2048u == 0, "asset must fill whole sectors");
 _Alignas(32) static uint8_t loader_stack[8192], sibling_stack[8192];
@@ -40,7 +41,8 @@ static void loader(void *unused) {
     if(fiber_disc_await(read, &status) < 0)
         arch_panic("VRAM wait failed with live resources");
     failed |= status.state != CDROM_REQUEST_COMPLETE
-        || status.completed_bytes != TEXTURE_BYTES;
+        || status.result || status.error || status.completed_bytes != TEXTURE_BYTES
+        || status.data_bytes != TEXTURE_BYTES || status.io_completed_bytes != TEXTURE_BYTES;
     printf("FIBER-VRAM: read state=%d error=%d bytes=%zu\n",
            status.state, status.error, status.completed_bytes);
     if(fiber_disc_read_destroy(read) < 0)
@@ -97,7 +99,7 @@ static bool verify_texture(pvr_ptr_t allocation) {
     return true;
 }
 
-static int draw_texture(void) {
+static int draw_texture(pvr_texture_heap_t *heap, pvr_texture_handle_t handle) {
     pvr_poly_cxt_t context;
     pvr_poly_hdr_t header;
     pvr_vertex_t vertices[4] = {
@@ -110,17 +112,26 @@ static int draw_texture(void) {
         { .flags = PVR_CMD_VERTEX_EOL, .x = 480, .y = 400, .z = 1,
           .u = 1, .v = 1, .argb = 0xffffffff }
     };
+    const pvr_txr_surface_t *view;
+    if(pvr_texture_heap_pin(heap, handle, &view) < 0 ||
+       pvr_txr_surface_get_texture_address(view, &texture) < 0)
+        return -1;
     pvr_poly_cxt_txr(&context, PVR_LIST_OP_POLY,
                     PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED,
                     TEXTURE_WIDTH, TEXTURE_HEIGHT, texture, PVR_FILTER_NONE);
     pvr_poly_compile(&header, &context);
     for(unsigned int frame = 0; frame < 180; ++frame) {
+        pvr_render_ticket_t ticket;
+        if(frame && pvr_texture_heap_pin(heap, handle, &view) < 0) return -1;
         if(pvr_wait_ready() < 0) return -1;
         pvr_scene_begin();
         if(pvr_list_begin(PVR_LIST_OP_POLY) < 0
                 || pvr_prim(&header, sizeof(header)) < 0
                 || pvr_prim(vertices, sizeof(vertices)) < 0
-                || pvr_list_finish() < 0 || pvr_scene_finish() < 0)
+                || pvr_list_finish() < 0 || pvr_scene_finish_tracked(&ticket) < 0
+                || pvr_texture_heap_track(heap, handle, &ticket) < 0
+                || pvr_render_ticket_wait(&ticket, PVR_RENDER_STAGE_COMPLETE, 2000) < 0
+                || pvr_texture_heap_retire(heap, handle) < 0)
             return -1;
     }
     return 0;
@@ -128,7 +139,10 @@ static int draw_texture(void) {
 
 int main(void) {
     kfiber_t *fibers[2];
-    pvr_ptr_t allocation;
+    pvr_texture_heap_t heap = {0};
+    pvr_texture_heap_slot_t slots[3];
+    pvr_texture_handle_t handles[3];
+    pvr_texture_write_t writes[3];
     pvr_pipeline_status_t pipeline;
     bool stopping = false;
     uint64_t deadline;
@@ -138,14 +152,23 @@ int main(void) {
         return EXIT_FAILURE;
     }
     if(pvr_init_defaults() < 0) return EXIT_FAILURE;
-    allocation = pvr_mem_malloc(TEXTURE_BYTES + 2 * GUARD_BYTES);
-    if(!allocation) {
-        pvr_shutdown();
-        return EXIT_FAILURE;
+    /* First-fit allocation puts an 8x8 guard surface on each side. */
+    if(pvr_texture_heap_open(&heap, TEXTURE_BYTES + 2 * GUARD_BYTES, slots, 3) < 0)
+        arch_panic("VRAM heap allocation failed");
+    for(int i = 0; i < 3; ++i) {
+        pvr_txr_surface_t layout;
+        unsigned side = i == 1 ? TEXTURE_WIDTH : 8;
+        if(pvr_txr_surface_init(&layout, side, side, PVR_TXR_SURFACE_RGB565,
+                                PVR_TXR_SURFACE_LINEAR, false) < 0 ||
+           pvr_texture_heap_alloc(&heap, &layout, false, &handles[i]) < 0 ||
+           pvr_texture_heap_begin_write(&heap, handles[i], &writes[i]) < 0)
+            arch_panic("VRAM write reservation failed");
     }
-    /* Keep the allocator's texture aperture. Do not convert to the other
-       VRAM bus aperture: its interleaving is different. Both guards are ours. */
-    texture = (uint8_t *)allocation + GUARD_BYTES;
+    texture = writes[1].destination;
+    pvr_ptr_t allocation = writes[0].destination;
+    if((uint8_t *)allocation + GUARD_BYTES != texture ||
+       (uint8_t *)texture + TEXTURE_BYTES != writes[2].destination)
+        arch_panic("Unexpected VRAM guard layout");
     volatile uint16_t *before = allocation;
     volatile uint16_t *after = (uint16_t *)texture + TEXTURE_BYTES / 2;
     for(unsigned int i = 0; i < GUARD_BYTES / 2; ++i) {
@@ -186,10 +209,15 @@ int main(void) {
         arch_panic("VRAM fiber cleanup failed");
 
     /* DMA and callback have retired. Uncached VRAM needs no dcache flush. */
-    if(!verify_texture(allocation)) failed = true;
+    if(!failed && !verify_texture(allocation)) failed = true;
+    for(int i = 0; i < 3; ++i) {
+        if((i == 1 && !failed ? pvr_texture_heap_commit_write(&heap, &writes[i])
+                              : pvr_texture_heap_abort_write(&heap, &writes[i])) < 0)
+            arch_panic("VRAM write retirement failed");
+    }
     if(!failed) {
         puts("FIBER-VRAM: bytes/guards PASS; rendering texture");
-        if(draw_texture() < 0)
+        if(draw_texture(&heap, handles[1]) < 0)
             arch_panic("VRAM render submission failed; texture still owned");
         /* pvr_wait_ready alone is not a last-frame texture lifetime fence. */
         if(pvr_wait_render_done() < 0)
@@ -198,7 +226,9 @@ int main(void) {
                 || pipeline.faults.mask != PVR_FAULT_NONE)
             failed = true;
     }
-    pvr_mem_free(allocation);
+    for(int i = 0; i < 3; ++i)
+        if(pvr_texture_heap_free(&heap, handles[i]) < 0) arch_panic("VRAM still busy");
+    if(pvr_texture_heap_close(&heap) < 0) arch_panic("VRAM heap still busy");
     if(pvr_shutdown() < 0) failed = true;
     printf("FIBER-VRAM: %s sibling-steps=%u\n", failed ? "FAIL" : "PASS", sibling_steps);
     return failed ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -11,7 +11,7 @@ __BEGIN_DECLS
 typedef struct pvr_texture_heap_slot {
     pvr_txr_surface_t surface;
     size_t offset, span;
-    uint64_t generation;
+    uint64_t generation, writer;
     pvr_render_ticket_t ticket;
     pvr_txr_request_t *upload;
     bool fixed, ready, pinned, reading;
@@ -42,8 +42,8 @@ typedef struct pvr_texture_move {
     Keep the owner and records stationary until close. Never reset the PVR
     allocator while a heap is open. Reopen the same owner without zeroing it
     to preserve stale-handle detection. Treat owner and slot fields as private.
-    Render targets, scanout, external DMA and raw VRAM pointers are outside
-    this sampled-texture owner. */
+    Only an exclusive write token permits external DMA into the heap.
+    Render targets and scanout remain outside this sampled-texture owner. */
 int pvr_texture_heap_open(pvr_texture_heap_t *heap, size_t bytes,
                           pvr_texture_heap_slot_t *slots, size_t count);
 /** Close after removing every allocation. EBUSY leaves ownership intact. */
@@ -54,6 +54,27 @@ int pvr_texture_heap_alloc(pvr_texture_heap_t *heap,
                            const pvr_txr_surface_t *layout, bool fixed,
                            pvr_texture_handle_t *handle);
 int pvr_texture_heap_free(pvr_texture_heap_t *heap, pvr_texture_handle_t handle);
+/** Exclusive, single-use destination for an external producer. Write only
+    to destination (physical storage, including the codebook for compact VQ).
+    bytes is the complete encoded image. Any transfer padding must also fit
+    within capacity. Do not retain the pointer after commit or abort. */
+typedef struct pvr_texture_write {
+    pvr_texture_handle_t handle;
+    uint64_t attempt;
+    pvr_ptr_t destination;
+    size_t bytes, capacity;
+} pvr_texture_write_t;
+
+/** Borrow an unpublished allocation. The owner must serialize all calls and
+    hold the token until the producer AND its callbacks have retired, including
+    on timeout or cancellation. Do not finish a write from an interrupt. */
+int pvr_texture_heap_begin_write(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,
+                                 pvr_texture_write_t *write);
+/** Publish after verifying the complete encoded image and retiring the writer. */
+int pvr_texture_heap_commit_write(pvr_texture_heap_t *heap, const pvr_texture_write_t *write);
+/** Retire a failed write. The allocation stays unreadable and can be reused. */
+int pvr_texture_heap_abort_write(pvr_texture_heap_t *heap, const pvr_texture_write_t *write);
+
 /** Replace the entire encoded image by synchronous CPU copy or asynchronous
     DMA. For DMA keep the source until retire observes terminal status. */
 int pvr_texture_heap_upload(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,

@@ -6,8 +6,8 @@
 #define TEXTURE_PATTERN_H
 #include <stdint.h>
 
-#define TEXTURE_WIDTH 128u
-#define TEXTURE_HEIGHT 128u
+#define TEXTURE_WIDTH 256u
+#define TEXTURE_HEIGHT 256u
 #define TEXTURE_BYTES (TEXTURE_WIDTH * TEXTURE_HEIGHT * 2u)
 
 static inline uint16_t texture_pixel(unsigned int x, unsigned int y) {
