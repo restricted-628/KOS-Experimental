@@ -64,7 +64,9 @@ struct fiber_runtime {
 };
 
 static kthread_once_t fiber_key_once = KTHREAD_ONCE_INIT;
-static _Atomic kthread_key_t fiber_key = -1;
+/* TLS keys start at one. Keep the invalid key in BSS alongside the once
+   flag and stack resolver when a loader reenters without reloading data. */
+static _Atomic kthread_key_t fiber_key;
 
 static bool fiber_stack_bounds(const kthread_t *owner, uintptr_t sp,
                                uintptr_t *base_out, size_t *size_out);
@@ -123,13 +125,13 @@ static fiber_runtime_t *fiber_runtime_get(void) {
 
     /* Once a key exists, lookup stays lock-free. This matters for the bounded
        pre-switch callback, which runs with interrupts masked. */
-    if(key < 0) {
+    if(key <= 0) {
         if(kthread_once(&fiber_key_once, fiber_key_initialize) < 0)
             return NULL;
         key = atomic_load(&fiber_key);
     }
 
-    if(key < 0) {
+    if(key <= 0) {
         errno = ENOMEM;
         return NULL;
     }
@@ -251,7 +253,7 @@ kfiber_t *fiber_attach_ex(unsigned int flags) {
         }
         return &runtime->main;
     }
-    if(atomic_load(&fiber_key) < 0)
+    if(atomic_load(&fiber_key) <= 0)
         return NULL;
 
     owner = thd_get_current();
@@ -338,7 +340,7 @@ kfiber_t *fiber_create(void *stack, size_t stack_size,
 
     runtime = fiber_runtime_get();
     if(!runtime) {
-        if(atomic_load(&fiber_key) >= 0)
+        if(atomic_load(&fiber_key) > 0)
             errno = EINVAL;
         return NULL;
     }
@@ -534,7 +536,7 @@ int fiber_snapshot(tid_t tid, size_t first, kfiber_info_t *rows, size_t capacity
         return -1;
     }
     kthread_key_t key = atomic_load(&fiber_key);
-    if(key < 0) return 0;
+    if(key <= 0) return 0;
 
     const kthread_tls_kv_t *entry;
     LIST_FOREACH(entry, &thread->tls_list, kv_list) {
@@ -567,7 +569,7 @@ int fiber_set_switch_callback(kfiber_switch_cb_t callback, void *data) {
 
     runtime = fiber_runtime_get();
     if(!runtime) {
-        if(atomic_load(&fiber_key) >= 0)
+        if(atomic_load(&fiber_key) > 0)
             errno = EINVAL;
         return -1;
     }
@@ -633,7 +635,7 @@ static bool fiber_stack_bounds(const kthread_t *owner, uintptr_t sp,
 
     /* This hook is reached from scheduler or unwinder paths, including with
        interrupts masked. It must never initialize TLS or allocate. */
-    if(!owner || key < 0)
+    if(!owner || key <= 0)
         return false;
 
     LIST_FOREACH(entry, &owner->tls_list, kv_list) {
