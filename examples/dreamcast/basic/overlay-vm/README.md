@@ -69,7 +69,7 @@ GCC 16.2 SH-4 layout, excluding allocator overhead:
 | Two-table capacity | 12,288 bytes; existing live tables may coexist with another 12,288 bytes of preparation fallback shells |
 | VM space and root context | 4,144 + 4,100 bytes, separate from region charges |
 | Tokens/views | 16/56 bytes each, caller-owned |
-| Loader function's compiled stack frame | 1,492 bytes for `load_image` plus 12 for the wrapper, excluding callees |
+| Loader function's compiled stack frame | 1,496 bytes for `load_image` plus 12 for the wrapper, excluding callees |
 | Fixture child stack | 16,384 bytes, plus provider context/control allocations |
 | Extra ordinary thread stack | 32,768 bytes; heartbeat and callback carriers are joined sequentially |
 

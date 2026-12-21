@@ -37,10 +37,11 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     uint32_t high = expected_profile == OVL_PROFILE_P1 ? 0x8e000000u : 0x7c000000u;
     uint32_t mask = expected_profile == OVL_PROFILE_P1 ? 31u : 4095u;
     uint32_t format = little_endian(h + 4);
-    if(memcmp(h, "DCo@", 4) || (format != 0x00400001 && format != 0x00400002) ||
+    p->compact = format == 0x00400003;
+    if(memcmp(h, "DCo@", 4) || (!p->compact && format != 0x00400001 && format != 0x00400002) ||
        little_endian(h + 8) || little_endian(h + 28) != expected_profile ||
        little_endian(h + 44) != OVL_DESCRIPTOR_BYTES ||
-       (format == 0x00400001) != zero_bytes(h + 48, 16))
+       (!p->compact && (format == 0x00400001) != zero_bytes(h + 48, 16)))
         return invalid();
     p->init_offset = little_endian(h + 48);
     p->init_count = little_endian(h + 52);
@@ -60,7 +61,7 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
        slot_bytes > high - base ||
        p->entry_offset >= slot_bytes || (p->entry_offset & 1) ||
        p->elf_offset != OVL_HEADER_BYTES + p->count * OVL_DESCRIPTOR_BYTES ||
-       p->elf_bytes < 52 || expected_bytes > INT32_MAX ||
+       p->elf_bytes < (p->compact ? 2u : 52u) || expected_bytes > INT32_MAX ||
        p->elf_offset > expected_bytes ||
        p->elf_bytes != expected_bytes - p->elf_offset ||
        little_endian(h + 40) != expected_bytes)
@@ -85,6 +86,7 @@ static bool table_valid(const ovl_package_t *p, uint32_t start, uint32_t count) 
 
 int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
     uint32_t previous_end = 0, previous_page_end = 0, previous_flags = 0;
+    uint32_t packed = 0;
     bool entry_found = false;
     uint32_t mask = p->profile == OVL_PROFILE_VM ? 4095u : 31u;
 
@@ -110,6 +112,11 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
              (p->base + s->memory_offset) % s->alignment !=
              s->file_offset % s->alignment)))
             return invalid();
+        if(p->compact) {
+            if(s->alignment != 1 || s->file_offset != packed)
+                return invalid();
+            packed += s->file_bytes;
+        }
         /* Match host coverage without silently merging page permissions. */
         if(i && (s->memory_offset & ~mask) < previous_page_end &&
            s->permissions != previous_flags)
@@ -122,7 +129,8 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
            s->file_bytes - (p->entry_offset - s->memory_offset) >= 2)
             entry_found = true;
     }
-    if(!entry_found || !table_valid(p, p->init_offset, p->init_count) ||
+    if((p->compact && packed != p->elf_bytes) || !entry_found ||
+       !table_valid(p, p->init_offset, p->init_count) ||
        !table_valid(p, p->fini_offset, p->fini_count) ||
        (p->init_count && p->fini_count &&
         p->init_offset < p->fini_offset + 4 * p->fini_count &&

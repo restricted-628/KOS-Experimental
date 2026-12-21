@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
+import tempfile
 
 from dco_pack import SECTION, SYMBOL, PROFILE_P1, PROFILE_VM, pack, verify, static_c_plan
 from elf_plan import ELF_HEADER, require
@@ -128,15 +130,16 @@ def fit(config, root):
     return dict(config, slots=[dict(s, bytes=sizes[s["name"]]) for s in config["slots"]])
 
 
-def packages(config, root):
+def packages(config, root, *, compact=False):
     slots = {s["name"]: (i, s) for i, s in enumerate(config["slots"])}
     outputs, rows, crows, lookups = {}, [], [], []
     for member in config["members"]:
         index, slot = slots[member["slot"]]
         image = (root / member["elf"]).read_bytes()
         profile = PROFILE_P1 if slot["profile"] == "p1" else PROFILE_VM
-        data, identity = pack(image, slot["base"], slot["bytes"], profile, config["imports"])
-        verify(data, identity)
+        data, identity = pack(image, slot["base"], slot["bytes"], profile, config["imports"],
+                              compact=compact)
+        verify(data, identity, image)
         plan = static_c_plan(image, slot["base"], slot["bytes"], profile, config["imports"])
         for symbol in member["exports"]:
             require(symbol in plan["exports"], "missing member export: " + symbol)
@@ -283,13 +286,45 @@ def write_new(directory, outputs):
             output.write(content)
 
 
+def link_groups(config, groups, output, linker, script):
+    """Link a complete set into a fresh directory, including its project file."""
+    inputs = {}
+    for key, *objects in groups:
+        require(objects and key not in inputs, "expected unique member and object list")
+        inputs[key] = [str(Path(obj).resolve(strict=True)) for obj in objects]
+    require(set(inputs) == {m["name"] for m in config["members"]}, "group list mismatch")
+    paths = [m["elf"] for m in config["members"]]
+    require(len(set(paths)) == len(paths) and all(Path(f).name == f and f.endswith(".elf")
+            for f in paths), "group outputs must be distinct plain .elf filenames")
+    files = layout(config)
+    with tempfile.TemporaryDirectory() as tmp:
+        for m in config["members"]:
+            key = m["name"]
+            ld = Path(tmp) / ("member_" + key + ".ld")
+            ld.write_bytes(files[ld.name])
+            elf = Path(tmp) / m["elf"]
+            subprocess.run([linker, "-m", "shlelf", "--fatal-warnings", "-T", ld,
+                            "-T", script, *inputs[key], "-o", elf], check=True)
+        packages(config, Path(tmp))  # Reject bad links before creating the output.
+        for filename in paths:
+            files[filename] = (Path(tmp) / filename).read_bytes()
+    files["overlays.json"] = json_bytes(config)
+    write_new(output, files)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("layout", "fit", "package"):
+    for command in ("layout", "fit", "package", "link"):
         p = sub.add_parser(command)
         p.add_argument("project", type=Path)
         p.add_argument("output", type=Path)
+        if command == "package":
+            p.add_argument("--compact", action="store_true")
+        if command == "link":
+            p.add_argument("--group", nargs="+", action="append", required=True)
+            p.add_argument("--ld", default="sh-elf-ld")
+            p.add_argument("--script", type=Path, default=Path(__file__).with_name("fixture.ld"))
     p = sub.add_parser("check-resident")
     p.add_argument("project", type=Path)
     p.add_argument("resident", type=Path)
@@ -299,7 +334,9 @@ def main():
     args = parser.parse_args()
     try:
         config = project(json.loads(args.project.read_text(), object_pairs_hook=unique_pairs))
-        if args.command == "fit":
+        if args.command == "link":
+            link_groups(config, args.group, args.output, args.ld, args.script)
+        elif args.command == "fit":
             require(args.output.parent.resolve() == args.project.parent.resolve(),
                     "keep fitted project beside the input for relative ELF paths")
             data = json_bytes(fit(config, args.project.parent))
@@ -310,9 +347,10 @@ def main():
                                     args.stack_bytes, args.heap_symbol)
             sys.stdout.buffer.write(json_bytes(report))
         else:
-            outputs = layout(config) if args.command == "layout" else packages(config, args.project.parent)
+            outputs = layout(config) if args.command == "layout" else packages(
+                config, args.project.parent, compact=args.compact)
             write_new(args.output, outputs)
-    except (OSError, ValueError, TypeError) as error:
+    except (OSError, ValueError, TypeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"overlay-project: {error}\n")
 
 

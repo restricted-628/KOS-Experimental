@@ -200,6 +200,22 @@ static void package_tests(void) {
     assert(!ovl_package_segments(image + 64, &plan));
     uint8_t meta[64];
     memcpy(meta, image, sizeof(meta));
+    /* Compact descriptors exactly cover the stored payload in order. */
+    uint8_t descriptors[64];
+    memcpy(descriptors, image + 64, sizeof(descriptors));
+    write32(meta + 4, 0x00400003);
+    write32(meta + 36, 8);
+    write32(meta + 40, 136);
+    assert(!ovl_package_header(meta, 0x8c100000, 8192, 136, &plan));
+    assert(ovl_package_segments(descriptors, &plan) < 0);
+    for(unsigned i = 0; i < 2; ++i) {
+        write32(descriptors + 32 * i + 12, i * 4);
+        write32(descriptors + 32 * i + 20, 1);
+    }
+    assert(!ovl_package_segments(descriptors, &plan));
+    write32(descriptors + 44, 3);
+    assert(ovl_package_segments(descriptors, &plan) < 0);
+    memcpy(meta, image, sizeof(meta));
     write32(meta + 4, 0x00400002);
     assert(ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan) < 0);
     write32(meta + 48, 4096);

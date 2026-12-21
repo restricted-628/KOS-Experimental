@@ -189,20 +189,30 @@ def static_c_plan(image, base, size, profile=PROFILE_P1, imports=None):
     return plan
 
 
-def pack(image, base, size, profile=PROFILE_P1, imports=None):
+def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
     plan = static_c_plan(image, base, size, profile, imports)
     segments = plan["segments"]
     elf_offset = HEADER.size + len(segments) * DESCRIPTOR.size
-    total = elf_offset + len(image)
+    payload = image
+    if compact:
+        payload = bytearray()
+        for segment in segments:
+            start = segment["file_offset"]
+            segment["file_offset"] = len(payload)
+            # The target scatters bytes. Original PT_LOAD congruence is
+            # checked against the retained ELF before packing.
+            segment["alignment"] = 1
+            payload.extend(image[start:start + segment["file_size"]])
+    total = elf_offset + len(payload)
     require(total <= INT32_MAX, "package exceeds supported source length")
-    version = 2 if any(plan["lifecycle"]) else 1
+    version = 3 if compact else (2 if any(plan["lifecycle"]) else 1)
     header = HEADER.pack(b"DCo@", version, HEADER.size, 0, len(segments), base, size,
-                         plan["entry_offset"], profile, elf_offset, len(image), total,
+                         plan["entry_offset"], profile, elf_offset, len(payload), total,
                          DESCRIPTOR.size, struct.pack("<4I", *plan["lifecycle"]))
     descriptors = b"".join(DESCRIPTOR.pack(s["memory_offset"], s["file_size"],
                            s["memory_size"], s["file_offset"], s["elf_permissions"],
                            s["alignment"], bytes(8)) for s in segments)
-    package = header + descriptors + image
+    package = header + descriptors + bytes(payload)
     manifest = {"schema": "kos-overlay-package", "version": version,
                 "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
                 "elf_bytes": len(image), "elf_sha256": plan["image_sha256"],
@@ -213,8 +223,8 @@ def pack(image, base, size, profile=PROFILE_P1, imports=None):
     return package, manifest
 
 
-def verify(package, expected):
-    require(expected.get("schema") == "kos-overlay-package" and expected.get("version") in (1, 2),
+def verify(package, expected, original=None):
+    require(expected.get("schema") == "kos-overlay-package" and expected.get("version") in (1, 2, 3),
             "unsupported expected manifest")
     require(len(package) >= HEADER.size and len(package) == expected.get("package_bytes") and
             hashlib.sha256(package).hexdigest() == expected.get("package_sha256"),
@@ -225,8 +235,11 @@ def verify(package, expected):
             h[8] == expected.get("abi_profile") and
             h[9] == HEADER.size + h[4] * DESCRIPTOR.size and
             h[10] > 0 and h[9] + h[10] == h[11] == len(package) and
-            h[12] == DESCRIPTOR.size and (h[1] == 2 or h[13] == bytes(16)), "invalid package header")
-    rebuilt, manifest = pack(package[h[9]:], h[5], h[6], h[8], expected.get("imports"))
+            h[12] == DESCRIPTOR.size and (h[1] != 1 or h[13] == bytes(16)), "invalid package header")
+    compact = h[1] == 3
+    require(not compact or original is not None, "compact verification requires the original ELF")
+    rebuilt, manifest = pack(original if compact else package[h[9]:], h[5], h[6], h[8],
+                             expected.get("imports"), compact=compact)
     require(rebuilt == package, "package metadata disagrees with admitted ELF")
     require(manifest == expected, "expected manifest disagrees with package")
     return manifest
@@ -243,15 +256,18 @@ def main():
     make.add_argument("--slot-size", type=integer, required=True)
     make.add_argument("--profile", choices=("p1", "vm"), default="p1",
                       help="explicit execution profile; vm requires 4 KiB layout")
+    make.add_argument("--compact", action="store_true")
     check = commands.add_parser("verify")
+    check.add_argument("--elf", type=Path, help="original ELF for v3 verification")
     check.add_argument("package", type=Path)
     check.add_argument("manifest", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "pack":
-            package, manifest = pack(args.image.read_bytes(), args.slot_base, args.slot_size,
-                                     PROFILE_P1 if args.profile == "p1" else PROFILE_VM)
-            verify(package, manifest)
+            image = args.image.read_bytes()
+            package, manifest = pack(image, args.slot_base, args.slot_size,
+                                     PROFILE_P1 if args.profile == "p1" else PROFILE_VM, compact=args.compact)
+            verify(package, manifest, image)
             require(args.package.resolve() != args.manifest.resolve(), "outputs must differ")
             require(not args.package.exists() and not args.manifest.exists(),
                     "output already exists (choose fresh paths)")
@@ -265,7 +281,8 @@ def main():
         else:
             expected = json.loads(args.manifest.read_text())
             require(isinstance(expected, dict), "expected manifest object")
-            manifest = verify(args.package.read_bytes(), expected)
+            manifest = verify(args.package.read_bytes(), expected,
+                              args.elf.read_bytes() if args.elf else None)
         print(json.dumps(manifest, sort_keys=True))
     except (OSError, ValueError, struct.error) as error:
         parser.exit(1, f"dco-pack: {error}\n")

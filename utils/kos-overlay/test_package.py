@@ -48,6 +48,19 @@ def section_change(data, index, field, value):
 
 
 class PackageTests(unittest.TestCase):
+    def test_compact(self):
+        for base, profile in ((BASE, 1), (0x100000, PROFILE_VM)):
+            elf = member(base)
+            data, identity = pack(elf, base, 8192, profile, compact=True)
+            self.assertEqual(len(data), 128 + 8)
+            self.assertEqual(data[128:], elf[0x100:0x108])
+            self.assertEqual(identity["version"], 3)
+            verify(data, identity, elf)
+            with self.assertRaises(ValueError):
+                verify(data, identity)
+            with self.assertRaises(ValueError):
+                verify(data, identity, elf + b"stale")
+
     def test_layout_identity_and_roundtrip(self):
         elf = member()
         package, manifest = pack(elf, BASE, 8192)

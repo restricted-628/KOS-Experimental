@@ -22,6 +22,7 @@ def run(command, quiet=False, env=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compact", action="store_true")
     parser.add_argument("--out", type=Path, default=HERE / ".build")
     args = parser.parse_args()
     out = args.out.resolve()
@@ -54,7 +55,7 @@ def main():
         run([tools / (prefix + "ld"), "-m", "shlelf", "--fatal-warnings",
              "-T", layout / ("member_" + name + ".ld"),
              "-T", ROOT / "utils/kos-overlay/fixture.ld", obj, *extra, "-o", elf])
-    run(project + ["package", config, packages])
+    run(project + ["package", config, packages] + (["--compact"] if args.compact else []))
 
     # Preserve provider selection; replace only the known default script.
     # The generated reservation goes in a private copy, not the shared script.
