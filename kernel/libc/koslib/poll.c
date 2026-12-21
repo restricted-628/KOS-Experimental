@@ -13,6 +13,7 @@
 
 #include <kos/fs.h>
 #include <kos/irq.h>
+#include <kos/timer.h>
 #include <kos/mutex.h>
 #include <kos/cond.h>
 
@@ -34,7 +35,6 @@ static mutex_t mutex = MUTEX_INITIALIZER;
 void __poll_socket_event(uintptr_t key, short event) {
     struct poll_int *i;
     nfds_t j;
-    int gotone = 0;
     short mask;
 
     if(mutex_lock_irqsafe(&mutex))
@@ -47,18 +47,10 @@ void __poll_socket_event(uintptr_t key, short event) {
             if(i->keys[j] == key) {
                 mask = i->fds[j].events | POLLERR | POLLHUP | POLLNVAL;
                 if(event & mask) {
-                    if(!i->fds[j].revents)
-                        ++i->nmatched;
-                    i->fds[j].revents |= event & mask;
-                    gotone = 1;
+                    cond_signal(&i->cv);
+                    break;
                 }
             }
-        }
-
-        /* If we got any events, signal the waiting thread to wake it up. */
-        if(gotone) {
-            cond_signal(&i->cv);
-            gotone = 0;
         }
     }
 
@@ -76,7 +68,8 @@ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
     if(mutex_lock_irqsafe(&mutex))
         return -1;
 
-    if(timeout) {
+    uint64_t deadline = timeout > 0 ? timer_ms_gettime64() + timeout : 0;
+    if(timeout && !irq_inside_int()) {
         p.keys = nfds <= 8 ? local : calloc(nfds, sizeof(*p.keys));
         if(!p.keys) {
             mutex_unlock(&mutex);
@@ -84,7 +77,10 @@ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
         }
     }
 
-    /* Check if any of the fds already match */
+    /* Notifications are hints. A close and reuse of the address, or a
+       competing reader, can invalidate readiness before we run. */
+scan:
+    p.nmatched = 0;
     for(i = 0; i < nfds; ++i) {
         hndl = fs_get_handler(fds[i].fd);
         hnd = fs_get_handle(fds[i].fd);
@@ -129,25 +125,23 @@ int poll(struct pollfd fds[], nfds_t nfds, int timeout) {
         goto done;
     }
 
-    /* Map to the value used by cond_wait_timed() */
-    if(timeout == -1)
-        timeout = 0;
-
-    /* Add this instance to the list */
-    LIST_INSERT_HEAD(&poll_list, &p, entry);
-
-    tmp = errno;
-    if(cond_wait_timed(&p.cv, &mutex, timeout)) {
-        errno = tmp;
-        tmp = 0;
-        goto out;
+    int wait = 0;
+    if(timeout > 0) {
+        uint64_t now = timer_ms_gettime64();
+        if(now >= deadline) {
+            tmp = 0;
+            goto done;
+        }
+        wait = (int)(deadline - now);
     }
-
-    tmp = p.nmatched;
-
-out:
-    /* Remove this instance from the list */
+    LIST_INSERT_HEAD(&poll_list, &p, entry);
+    tmp = errno;
+    int rc = cond_wait_timed(&p.cv, &mutex, wait);
     LIST_REMOVE(&p, entry);
+    if(!rc)
+        goto scan;
+    errno = tmp;
+    tmp = 0;
 
 done:
     mutex_unlock(&mutex);

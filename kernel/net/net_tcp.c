@@ -2306,31 +2306,32 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
     uint32_t flight = sock->data.snd.nxt - sock->data.snd.una;
     if(wnd > flow->window)
         wnd = flow->window;
-    if(!resend) {
-        seq = sock->data.snd.nxt;
-        unacked = sock->data.snd.nxt - sock->data.snd.una;
-        wnd = wnd > unacked ? wnd - unacked : 0;
-        head = sock->data.sndbuf_head;
-    }
-    else {
-        seq = sock->data.snd.una;
-        unacked = 0;
-        head = sock->data.sndbuf_acked;
-    }
-
-    /* Retransmit only the oldest segment. Never rewind the high-water
-       sequence or send-buffer head across later outstanding data. */
-    if(resend && flight) {
+    /* snd.nxt and sndbuf_head remain the high-water marks for ACK
+       validation. After RTO, walk outstanding bytes again as cwnd opens. */
+    bool replay = flow->recovery == FLOW_TIMEOUT;
+    if(replay || resend) {
+        seq = replay ? flow->retry : sock->data.snd.una;
+        unacked = seq - sock->data.snd.una;
+        head = sock->data.sndbuf_acked + unacked;
+        if(head >= sock->sndbuf_sz)
+            head -= sock->sndbuf_sz;
+        if(!replay && wnd > sock->data.snd.mss)
+            wnd = sock->data.snd.mss;
         if(wnd > flight)
             wnd = flight;
-        if(wnd > sock->data.snd.mss)
-            wnd = sock->data.snd.mss;
     }
-    if(!wnd) {
-        if(flight && !resend)
+    else {
+        seq = sock->data.snd.nxt;
+        unacked = flight;
+        head = sock->data.sndbuf_head;
+    }
+    if(wnd <= unacked) {
+        if(unacked || (flight && !resend))
             return;
         wnd = 1; /* zero-window probe */
     }
+    else
+        wnd -= unacked;
 
     /* Use the zero-extra-copy IPv4 path when both ends are V4-mapped. */
     v4 = IN6_IS_ADDR_V4MAPPED(&sock->local_addr.sin6_addr) &&
@@ -2401,12 +2402,11 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
     uint64_t now = timer_ms_gettime64();
     if(!flight || resend)
         sock->data.timer = now;
-    if(!resend && !flow->sampling && !flight && unacked) {
-        flow->sampling = true;
-        flow->sample_time = now;
-        flow->sample_end = seq;
-    }
-    if(!resend || unacked > flight) {
+    if(replay)
+        flow->retry = seq;
+    if(unacked > flight) {
+        if(!resend)
+            flow_sample(flow, seq, now);
         sock->data.sndbuf_head = head;
         sock->data.snd.nxt = seq;
     }
@@ -2471,7 +2471,7 @@ static int listen_pkt(netif_t *src, const struct in6_addr *srca,
                       struct tcp_sock *s, uint16_t flags, int size) {
     int j = 0;
     int end_of_opts;
-    uint16_t mss = 576;
+    uint16_t mss = IN6_IS_ADDR_V4MAPPED(srca) ? 536 : 1220;
 
     (void)size;
 
@@ -2570,7 +2570,8 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
                        struct tcp_sock *s, uint16_t flags, int size) {
     uint32_t ack, seq;
     int sz = size - TCP_GET_OFFSET(flags), gotack = 0;
-    int j = 0, end_of_opts, mss = 536;
+    int j = 0, end_of_opts;
+    int mss = IN6_IS_ADDR_V4MAPPED(srca) ? 536 : 1220;
 
     (void)src;
 
@@ -2674,18 +2675,18 @@ static int tcp_ooo_add(struct tcp_sock *s, uint32_t seq, size_t sz,
     if(s->data.ooo_count >= TCP_OOO_MAX)
         return -1;
 
-    /* Reject duplicates — if this segment overlaps with an existing
-       OOO entry, skip it. Without this check, retransmitted OOO
-       segments decrement rcv.wnd repeatedly, eventually leaking
-       the window to zero and deadlocking the connection. */
+    /* Each sequence in the advertised window has its own ring slot.
+       Check the whole range, including the gap before the segment. */
+    uint32_t gap = seq - s->data.rcv.nxt;
+    if(gap >= s->data.rcv.wnd || sz > s->data.rcv.wnd - gap)
+        return -1;
     for(int i = 0; i < s->data.ooo_count; i++) {
         uint32_t ooo_end = s->data.ooo[i].seq + s->data.ooo[i].len;
-        if(SEQ_GE(seq, s->data.ooo[i].seq) && SEQ_LT(seq, ooo_end))
+        if(SEQ_GT(seq + sz, s->data.ooo[i].seq) && SEQ_LT(seq, ooo_end))
             return -1;
     }
 
     /* Place data at correct offset in the circular buffer */
-    uint32_t gap = (uint32_t)(seq - s->data.rcv.nxt);
     uint32_t offset = (s->data.rcvbuf_tail + gap) % s->rcvbuf_sz;
 
     if(offset + sz <= s->rcvbuf_sz) {
@@ -2722,10 +2723,10 @@ static uint32_t tcp_ooo_consume(struct tcp_sock *s) {
                 break;
             }
 
-            /* Contiguous — consume */
-            if(s->data.ooo[i].seq == s->data.rcv.nxt) {
-                total += s->data.ooo[i].len;
-                s->data.rcv.nxt += s->data.ooo[i].len;
+            /* A retransmission can overlap the start of this range. */
+            if(SEQ_LE(s->data.ooo[i].seq, s->data.rcv.nxt)) {
+                total += seg_end - s->data.rcv.nxt;
+                s->data.rcv.nxt = seg_end;
                 s->data.ooo[i] = s->data.ooo[--s->data.ooo_count];
                 changed = 1;
                 break;
@@ -2867,12 +2868,14 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
 
     /* Check the ack number for validity */
     if(SEQ_LT(s->data.snd.una, ack) && SEQ_LE(ack, s->data.snd.nxt)) {
+        bool partial = false;
         uint32_t bytes = ack - s->data.snd.una - acksyn;
         if(bytes > s->data.sndbuf_cur_sz)
             bytes = s->data.sndbuf_cur_sz; /* FIN consumes sequence space only. */
         if(bytes) {
             s->data.timer = timer_ms_gettime64();
-            flow_ack(&s->data.flow, s->data.snd.mss, bytes, ack, s->data.timer);
+            partial = flow_ack(&s->data.flow, s->data.snd.mss, bytes, ack,
+                               s->data.timer);
         }
         s->data.sndbuf_acked += bytes;
         s->data.sndbuf_cur_sz -= bytes;
@@ -2890,14 +2893,13 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
             s->data.snd.wl2 = ack;
         }
 
-        /* send() only sent what the window had room for. Send the rest now
-           that there is room, rather than when the retransmission timer next
-           fires. */
-        if((s->state == TCP_STATE_ESTABLISHED ||
-                s->state == TCP_STATE_CLOSE_WAIT) &&
-                s->data.snd.nxt - s->data.snd.una < s->data.sndbuf_cur_sz &&
-                s->data.snd.nxt - s->data.snd.una < s->data.snd.wnd)
-            tcp_send_data(s, 0);
+        if(s->state == TCP_STATE_ESTABLISHED || s->state == TCP_STATE_CLOSE_WAIT) {
+            if(partial)
+                tcp_send_data(s, 1);
+            if(s->data.flow.recovery == FLOW_TIMEOUT ||
+               s->data.snd.nxt - ack < s->data.sndbuf_cur_sz)
+                tcp_send_data(s, 0);
+        }
     }
     else if(SEQ_GT(ack, s->data.snd.nxt)) {
         /* This ACKs something we haven't sent, so try to correct the other side
@@ -2915,12 +2917,22 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
                 s->data.snd.wnd = ntohs(tcp->wnd);
                 s->data.snd.wl1 = seq;
                 s->data.snd.wl2 = ack;
-                if(s->data.snd.wnd > flight && s->data.sndbuf_cur_sz > flight)
+                if(flow->recovery == FLOW_TIMEOUT ||
+                   (s->data.snd.wnd > flight && s->data.sndbuf_cur_sz > flight))
                     tcp_send_data(s, 0);
             }
         }
-        else if(flight && ++flow->duplicates == 3) {
-            flow_loss(flow, s->data.snd.mss, flight, false);
+        else if(flight && flow->recovery == FLOW_FAST) {
+            if(flow->window < UINT16_MAX) {
+                flow->window += s->data.snd.mss;
+                if(flow->window > UINT16_MAX)
+                    flow->window = UINT16_MAX;
+                if(s->data.sndbuf_cur_sz > flight)
+                    tcp_send_data(s, 0);
+            }
+        }
+        else if(flight && flow->recovery == FLOW_NORMAL && ++flow->duplicates == 3) {
+            flow_loss(flow, s->data.snd.mss, ack, s->data.snd.nxt, false);
             tcp_send_data(s, 1);
         }
     }
@@ -3008,10 +3020,7 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
                 if(s->data.ooo_count > 0) {
                     extra = tcp_ooo_consume(s);
                     if(extra) {
-                        /* Data already in buffer from when OOO arrived.
-                           Advance tail and cur_sz. rcv.wnd was already
-                           decremented when the OOO segment was buffered,
-                           and rcv.nxt was advanced by tcp_ooo_consume. */
+                        s->data.rcv.wnd -= extra;
                         s->data.rcvbuf_cur_sz += extra;
                         s->data.rcvbuf_tail =
                             (s->data.rcvbuf_tail + extra) % s->rcvbuf_sz;
@@ -3036,12 +3045,9 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
             }
             else if(SEQ_GT(seq, s->data.rcv.nxt)) {
                 /* --- Out-of-order segment: buffer for reassembly --- */
-                if(tcp_ooo_add(s, seq, sz, buf) == 0) {
-                    /* Only shrink window if data was actually buffered.
-                       If table was full, data was dropped — don't account
-                       for phantom bytes or the app gets garbage later. */
-                    s->data.rcv.wnd -= sz;
-                }
+                /* Keep the right edge fixed until the gap closes. Shrinking
+                   here turns duplicate ACKs into window updates. */
+                tcp_ooo_add(s, seq, sz, buf);
 
                 /* Send dup ACK (with current rcv.nxt) so the sender
                    can do fast retransmit after 3 dup ACKs. */
@@ -3276,7 +3282,7 @@ static void net_tcp_job(workqueue_t *wq, workqueue_job_t *job) {
                 if(i->data.sndbuf_cur_sz &&
                         i->data.timer + i->data.flow.timeout <= timer) {
                     flow_loss(&i->data.flow, i->data.snd.mss,
-                              i->data.snd.nxt - i->data.snd.una, true);
+                              i->data.snd.una, i->data.snd.nxt, true);
                     tcp_send_data(i, 1);
                 }
                 else if(!i->data.sndbuf_cur_sz &&

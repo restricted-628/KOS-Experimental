@@ -107,8 +107,15 @@ static int frag_import(netif_t *src, const void *hdr, unsigned ihl, const uint8_
     }
     if(end > frag->cur_length) {
         size_t extra = end - frag->cur_length;
-        if(reserved + extra > FRAG_BYTES)
-            goto discard;
+        /* Reclaim the oldest other incomplete packet first. */
+        while(reserved + extra > FRAG_BYTES) {
+            struct ip_frag *victim = TAILQ_FIRST(&frags);
+            if(victim == frag)
+                victim = TAILQ_NEXT(victim, listhnd);
+            if(!victim)
+                goto discard;
+            frag_remove(victim);
+        }
         uint8_t *buf = realloc(frag->data, MAX_HEADER + end);
         if(!buf)
             goto discard;
@@ -213,12 +220,7 @@ static int reassemble(netif_t *net, bool v6, const void *ip, unsigned ihl,
         return -1;
     if(mutex_lock_irqsafe(&frag_mutex))
         return -1;
-    /* An IPv6 atomic fragment must not join a pending datagram with
-       the same identification. */
-    bool atomic = v6 && !start && !more;
     TAILQ_FOREACH(f, &frags, listhnd) {
-        if(atomic)
-            break;
         if(f->iface == net && f->v6 == v6 && f->ident == id &&
            (v6 || f->proto == proto) && !memcmp(src, &f->src, sizeof(*src)) &&
            !memcmp(dst, &f->dst, sizeof(*dst))) {
@@ -230,7 +232,9 @@ static int reassemble(netif_t *net, bool v6, const void *ip, unsigned ihl,
             return frag_import(net, ip, ihl, data, size, start, more, f);
         }
     }
-    f = active < FRAG_LIMIT ? calloc(1, sizeof(*f)) : NULL;
+    if(active == FRAG_LIMIT)
+        frag_remove(TAILQ_FIRST(&frags));
+    f = calloc(1, sizeof(*f));
     if(!f) {
         mutex_unlock(&frag_mutex);
         errno = ENOBUFS;
@@ -269,6 +273,23 @@ int net_ipv6_reassemble(netif_t *net, const ipv6_hdr_t *ip,
     if(part->protocol == IPV6_HDR_EXT_FRAGMENT)
         return -1;
     uint16_t flags = ntohs(part->offset);
+    /* RFC 6946. Atomic fragments never consume or evict a queue entry,
+       even when a pending datagram has the same identification. */
+    if(!(flags & 0xfff9)) {
+        size_t len = size - sizeof(*part);
+        if(len > UINT16_MAX)
+            return -1;
+        ipv6_hdr_t *packet = malloc(sizeof(*packet) + len);
+        if(!packet)
+            return -1;
+        memcpy(packet, ip, sizeof(*packet));
+        packet->length = htons(len);
+        packet->next_header = part->protocol;
+        memcpy(packet + 1, data + sizeof(*part), len);
+        int rv = net_ipv6_input(net, (const uint8_t *)packet, sizeof(*packet) + len, NULL);
+        free(packet);
+        return rv;
+    }
     struct in6_addr src = ip->src_addr, dst = ip->dst_addr;
     return reassemble(net, true, ip, sizeof(*ip), data + sizeof(*part),
                       size - sizeof(*part), flags & 0xfff8, flags & 1,

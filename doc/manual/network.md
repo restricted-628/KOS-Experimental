@@ -17,7 +17,7 @@ Normal networking also handles IPv4 loopback (127.0.0.1) and IPv6 loopback (::1)
 
 Loopback queues at most 32 waiting packets with a 128 KiB data budget. A full queue returns `ENOBUFS`. A successful UDP send means the stack accepted the packet. The receiver may still drop it. Each UDP or UDP-Lite socket accepts up to 256 records and defaults to 64 KiB of payload. Set `SO_RCVBUF` to a positive byte count up to 128 KiB. All receive queues share 256 KiB including record storage. A zero-byte datagram is a valid record.
 
-ARP and IPv6 neighbor discovery retain one outgoing packet per unresolved neighbor within a shared 128 KiB budget. IPv4 and IPv6 can reassemble eight datagrams at once with up to 128 KiB of shared payload storage. IPv6 supports a Fragment header immediately after the base header. General extension header chains are outside this implementation.
+ARP and IPv6 neighbor discovery retain one outgoing packet per unresolved neighbor within a shared 128 KiB budget. IPv4 and IPv6 can reassemble eight datagrams at once with up to 128 KiB of shared payload storage. When a limit is reached, new fragments can displace the oldest other incomplete datagram. IPv6 atomic fragments bypass the queue. IPv6 supports a Fragment header immediately after the base header. General extension header chains are outside this implementation.
 
 Use `shutdown(fd, SHUT_RD)` to wake blocked UDP readers. Join socket users and close all descriptors, including duplicates, before network shutdown. A successful loopback run establishes no physical adapter or loader handoff guarantees.
 

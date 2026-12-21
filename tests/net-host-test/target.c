@@ -8,12 +8,36 @@
 #include <string.h>
 #include <unistd.h>
 #include "net_ipv4.h"
+#include "net_core.h"
+#include "net_tcp_flow.h"
 #include "net_shutdown_internal.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
 #define CHECK(x) do { if(!(x)) { printf("FAIL %d %s errno=%d\n", __LINE__, #x, errno); return -1; } } while(0)
 static uint8_t payload[8192], result[8192];
+
+static int recovery(void) {
+    struct tcp_flow f;
+    flow_init(&f, 1000);
+    flow_sample(&f, 500, 10);
+    flow_sample(&f, 1500, 20);
+    CHECK(f.sample_end == 500 && f.sample_time == 10);
+    CHECK(!flow_ack(&f, 1000, 1000, 500, 110) && f.timeout == 300);
+    flow_sample(&f, 2500, 120);
+    CHECK(!flow_ack(&f, 1000, 2000, 2500, 320) && f.srtt8 == 900);
+    flow_sample(&f, 3500, 330);
+    flow_loss(&f, 1000, UINT32_MAX - 3999, 2000, false);
+    CHECK(!f.sampling && f.window == 6000);
+    CHECK(flow_ack(&f, 1000, 2000, UINT32_MAX - 1999, 340) && f.window == 5000);
+    CHECK(!flow_ack(&f, 1000, 4000, 2000, 350) && f.window == 3000);
+    flow_loss(&f, 1000, 2000, 6000, true);
+    CHECK(f.window == 1000 && f.retry == 2000);
+    CHECK(!flow_ack(&f, 1000, 2000, 4000, 360) && f.retry == 4000);
+    CHECK(!flow_ack(&f, 1000, 2000, 6000, 370) && f.recovery == FLOW_NORMAL);
+    puts("PASS RTT and TCP loss recovery");
+    return 0;
+}
 
 static int checksums(void) {
     for(unsigned off = 0; off < 4; ++off) {
@@ -97,6 +121,9 @@ static int limits(struct sockaddr *addr, socklen_t len) {
     kthread_t *poller = thd_create(0, wait_readable, pair);
     CHECK(poller);
     thd_sleep(25);
+    /* A stale notification must not make the new socket readable. */
+    __poll_socket_event((uintptr_t)fs_get_handle(reused), POLLRDNORM);
+    thd_sleep(25);
     CHECK(send(tx, "dup", 3, 0) == 3);
     void *ready;
     CHECK(!thd_join(poller, &ready) && ready == pair);
@@ -159,6 +186,7 @@ int main(void) {
     for(unsigned i = 0; i < sizeof(payload); ++i)
         payload[i] = i * 73 + (i >> 4);
     CHECK(!checksums());
+    CHECK(!recovery());
     CHECK(!net_init_loopback());
     CHECK(!net_default_dev);
     CHECK(net_init(0) < 0 && errno == EBUSY);

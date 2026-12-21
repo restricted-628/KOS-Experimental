@@ -112,6 +112,10 @@ it is a historical index, not evidence that those changes passed tests.
   reassembly. Support IPv6 fragmentation directly after the base header.
 - Adapt the NetBSD SH checksum for SH-4, add TCP congestion control and
   adaptive retransmission, and wake pollers across duplicated sockets.
+- Refresh RTT estimates during sustained sends and recover multiple TCP losses
+  in one window. Use family-specific MSS defaults when peers omit the option.
+- Recheck readiness on poll wakeups. Reclaim old partial datagrams under
+  pressure and process IPv6 atomic fragments outside the reassembly queue.
 
 ## 2026-12-20 — SH4ZAM overlapping moves
 
