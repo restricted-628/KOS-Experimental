@@ -15,8 +15,11 @@ static bool close_enough(float a, float b) {
 #include "../../examples/dreamcast/sh4zam/integration/release-fixtures.h"
 #include "../../examples/dreamcast/sh4zam/integration/rotation-fixtures.h"
 
+#include "../../examples/dreamcast/sh4zam/integration/fft-fixtures.h"
+
 int main(void) {
     bool passed = verify_release_memory();
+    passed &= verify_release_fft();
     passed &= verify_release_math();
     passed &= verify_release_3x4();
     passed &= verify_release_alignment();

@@ -21,7 +21,7 @@ $(OBJS): $(KOS_BASE)/tests/animation-test/matrix-fixtures.h
 $(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/toon-draw-fixtures.h
 $(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/wire-draw-fixtures.h
 $(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/two-volume-toon-fixtures.h
-$(OBJS): release-fixtures.h
+$(OBJS): release-fixtures.h fft-fixtures.h
 $(OBJS): rotation-fixtures.h
 
 # Synthetic skinning measurements call the real library with strict oracle

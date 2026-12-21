@@ -8,6 +8,12 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — SH4ZAM forward and inverse FFT
+
+- Move the SH4ZAM pin from `45f72343` to `1565dfde`. Rebuild callers and
+  the archive for the revised forward transform and normalized inverse.
+  Both share the [FFT checks](addons/libsh4zam/README.md#fft-build-and-checks).
+
 ## 2026-12-21 — LZ4 Frame memory and VMU payloads
 
 - Reuse caller-owned Frame scratch across queued jobs and decode eligible

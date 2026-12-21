@@ -30,9 +30,7 @@ SHZ_HEADERS = $(wildcard upstream/include/sh4zam/*.h \
 
 KOS_CFLAGS += $(KOS_CSTD) -Wextra -DSHZ_TLS_MODEL=SHZ_TLS_IMPLICIT
 
-# Retain the historical GCC 16.2 FFT -O0 workaround until the separate v0.10
-# optimization-level/numerical gate is complete. Keep upstream constraints
-# intact. -g is retained; callers can select e.g. -Og explicitly.
+# Keep the numerically tested default. Debug builds can select -Og explicitly.
 SHZ_FFT_CFLAGS ?= -O2
 .build/sh4/shz_complex_sh4.o: override CFLAGS += $(SHZ_FFT_CFLAGS)
 

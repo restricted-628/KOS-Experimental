@@ -9,11 +9,17 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`45f723434085cd7554645fbadc34d103cd21310d`, from
+`1565dfdeee62c1999898acccf22dd95545ce77bc`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
 of a moving branch.
+
+The update from `45f72343` pipelines the SH-4 FFT and adds `shz_ifft`
+and `shz::ifft` to both backends. Use an 8-byte aligned complex array
+and pass a nonzero power-of-two sample count. Both transforms operate
+in place. The inverse scales by 1/N. Treat XMTRX as scratch on SH-4.
+Rebuild the archive and callers together.
 
 The update from `cd3a6f2d` adds optimized overlapping moves on SH-4.
 Use `shz_memmove` or `shz::memmove` when ranges can overlap. Keep
@@ -198,39 +204,17 @@ avoid mixing this pin with another installed SH4ZAM revision. KOS Doxygen
 excludes symbolic links; SH4ZAM's own API documentation remains upstream rather
 than being patched to fit KOS documentation groups.
 
-## FFT compiler constraint
+## FFT build and checks
 
-The former broad `memory`-clobber patch is removed. Upstream's explicit
-read/write memory operands are used without alteration.
+The adapter retains `SHZ_FFT_CFLAGS=-O2` for the SH-4 FFT translation
+unit. The historical 0.8.1 register allocation failure at `-O0` did not
+recur at this pin with SH-4 GCC 16.2.0. Compilation passed at `-O0`, `-Og`,
+`-O2` and `-Os` with the KOS GNU17 and `-m4-single` settings.
 
-With the local SH-4 GCC 16.2.0 toolchain, the historical eight-point FFT failed
-register allocation at `-O0` (`GENERAL_REGS`, impossible asm constraints).
-The same source compiles at `-O1`, `-O2`, `-O3`, `-Os`, and `-Og`, using the
-KOS GNU17, `-m4-single` environment. This establishes a configuration-specific
-build limitation; it does not establish which configuration caused the
-historical failure or quantify a performance difference.
-
-The adapter defaults `SHZ_FFT_CFLAGS=-O2` for that translation unit only, after
-the caller's general flags. This also permits an otherwise `-O0` debug build
-without rewriting upstream assembly constraints. Debug information is retained;
-optimized stepping may differ. To choose the tested debug-oriented alternative:
-
-```sh
-make -C addons/libsh4zam SHZ_FFT_CFLAGS=-Og
-```
-
-The `-O0` failure and `-O2` success were reproduced with the original 0.8.1
-source. The v0.10 candidate compiles at `-O0` in the update review, but removing
-the override requires a separate optimization-level and numerical/state check.
-This compatibility update retains it rather than changing debug-build behavior.
-
-Reproduction, after sourcing `environ.sh` (substitute any tested optimization):
-
-```sh
-kos-cc -O0 -std=gnu17 -Wextra -Werror -DSHZ_TLS_MODEL=SHZ_TLS_IMPLICIT \
-  -c addons/libsh4zam/upstream/source/sh4/shz_complex_sh4.c \
-  -o /tmp/sh4zam-fft-probe.o
-```
+Run `make -C tests/sh4zam-release-test test` for the software backend
+and build `examples/dreamcast/sh4zam/integration/sh4zam-integration.elf`
+for the SH-4 implementation. Both check a shifted impulse and complex
+round trips at powers of two through 2048 samples.
 
 ## Historical 0.8.1 fast-math issue and compatibility helper
 

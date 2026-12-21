@@ -134,6 +134,7 @@ static bool close_enough(float actual, float expected) {
 }
 
 #include "release-fixtures.h"
+#include "fft-fixtures.h"
 #include "rotation-fixtures.h"
 
 static int invalid_cached_position(const pvr_chunk_render_state_t *state,
@@ -692,6 +693,9 @@ int main(int argc, char **argv) {
         FAIL("unexpected SH4ZAM version");
     }
 
+    if(!verify_release_fft())
+        FAIL("SH4ZAM FFT regression");
+    puts("SH4ZAM FFT and inverse: PASS");
     if(!verify_release_memory())
         FAIL("SH4ZAM memory regression");
     puts("SH4ZAM memory copies and guards: PASS");
