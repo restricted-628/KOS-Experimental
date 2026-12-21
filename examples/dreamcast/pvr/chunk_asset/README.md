@@ -24,8 +24,8 @@ executor. Its deliberately tiny test budget publishes at most 16 bytes between
 cooperative yields, making the example exercise multiple decode steps. The
 job explicitly admits only independent frames with at most 64 KiB blocks and
 131076 bytes of decoder scratch via `PVR_CHUNK_ASSET_LZ4_LIMITS`.
-This scratch cap excludes the destination, context, job, and service storage;
-it is not the example's total RAM footprint. General LZ4 callers remain free
+The service reuses one aligned arena across its queue. Budget destination,
+context, job and service storage separately. General LZ4 callers remain free
 to choose other limits or use the original unrestricted entry points. The
 normal asset loader then checks both decoded CRCs and passes the streams through
 Chunk model admission without decoding the vertex partition twice.

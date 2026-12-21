@@ -27,6 +27,8 @@ extern const int chunk_asset_model_size;
 #endif
 
 static alignas(THD_STACK_ALIGNMENT) uint8_t decode_stack[8192];
+/* One arena for every queued 64 KiB independent frame. */
+static alignas(32) uint8_t decode_scratch[2 * 65536 + 4];
 static volatile int decode_done;
 static uint16_t texture_pixels[TEXTURE_SIZE * TEXTURE_SIZE];
 
@@ -564,8 +566,9 @@ int main(void) {
     executor = fiber_service_executor_create();
     if(!executor)
         goto out;
-    decode_service = pvr_chunk_asset_lz4_service_create(
-        executor, decode_stack, sizeof(decode_stack), 2, 16);
+    decode_service = pvr_chunk_asset_lz4_service_create_with_scratch(
+        executor, decode_stack, sizeof(decode_stack), 2, 16,
+        decode_scratch, sizeof(decode_scratch));
     if(!decode_service ||
        fiber_service_executor_start(executor, NULL) < 0 ||
        pvr_chunk_asset_lz4_service_start(decode_service, 1000) < 0)
@@ -574,8 +577,8 @@ int main(void) {
     decoded.stored_data = asset.vertex.stored_data;
     decoded.decoded_data = (uint8_t *)workspace + requirements.vertex_offset;
     decoded.decoded_bytes = asset.vertex.decoded_bytes;
-    job = pvr_chunk_asset_lz4_job_create_with_limits(
-        &asset.vertex, decoded.decoded_data, decoded.decoded_bytes, NULL,
+    job = pvr_chunk_asset_lz4_job_create_for_service(
+        decode_service, &asset.vertex, decoded.decoded_data, decoded.decoded_bytes, NULL,
         &decode_limits, decode_complete, NULL);
     if(!job || pvr_chunk_asset_lz4_service_submit(decode_service, job) < 0)
         goto out;

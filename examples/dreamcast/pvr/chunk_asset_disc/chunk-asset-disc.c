@@ -81,7 +81,7 @@ static int decode_asset(const char *label, const pvr_chunk_asset_view_t *asset,
     }
 
     started = timer_ms_gettime64();
-    if(pvr_chunk_asset_load(asset, pvr_chunk_asset_lz4_decode, NULL,
+    if(pvr_chunk_asset_load(asset, pvr_chunk_asset_lz4_decode_for_loader, NULL,
                             workspace, allocation, &model) < 0) {
         saved_errno = errno;
         free(workspace);

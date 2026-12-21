@@ -587,6 +587,15 @@ static void test_lz4_vertex(void) {
         workspace, sizeof(workspace), &decoded) == 0);
     assert(decoded == workspace &&
            !memcmp(decoded, vertices, sizeof(vertices)));
+    assert(!pvr_chunk_asset_load(&asset_view, pvr_chunk_asset_lz4_decode_for_loader,
+                                 NULL, workspace, sizeof(workspace), &model));
+    asset[44] ^= 1;
+    write_le32(asset + 80, crc32_bytes(asset, 80));
+    assert(pvr_chunk_asset_load(&asset_view, pvr_chunk_asset_lz4_decode_for_loader,
+                                NULL, workspace, sizeof(workspace), &model) < 0);
+    assert(errno == EILSEQ);
+    asset[44] ^= 1;
+    write_le32(asset + 80, crc32_bytes(asset, 80));
 
     errno = 0;
     assert(pvr_chunk_asset_load(&asset_view, NULL, NULL, workspace,
