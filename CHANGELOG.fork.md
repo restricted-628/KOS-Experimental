@@ -8,6 +8,11 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Host model converter
+
+- Link the shared LZ4 frame decoder into `pvr-model-convert` and rebuild
+  the tool when the decoder's internal header changes.
+
 ## 2026-12-21 — Compressed texture archive streaming
 
 - [Read PTX1 ranges from KLS1](doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
