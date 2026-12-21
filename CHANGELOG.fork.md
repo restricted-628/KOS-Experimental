@@ -8,6 +8,18 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — libOVL resource banks
+
+- Add opt-in compact DCo@ v3 deployment, grouped object linking and generated
+  resource catalogs. Keep the existing P1 and translated executable profiles.
+- Load a replacement bank while drawing its predecessor. Share immutable
+  textures through libPVR and use exclusive heap writes for direct G1 DMA.
+  Stage partial sectors, compressed blocks and linear-to-twiddled conversion.
+- Exercise [resource swaps](examples/dreamcast/pvr/overlay_banks) and
+  [guarded VRAM writes](examples/dreamcast/cdrom/fiber-vram). Host checks,
+  SH-4 builds and Flycast runs cover software behavior. Console DMA,
+  display and timing verification remain open.
+
 ## 2026-12-20 — libOVL resident overlays
 
 - Rename the optional overlay addon to `libOVL`. Link with `-lOVL`.

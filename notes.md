@@ -787,6 +787,17 @@ Ordinary members still use v1. The debugger follows slot and package identity.
 This supersedes the earlier restriction on constructors. No exception
 unwinding, live relocation, vendor file compatibility or overlay paging.
 
+### D20 milestone — compact deployment and resource banks
+
+**2026-12-20.** Keep v1 and v2 as the default and make v3 opt-in. Keep the
+full debug ELF on the host. Resource banks have separate generations from
+executable slots. The game pumps loading and switches at scene boundaries.
+CPU data and package views borrow a bank token. Execution still requires
+explicit loader admission. The PVR driver owns exclusive writes to unpublished
+slots. The optional libPVR adapter owns sharing, palette checks and binding
+reconstruction after compaction. Only request retirement releases a DMA
+destination and only render completion releases a submitted texture pin.
+
 ## D21 — KOSdec libADX delivery boundary
 
 **Accepted, 2026-11-11:** Publish KOSdec's reviewed native ADX music foundation

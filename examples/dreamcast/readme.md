@@ -256,6 +256,7 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [multipass_depth](pvr/multipass_depth/) — Checks depth clear/preserve independently of retained color with direct, DMA and hybrid pixel tests
   - [multipass_dma](pvr/multipass_dma/) — Advances three independently buffered passes through DMA and registration interrupts
   - [multipass_hybrid](pvr/multipass_hybrid/) — Combines early list flushes with hardware continuation across three registration passes
+  - [overlay_banks](pvr/overlay_banks/) **Package** — Switch Chunk scenes while streaming private and shared textures into movable VRAM
   - [palette](pvr/palette/)
     - [4bpp](pvr/palette/4bpp/) — Generate a radial gradient using a 4-bit palette
     - [8bpp](pvr/palette/8bpp/) — Generate a radial gradient using an 8-bit palette

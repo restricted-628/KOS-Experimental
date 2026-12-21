@@ -13,7 +13,7 @@ ifeq ($(ROOT),)
 $(error Source the KOS environment before building examples)
 endif
 get_subdirs = $(foreach d,$(wildcard $(1)/*),$(if $(wildcard $(d)/Makefile),$(d)) $(call get_subdirs,$(d)))
-DIRS := $(filter-out $(ROOT)/library/% $(ROOT)/basic/overlay \
+DIRS := $(filter-out $(ROOT)/library/% $(ROOT)/basic/overlay $(ROOT)/pvr/overlay_banks \
         $(ROOT)/basic/mmu/resident-exec,$(call get_subdirs,$(ROOT)))
 
 # These consumers require libraries or tools outside this SDK.
