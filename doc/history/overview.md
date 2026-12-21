@@ -32,7 +32,7 @@ What KallistiOS is NOT:
 - Pretty much anything else you can think of that's not in the above list
 
 The fork supports explicit [resident VM regions](../manual/virtual.md) and an optional
-[read-fault pager](../../addons/libvmdemand/README.md) for immutable direct-disc file pages.
+[read-fault pager](../manual/virtual.md#disc-backed-demand-paging) for immutable direct-disc file pages.
 Neither gives applications process isolation or a general swap system.
 
 If you're looking for all these features in a solid proven kernel, then

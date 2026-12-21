@@ -9,7 +9,7 @@ map of separately scoped branches, not a list of prerequisites for master.
 
 | If you need to… | Start here | Important limit |
 | --- | --- | --- |
-| Read immutable disc data on a page fault | [Demand paging](addons/libvmdemand/README.md) and [resident VM](doc/manual/virtual.md#resident-vm-regions) | Link the opt-in archive, admit the range on the reading carrier and retain the file. This is not demand paging for arbitrary pointers, writes or executable code. |
+| Read immutable disc data on a page fault | [Demand paging](doc/manual/virtual.md#disc-backed-demand-paging) and [resident VM](doc/manual/virtual.md#resident-vm-regions) | Admit the range on the reading carrier and retain the file. This is not demand paging for arbitrary pointers, writes or executable code. |
 | Load sectors directly into device memory | [GD-DMA invariants](doc/manual/disc.md#direct-gd-rom-dma-invariants) and [examples by destination](doc/manual/disc.md#transfer-examples-by-destination) | VRAM and bridge SRAM have different ownership rules. The wave-RAM loader allocates its destination; it cannot overwrite an arbitrary playing buffer. |
 | Mix ordered and autosorted tile passes | [PVR pass registration and list flush](doc/manual/video.md#multipass-registration) | A later clear redraws the background plane. Async flush borrows the source until its ticket retires; list completion is not render completion. |
 | Choose a media component | [KOSdec](addons/libkosdec/README.md) | ADX checked playback, standalone mono AHX decoding, AFS archive access and managed SFD playback are distinct interfaces. SFD audio is optional. |

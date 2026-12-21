@@ -1,4 +1,4 @@
-/* Private opt-in DP1 bridge; explicitly linked only by experiments. */
+/* Restore the saved thread context after a successful file fault. */
 .text
 .balign 4
 .global _vm_demand_return

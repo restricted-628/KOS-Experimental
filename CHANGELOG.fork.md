@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-20 — Native VM file paging
+
+- Build file paging into the kernel. Rebuild and relink without the former
+  `libvmdemand` archive. The paging API is in `<kos/vm.h>`.
+- A single admitted range may exceed its resident page limit. The VM
+  replaces pages on read while one thread owns the file. Smaller admissions
+  still support overlapping readers. See the [VM manual](doc/manual/virtual.md#disc-backed-demand-paging).
+
 ## 2026-12-20 — Automatic Chunk strip optimization
 
 - `pvr-model-convert` now finds shared edges across nonadjacent opaque faces.

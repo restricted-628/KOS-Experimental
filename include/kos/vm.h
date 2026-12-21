@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black */
 
 /** \file kos/vm.h
-    \brief Opt-in resident Dreamcast data regions.
+    \brief Dreamcast virtual memory and read-only file mappings.
 
     A space borrows a caller-owned MMU context and unique live ASID. Only one
     space may use a context; callers exclude static mappings in its arena and
@@ -119,19 +119,46 @@ int vm_file_page_query(vm_file_t *file, size_t page,
     ECANCELED for stopped admission, EBUSY for another load, EAGAIN for capacity.
     Prefetch grants no lease: acquire a VM3 READ pin before use and retry if
     eviction won the gap. ABSENT/LOADING accesses are fatal by default; for
-    opt-in fault-driven reads from direct ISO media, see kos/vm_demand.h. */
+    opt-in fault-driven reads from direct ISO media, see vm_file_demand_begin(). */
 int vm_file_prefetch(vm_file_t *file, size_t page);
 /** Evict one unpinned page; EBUSY for LOADING or pins. ABSENT is a no-op. */
 int vm_file_evict(vm_file_t *file, size_t page);
 /** Sticky logical cancellation; may block on mutex, never joins/aborts I/O. */
 int vm_file_cancel(vm_file_t *file);
-/** Final owner joins all callers/waiters/consumers first. Active load or pins:
+/** Final owner joins all callers/waiters/consumers first. Active load, admission or pins:
     EBUSY with ownership/output unchanged. Success consumes the object and writes
     backend close errno (or zero) separately; never retry a consumed handle/fd.
     Private descriptor ownership, no global descriptor drain/shutdown, no forced
     carrier destruction/error wake and synchronous backend retirement are required
     from construction through close. Generic fs_close errors need not consume. */
 int vm_file_close(vm_file_t *file, int *source_close_error);
+
+/** A range of immutable direct ISO9660 data admitted for fault-driven reads. */
+typedef struct vm_demand vm_file_demand_t;
+
+/** Admit count pages on the reading kernel thread. The first read of an
+    absent page blocks outside the exception handler and retries after load.
+    No prefetch is required. File offsets here are zero-based page numbers.
+
+    Ranges within resident_limit reserve capacity until end and can overlap.
+    Larger ranges use the same mapping with automatic replacement. They need
+    exclusive use of the file, without pins, other readers or an active load.
+    During that use, pin, prefetch, eviction and other admissions return EBUSY.
+    Leave room in budget_bytes for the handle and, for a larger range, one
+    size_t per resident slot. Insufficient capacity returns EAGAIN. Failure
+    leaves *out and resident pages unchanged.
+
+    Retain immutable media, the selected MMU context, resident dependencies,
+    polled SCIF and at least 8192 spare bytes of directly mapped thread stack
+    at admission and each fault. No child fiber stacks, scheduler callbacks,
+    shutdown or locks needed by recovery. An admitted I/O failure is fatal.
+    Use explicit prefetch for recoverable errors. See doc/manual/virtual.md. */
+int vm_file_demand_begin(vm_file_t *file, size_t first, size_t count,
+                         vm_file_demand_t **out);
+
+/** End a quiescent use on its admitting thread. EBUSY retains ownership.
+    Success consumes the handle. Cached pages can remain until eviction. */
+int vm_file_demand_end(vm_file_demand_t *use);
 
 typedef struct vm_pin vm_pin_t;
 typedef enum {

@@ -41,10 +41,9 @@ failure versus post-detach backend failure, and failed-open unwind ownership.
 The old VM1 zero-page purge assertion is retained; VM4 substitutes an exact
 pattern-and-zero-tail assertion at the same prepublication boundary.
 
-The opt-in host DP1 suite runs with `python3 tests/vm-test/run.py --demand`.
-It compiles the actual private VM registry/recovery preparation and VM4/VFS
-paths with `KOS_VM_DP1_PRIVATE` and `KOS_VM_DP1_HOST_TEST`. Default builds and
-fault dispatch are unchanged. Host substitutes supply carrier/stack identities,
+The normal host suite includes file faults, including repeated replacement
+in a view larger than its resident limit, exclusivity and budget accounting.
+The older `--demand` argument remains accepted. Host substitutes supply carrier/stack identities,
 register reads, IRQ exclusion and generation wait/wake; neither the SH-4 return
 bridge nor the final stop endpoint executes in this suite. Earlier target
 continuation evidence is separate from these ownership tests.
@@ -79,7 +78,7 @@ checking current callback pointers once does not establish that lifetime.
 The runnable target cold-read example is in
 `examples/dreamcast/basic/mmu/demand-disc`. For the separate two-carrier
 target test, compile `tests/vm-test/direct-disc-matrix.c` in its place and
-link with the same complete opt-in archive plus
+link against the normal kernel with
 `-Wl,--wrap=fs_read,--wrap=genwait_wait`. Boot with the same generated ISO
 asset. The gate and observation run in ordinary recovery context only. On
 success it prints `DP1PAIR PASS shared=1 different=1 foreign=2 optical=2`.

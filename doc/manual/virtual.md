@@ -8,7 +8,7 @@ Start with the least complex mechanism that can describe the lifetime of the mem
 | --- | --- | --- |
 | Manage page tables directly | [MMU](../../kernel/arch/dreamcast/include/dc/mmu.h) | Mapping context and backing pages |
 | Reserve and commit a range | [Resident VM](../../include/kos/vm.h) | Space, committed pages and active pins |
-| Read an immutable disc-file range on demand | [Demand pager](../../addons/libvmdemand/README.md) | File, admitted range and participating carrier |
+| Read an immutable disc-file range on demand | [Demand pager](#disc-backed-demand-paging) | File, admitted range and participating carrier |
 | Publish executable pages | [Executable VM](../../include/kos/vm_exec.h) | Reservation and all users of published code |
 | Alternate code members in one slot | [Overlay runtime](../../addons/libkosoverlay/README.md) | Resident owner, active member and tokens |
 
@@ -33,7 +33,7 @@ The default MMU setting does not automatically page files or executable code. Co
 ## Checked MMU page lifetime
 
 Integrated master enables the MMU in its default startup profile. For file-backed
-read faults, see the [opt-in pager](../../addons/libvmdemand/README.md).
+read faults, see the [opt-in pager](#disc-backed-demand-paging).
 
 ### Interfaces and ownership
 
@@ -105,9 +105,9 @@ Reference: sections 3.7.1–3.7.3 of the
 `<kos/vm.h>` adds explicit virtual reservations and owned backing above the
 Dreamcast checked MMU helpers. Ordinary malloc and P1 code/data are unchanged.
 This provides ordinary-data regions, explicit pin lifetimes, physical-run
-descriptions and explicit read-only file residency. The separate `<kos/vm_exec.h>` primitives described below own executable
-reservations. The base VM API does not automatically read a file on a fault.
-For that behavior, use the optional [read-only disc pager](../../addons/libvmdemand/README.md).
+descriptions and read-only file mappings. The `<kos/vm_exec.h>` primitives
+described below own executable reservations. For automatic reads use the
+[disc paging API](#disc-backed-demand-paging) on an open file mapping.
 It admits a specific file range and carrier, performs I/O outside the fault handler,
 then retries the read. Resident fault tickets and synchronous prefetch remain
 separate operations. There is no general swap, NX or process isolation.
@@ -443,12 +443,9 @@ ordinary IRQ-enabled callers only, with no enclosing SQ ownership, allocator
 lock, provider hook or masked TLS destructor. Calls from a child may block its
 whole carrier; they never cooperatively dispatch siblings. There is no VM
 worker, callback, queue, timeout, storage scheduler or implicit fault I/O.
-With the default kernel, accessing an ABSENT/LOADING page remains an unarmed
-fatal access. To load on first read instead of prefetching, link the separate
-[`libvmdemand` archive](../../addons/libvmdemand/README.md) and admit the range
-with `vm_file_demand_begin()` on each reading carrier. That profile supports
-read-only ordinary data on immutable direct ISO9660 media. Existing TLB
-refill and VM2 tickets for other reservations are unchanged.
+Without an admission, accessing an ABSENT or LOADING page is fatal.
+To load on first read, [admit the range](#disc-backed-demand-paging)
+with `vm_file_demand_begin()` on the reading thread.
 
 Successful prefetch and query snapshots grant no use lease. Acquire a VM3
 `VM_PIN_READ` token before reading under the correct explicit MMU context; if
@@ -501,7 +498,7 @@ For N pages and T touched 2-MiB page-table spans, open reserves:
 Insufficient `budget_bytes` gives `EAGAIN` before reservation publication.
 `resident_limit` is in [1,N] and counts READY plus LOADING; capacity never waits
 for a sibling to release it. Query reports F, P and the current charge
-`F + P + 4096*(READY + LOADING)`. P conservatively reserves full table capacity
+`F + P + 4096*(READY + LOADING) + live admission bytes`. P conservatively reserves full table capacity
 even when tables are shared; it includes the one-page mapper's temporary pointer.
 The envelope is payload accounting, not a measurement of exclusively allocated
 RAM. It excludes allocator headers/alignment waste, existing space/context,
@@ -517,6 +514,60 @@ cancellation and external worker ownership. Synthetic read delays retain the
 same underlying `/cd` source. It performs no filesystem mount drain. Host tests execute VM/MMU and VFS descriptor paths
 with platform substitutes. Neither proves physical media/cache/DMA, device
 failure retirement, loader return or hardware timing.
+
+### Disc-backed demand paging
+
+Use `<kos/vm.h>` and the normal kernel link. Rebuild the kernel and relink
+the application together. Remove the old `libvmdemand.a` from the link line,
+including its whole-archive flags. The old header forwards to `<kos/vm.h>`.
+Programs that only use resident VM or explicit prefetch leave the recovery
+code and return bridge out of the link.
+
+1. Enable the MMU and direct CD-ROM backend. Keep one context and ASID selected.
+   Open a stable regular file on immutable direct ISO9660 media with
+   `vm_file_open()`. Its offset and length define the mapping.
+2. On the reading kernel thread, call `vm_file_demand_begin(file, first, count,
+   &use)` with a zero-based **page** offset and count. On failure the output
+   and resident set are unchanged. The call reserves capacity without reading
+   file data. Up to eight threads can each hold one admission.
+3. Read the admitted portion of `vm_file_query()`'s address. A missing page
+   causes the handler to save the thread context. Once outside the handler,
+   that thread loads the page through the same path as prefetch, zeroes the
+   final tail, publishes a read-only mapping and retries the instruction with
+   its registers and errno restored. A read may block indefinitely.
+4. Stop using the address and call `vm_file_demand_end(use)` on the admitting
+   thread. Retry after any active load retires if it returns `EBUSY`. A successful
+   end releases the admission, leaving loaded pages available for reuse. End
+   all admissions and release pins before closing the file.
+
+The same call selects residency from the range length and the file budget.
+
+| Requested page count | Residency and sharing |
+| --- | --- |
+| At most `resident_limit` | The full range has reserved capacity. Overlapping readers may share pages. Admission can retire idle pages outside live ranges. Insufficient reclaimable capacity returns `EAGAIN`. |
+| Greater than `resident_limit` | One thread has exclusive use of the file. The VM fills free slots, then replaces the oldest resident page on a miss. Existing pages seed the queue in page order. A later read reloads an evicted page. |
+
+For the larger range, quiesce **all** other address users first. A competing
+admission, active load or live pin prevents admission with `EBUSY`. While
+active, explicit prefetch, pin and eviction on that file return `EBUSY`.
+Keep enough slots for every page a single instruction can read. The queue
+uses one `size_t` per resident slot, irrespective of view length. The file
+budget must cover the open envelope plus all live admission records and any
+queue. `charged_bytes` includes those live allocations.
+
+Use directly mapped kernel-thread stacks with at least 8192 spare bytes
+both at admission and at every fault. Child fiber stacks are unsupported.
+Keep code, buffers, callbacks, synchronization, source and recovery dependencies
+resident. Use polled SCIF throughout. Avoid scheduler polling callbacks, locks
+needed for recovery, media or backend changes, context switches to another
+address space, forced thread destruction and global filesystem shutdown.
+The VM cannot enforce these application-wide lifetime rules. A failed admitted
+fault stops execution after I/O cleanup. Use prefetch when the game must
+recover from read errors. Paging covers immutable data only.
+
+The [disc example](../../examples/dreamcast/basic/mmu/demand-disc/README.md)
+exercises both cases with one resident slot. For emulation use a full MMU
+that honors invalidation. A stale translation can bypass the fault entirely.
 
 ### Executable reservations
 

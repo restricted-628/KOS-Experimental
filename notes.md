@@ -594,7 +594,7 @@ access, provider defaults and the physical-drive scheduler remain unchanged.
 
 ### D19 milestone — opt-in automatic read faults on direct ISO files
 
-**Accepted, 2026-11-27:** Link the matching `libvmdemand` archive and use
+**Accepted, 2026-11-27:** Use
 `vm_file_demand_begin` to reserve an immutable data range on its reading
 kernel thread. The exception handler captures an eligible SH-4 read miss;
 the thread performs disc I/O outside the handler and retries the instruction
@@ -609,7 +609,13 @@ code or stacks. The carrier, stack headroom, selected address space,
 debug path and immutable direct ISO source have explicit lifetime constraints.
 A terminal backing error stops the admitted fault after I/O cleanup. Use
 explicit prefetch for recoverable media errors. See
-[`libvmdemand`](addons/libvmdemand/README.md) for build and admission details.
+[disc-backed demand paging](doc/manual/virtual.md#disc-backed-demand-paging).
+
+**Owner decision, 2026-12-20:** Keep a single kernel VM and file mapping API.
+The normal kernel supplies demand reads without an addon. Ranges that fit the
+resident limit retain the shared capacity guarantee. A larger range borrows
+the file exclusively and reuses its resident slots on demand. Both cases use
+the same loader, mapping, cancellation and retirement paths.
 
 ## D20 — Overlay build foundation and runtime boundary
 

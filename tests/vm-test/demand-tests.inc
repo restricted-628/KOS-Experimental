@@ -3,7 +3,6 @@
 #include <sys/wait.h>
 static kthread_t demand_carriers[9];
 static irq_context_t demand_original[9];
-static const vm_demand_profile_t demand_profile={32768,0,0,true};
 static vm_demand_t *demand_users[2];
 static vm_file_t *demand_other;
 static unsigned demand_cleanup_checks;
@@ -33,7 +32,7 @@ static vm_file_t *demand_setup(void) {
 }
 static vm_demand_t *demand_begin_test(vm_file_t *f,unsigned carrier,size_t first,size_t count) {
     demand_select(carrier);vm_demand_t *u=NULL;
-    CHECK(!vm_demand_begin(f,first,count,&demand_profile,&u));return u;
+    CHECK(!vm_file_demand_begin(f,first,count,&u));return u;
 }
 static void demand_save(vm_demand_t *u,unsigned i,size_t page) {
     demand_select(i);irq_context_t frame={.pc=0x8c010000,.sr=0x40000000,.fpscr=0x2c0001};
@@ -53,7 +52,8 @@ static void demand_retry(vm_demand_t *u,unsigned i) {
 }
 static void demand_refusal(vm_file_t *f,vm_demand_t *u) {
     int close_error=19;
-    CHECK(vm_demand_end(u)<0 && errno==EBUSY);
+    demand_select((unsigned)(u->carrier - demand_carriers));
+    CHECK(vm_file_demand_end(u)<0 && errno==EBUSY);
     CHECK(vm_file_close(f,&close_error)<0 && errno==EBUSY && close_error==19);
     CHECK(vm_file_evict(f,u->page)<0 && errno==EBUSY);
     CHECK(vm_space_destroy(file_space)<0 && errno==EBUSY);
@@ -130,7 +130,8 @@ static void demand_success(unsigned mode) {
     vm_pin_t *pin=NULL;
     CHECK(!vm_pin_acquire(file_space,f->info.address,4096,VM_PIN_READ,&pin));
     demand_retry(a,0);demand_retry(b,1);
-    CHECK(!vm_demand_end(a));CHECK(!vm_demand_end(b));
+    demand_select(0); CHECK(!vm_file_demand_end(a));
+    demand_select(1); CHECK(!vm_file_demand_end(b));
     CHECK(!f->demand_uses && !f->demand_bytes);
     CHECK(vm_file_evict(f,0)<0 && errno==EBUSY);
     CHECK(!vm_pin_release(pin));CHECK(!vm_file_evict(f,0));
@@ -138,7 +139,7 @@ static void demand_success(unsigned mode) {
     CHECK(f->info.charged_bytes==charge);
     /* Rebegin/reload checks ordinary successful quiescence, not just refusal. */
     a=demand_begin_test(f,0,2,1);demand_save(a,0,2);
-    CHECK(!vm_demand_prepare(a));demand_retry(a,0);CHECK(!vm_demand_end(a));
+    CHECK(!vm_demand_prepare(a));demand_retry(a,0);CHECK(!vm_file_demand_end(a));
     CHECK(!vm_file_evict(f,2));
     int fd=f->fd,error=0;unsigned closes=source_closes;
     source_close_error=EIO;
@@ -224,23 +225,23 @@ static void demand_admission(void) {
     out=(void *)1;
     for(unsigned i=0;i<8;++i) u[i]=demand_begin_test(f,i,0,1);
     unsigned reads=source_reads;demand_select(8);
-    CHECK(vm_demand_begin(f,0,1,&demand_profile,&out)<0 && errno==EAGAIN && out==(void *)1);
+    CHECK(vm_file_demand_begin(f,0,1,&out)<0 && errno==EAGAIN && out==(void *)1);
     demand_select(0);
-    CHECK(vm_demand_begin(f,0,1,&demand_profile,&out)<0 && errno==EBUSY);
+    CHECK(vm_file_demand_begin(f,0,1,&out)<0 && errno==EBUSY);
     CHECK(vm_file_evict(f,0)<0 && errno==EBUSY && source_reads==reads);
     CHECK(f->region->pages[0].demand_refs==8);
-    for(unsigned i=0;i<8;++i) CHECK(!vm_demand_end(u[i]));
+    for(unsigned i=0;i<8;++i) { demand_select(i); CHECK(!vm_file_demand_end(u[i])); }
     CHECK(source_reads==reads);file_end(f);
     f=demand_setup();size_t envelope=f->info.charged_bytes+4096*f->info.resident_limit;
     int e;CHECK(!vm_file_close(f,&e));
     vm_file_options_t o=file_options();o.budget_bytes=envelope;
     f=file_open_options(o);demand_select(0);
-    CHECK(vm_demand_begin(f,0,1,&demand_profile,&out)<0 && errno==EAGAIN);
+    CHECK(vm_file_demand_begin(f,0,1,&out)<0 && errno==EAGAIN);
     CHECK(!f->demand_uses && !f->demand_error);
     CHECK(!vm_file_cancel(f));
     unsigned before = attempts;
     fail_at = before + 1;
-    CHECK(vm_demand_begin(f,0,1,&demand_profile,&out)<0 && errno==ECANCELED);
+    CHECK(vm_file_demand_begin(f,0,1,&out)<0 && errno==ECANCELED);
     CHECK(attempts==before && out==(void *)1);
     fail_at = 0;
     file_end(f);file_under_test=NULL;
@@ -319,15 +320,89 @@ static void demand_failure(unsigned mode) {
     if(mode==12) mmucr_value=1;
     unsigned before = attempts;
     fail_at = before + 1;
-    CHECK(vm_demand_begin(f,0,1,&demand_profile,&out)<0 && errno==expected && out==(void *)1);
+    CHECK(vm_file_demand_begin(f,0,1,&out)<0 && errno==expected && out==(void *)1);
     CHECK(attempts==before);
     if(mode!=5 && mode!=9 && mode!=12) CHECK(demand_cleanup_checks);
     /* Deliberately retain failed owners. Only the host test process ends. */
 }
+static void demand_large_view(void) {
+    vm_file_t *f = demand_setup();
+    size_t fixed = f->info.charged_bytes;
+    CHECK(!vm_file_prefetch(f, 0));
+    vm_pin_t *pin = NULL;
+    vm_file_demand_t *u = NULL, *other = NULL;
+    CHECK(!vm_pin_acquire(file_space, f->info.address, 1, VM_PIN_READ, &pin));
+    CHECK(vm_file_demand_begin(f, 0, 3, &u) < 0 && errno == EBUSY && !u);
+    CHECK(!vm_pin_release(pin));
+    pin = NULL;
+    CHECK(!vm_file_demand_begin(f, 0, 1, &other));
+    demand_select(1);
+    CHECK(vm_file_demand_begin(f, 0, 3, &u) < 0 && errno == EBUSY && !u);
+    demand_select(0);
+    CHECK(!vm_file_demand_end(other));
+    other = NULL;
+
+    unsigned reads = source_reads;
+    CHECK(!vm_file_demand_begin(f, 0, 3, &u));
+    CHECK(f->info.charged_bytes == fixed + 4096 + sizeof(*u) + 2 * sizeof(size_t));
+    CHECK(f->info.resident_pages == 1 && source_reads == reads);
+    demand_select(1);
+    CHECK(vm_file_demand_begin(f, 0, 1, &other) < 0 && errno == EBUSY && !other);
+    CHECK(vm_file_prefetch(f, 1) < 0 && errno == EBUSY);
+    CHECK(vm_file_evict(f, 0) < 0 && errno == EBUSY);
+    CHECK(vm_pin_acquire(file_space, f->info.address, 1, VM_PIN_READ, &pin) < 0 &&
+          errno == EBUSY && !pin);
+    /* Seeded page zero, then two complete FIFO rotations. */
+    for(size_t i = 1; i <= 7; ++i) {
+        size_t page = i % 3;
+        demand_save(u, 0, page);
+        CHECK(!vm_demand_prepare(u));
+        demand_retry(u, 0);
+        CHECK(f->info.resident_pages == 2 && !f->info.loading_pages);
+        CHECK(f->region->pages[page].protection == VM_READ);
+        CHECK(!f->region->pages[(page + 1) % 3].protection);
+    }
+    CHECK(!vm_file_demand_end(u));
+    CHECK(f->info.charged_bytes == fixed + 8192);
+    CHECK(!vm_file_evict(f, 0) && !vm_file_prefetch(f, 2));
+    size_t envelope = fixed + 2 * 4096;
+    int close_error;
+    CHECK(!vm_file_close(f, &close_error) && !close_error);
+    vm_file_options_t o = file_options();
+    o.budget_bytes = envelope + sizeof(*u) + 2 * sizeof(size_t) - 1;
+    f = file_under_test = file_open_options(o);
+    u = (void *)1;
+    CHECK(vm_file_demand_begin(f, 0, 3, &u) < 0 && errno == EAGAIN);
+    CHECK(u == (void *)1 && !f->window && !f->demand_uses);
+    CHECK(f->info.charged_bytes == fixed && !f->info.resident_pages);
+    CHECK(!vm_file_demand_begin(f, 0, 2, &u));
+    CHECK(!vm_file_demand_end(u));
+    CHECK(!vm_file_close(f, &close_error) && !close_error);
+
+    /* A nonzero range can replace a prefetched page outside the view. */
+    o = file_options();
+    o.resident_limit = 1;
+    f = file_under_test = file_open_options(o);
+    CHECK(!vm_file_prefetch(f, 0));
+    CHECK(!vm_file_demand_begin(f, 1, 2, &u));
+    for(size_t i = 0; i < 4; ++i) {
+        size_t page = 1 + i % 2;
+        demand_save(u, 0, page);
+        CHECK(!vm_demand_prepare(u));
+        demand_retry(u, 0);
+        CHECK(f->info.resident_pages == 1 && !f->region->pages[0].protection);
+        CHECK(f->region->pages[page].protection == VM_READ);
+    }
+    CHECK(!vm_file_demand_end(u));
+    file_end(f);
+    file_under_test = NULL;
+}
+
 static void demand_tests(void) {
     alarm(45);
     demand_admission();
     demand_reclaim();
+    demand_large_view();
     for(unsigned mode=0;mode<4;++mode) demand_success(mode);
     for(unsigned mode=0;mode<13;++mode) {
         pid_t pid=fork();CHECK(pid>=0);

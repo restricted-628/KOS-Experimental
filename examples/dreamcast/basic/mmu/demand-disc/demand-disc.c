@@ -4,7 +4,7 @@
 #include <dc/memory.h>
 #include <errno.h>
 #include <stdlib.h>
-#include <kos/vm_demand.h>
+#include <kos/vm.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -87,6 +87,29 @@ static int check_cold_page(vm_file_t *file, size_t page) {
     return matched && ready && retained ? 0 : -1;
 }
 
+/* Walk a three-page mapping in one use with one resident page. */
+static int check_large_view(vm_file_t *file) {
+    vm_file_demand_t *use;
+    if(vm_file_demand_begin(file, 0, 3, &use) < 0)
+        return -1;
+    const volatile unsigned char *data = (const volatile unsigned char *)arena;
+    const size_t order[] = { 0, 2, 1, 0 };
+    bool ok = true;
+    for(size_t i = 0; i < sizeof(order) / sizeof(order[0]); ++i) {
+        size_t start = order[i] * PAGE_BYTES;
+        errno = EDOM;
+        unsigned char first = data[start];
+        vm_file_info_t info;
+        if(first != source_byte(SOURCE_OFFSET + start) || errno != EDOM ||
+           vm_file_query(file, &info) < 0 || info.resident_pages != 1 ||
+           (order[i] == 2 && data[SOURCE_BYTES] != 0))
+            ok = false;
+    }
+    if(vm_file_demand_end(use) < 0)
+        arch_panic("Could not release the disc mapping");
+    return ok ? 0 : -1;
+}
+
 static void select_context(mmucontext_t *context) {
     irq_mask_t mask = irq_disable();
     mmu_use_table(context);
@@ -121,7 +144,7 @@ static void *run_test(void *data) {
         goto done;
     vm_file_page_info_t tail;
     if(vm_file_page_query(file, 2, &tail) < 0 || tail.state != VM_FILE_ABSENT ||
-            vm_file_evict(file, 0) < 0)
+            vm_file_evict(file, 0) < 0 || check_large_view(file) < 0)
         goto done;
     *result = EXIT_SUCCESS;
 
@@ -160,6 +183,6 @@ int main(void) {
     if(untouched < 8192)
         result = EXIT_FAILURE;
     dbgio_write_str(result == EXIT_SUCCESS
-        ? "DP1DISC PASS cold=3 tail=1 reload=1 reclaim=2\n" : "DP1DISC FAIL\n");
+        ? "DP1DISC PASS cold=3 tail=1 reload=1 reclaim=2 view=3/1\n" : "DP1DISC FAIL\n");
     return result;
 }

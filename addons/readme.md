@@ -24,7 +24,6 @@ The [aggregate Makefile](Makefile) discovers packages by `kos/$(KOS_ARCH).cnf`. 
 | [libpthread](libpthread/) | Aggregate | POSIX thread support |
 | [libsh4der](libsh4der/README.md) | Aggregate | CPU effects and rendering adapters |
 | [libsh4zam](libsh4zam/README.md) | Aggregate | SH-4 math and matrix operations |
-| [libvmdemand](libvmdemand/README.md) | Explicit | Read faults on admitted immutable disc data |
 | [libvq](libvq/README.md) | Explicit | Host texture encoding and codebooks |
 
 ## Add a library

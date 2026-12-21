@@ -1086,7 +1086,6 @@ static mutex_t fh_mutex;
 static iso_fd_t *stream_fd = NULL;
 static vfs_handler_t vh;
 
-#ifdef KOS_VM_DP1_PRIVATE
 #include "../../../mm/vm-demand-source-private.h"
 
 int fs_iso9660_validate_demand_source(file_t fd) {
@@ -1110,7 +1109,6 @@ int fs_iso9660_validate_demand_source(file_t fd) {
     }
     return 0;
 }
-#endif
 
 static inline bool iso_fd_async_busy(const iso_fd_t *fd) {
     return fd->sync_busy || fd->async_request || fd->stream_session;

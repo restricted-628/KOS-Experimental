@@ -15,75 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "vm-internal.h"
-#ifdef KOS_VM_DP1_PRIVATE
-#include "vm-demand-private.h"
-#include <kos/vm_demand.h>
-#ifndef KOS_VM_DP1_HOST_TEST
-#include "vm-demand-source-private.h"
-#endif
-#endif
-
-#define VM_PAGE_BYTES 4096u
-#define VM_ARENA_END 0x7c000000u
-
-typedef struct vm_page {
-    void *backing;
-    unsigned protection;
-    vm_fault_t *ticket;
-    uint32_t pins;
-#ifdef KOS_VM_DP1_PRIVATE
-    uint32_t demand_refs;
-#endif
-} vm_page_t;
-
-typedef struct vm_region {
-    struct vm_region *next;
-    uintptr_t base;
-    size_t bytes;
-    vm_file_t *file;
-    vm_exec_region_t *exec;
-    vm_page_t pages[];
-} vm_region_t;
-
-typedef struct vm_fault_table {
-    vm_fault_t *tickets[MMU_SUB_PAGES];
-    unsigned count;
-} vm_fault_table_t;
-
-struct vm_space {
-    mmucontext_t *context;
-    uintptr_t base;
-    size_t bytes;
-    vm_region_t *regions;
-    mutex_t mutex;
-    vm_fault_table_t *faults[MMU_PAGES];
-    uint64_t generation;
-    unsigned ticket_count;
-    uint32_t sequence;
-    uint32_t pin_count;
-};
-
-struct vm_file {
-    vm_space_t *space;
-    vm_region_t *region;
-    file_t fd;
-    void *staging;
-    vm_file_info_t info;
-    size_t loading_page;
-#ifdef KOS_VM_DP1_PRIVATE
-    unsigned demand_uses;
-    size_t demand_bytes;
-    int demand_error;
-    uint32_t demand_generation;
-#endif
-};
-
-#ifdef KOS_VM_DP1_PRIVATE
-static void demand_error(vm_file_t *, int);
-static int demand_error_value(vm_file_t *);
-static size_t demand_occupied(vm_file_t *);
-static void demand_complete(vm_file_t *);
-#endif
+#include "vm-file-internal.h"
+#include <kos/genwait.h>
 
 struct vm_pin {
     vm_space_t *space;
@@ -105,12 +38,7 @@ struct vm_fault {
 /* Borrowed unique-live-ASID ownership. Publish/detach under IRQ exclusion. */
 static vm_space_t *vm_spaces[256];
 
-static int vm_error(int error) {
-    errno = error;
-    return -1;
-}
-
-static int vm_caller(void) {
+int vm_caller(void) {
     uint32_t sr;
     __asm__ volatile("stc sr, %0" : "=r"(sr));
     if(irq_inside_int() || (sr & 0x100000f0u))
@@ -668,10 +596,6 @@ int vm_fault_release(vm_fault_t *t) {
     return 0;
 }
 
-static bool vm_direct(uint32_t address) {
-    return address >= 0x80000000u && address < 0xa0000000u;
-}
-
 mmupage_t *vm_fault_resolve(mmucontext_t *c, irq_t event,
                           const irq_context_t *frame, uint32_t address,
                           uint32_t fault_pteh, uint32_t control,
@@ -757,6 +681,10 @@ int vm_pin_acquire(vm_space_t *s, const void *address, size_t bytes,
     size_t count = last - first + 1;
     vm_page_t *pages = r->pages + first;
     int error = 0;
+    if(r->file && r->file->window) {
+        error = EBUSY;
+        goto fail;
+    }
     /* Resolution leaves the ticket pointer installed. Once this scan passes,
        no exception can change these pages; arm/release share this mutex. */
     for(size_t i = 0; i < count; ++i) {
@@ -1004,7 +932,42 @@ int vm_file_page_query(vm_file_t *f, size_t page, vm_file_page_info_t *result) {
     return 0;
 }
 
+void vm_demand_error(vm_file_t *f, int error) {
+    irq_disable_scoped();
+    if(f->demand_uses && !f->demand_error)
+        f->demand_error = error ? error : EIO;
+}
+static int demand_error_value(vm_file_t *f) {
+    irq_disable_scoped();
+    return f->demand_error;
+}
+static void demand_complete(vm_file_t *f) {
+    /* Called with IRQs excluded, after any loading claim has retired. */
+    if(!f->demand_uses)
+        return;
+    ++f->demand_generation;
+    genwait_wake_all(&f->demand_generation);
+}
+/* Called with space locked. Count each reserved/ready/loading page once. */
+bool vm_file_page_occupied(vm_file_t *f, size_t page) {
+    vm_page_t *p = &f->region->pages[page];
+    return p->protection || p->demand_refs ||
+           (f->info.loading_pages && f->loading_page == page);
+}
+
+static size_t demand_occupied(vm_file_t *f) {
+    size_t occupied = 0;
+    for(size_t i = 0; i < f->info.pages; ++i)
+        if(vm_file_page_occupied(f, i))
+            ++occupied;
+    return occupied;
+}
+
 int vm_file_prefetch(vm_file_t *f, size_t page) {
+    return vm_file_load(f, page, NULL);
+}
+
+int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
     if(vm_caller() < 0)
         return -1;
     if(!f || page >= f->info.pages)
@@ -1012,50 +975,35 @@ int vm_file_prefetch(vm_file_t *f, size_t page) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    int error = 0;
-#ifdef KOS_VM_DP1_PRIVATE
-    error = demand_error_value(f);
+    int error = demand_error_value(f);
     if(!error) {
-#endif
-    if(f->info.cancelled)
-        error = ECANCELED;
-    else if(f->info.loading_pages)
-        error = EBUSY;
-    else if(f->region->pages[page].protection) {
-        mutex_unlock(&s->mutex);
-        return 0;
+        if(f->info.cancelled)
+            error = ECANCELED;
+        else if(f->info.loading_pages || (f->window && f->window != reader))
+            error = EBUSY;
+        else if(f->region->pages[page].protection) {
+            mutex_unlock(&s->mutex);
+            return 0;
+        }
+        else if(!f->region->pages[page].demand_refs) {
+            size_t occupied = f->demand_uses && !f->window ?
+                              demand_occupied(f) : f->info.resident_pages;
+            if(occupied >= f->info.resident_limit)
+                error = EAGAIN;
+        }
     }
-    else if(
-#ifdef KOS_VM_DP1_PRIVATE
-            !f->region->pages[page].demand_refs &&
-            demand_occupied(f) == f->info.resident_limit
-#else
-            f->info.resident_pages == f->info.resident_limit
-#endif
-           )
-        error = EAGAIN;
-#ifdef KOS_VM_DP1_PRIVATE
-    }
-#endif
-    if(error) {
-        mutex_unlock(&s->mutex);
-        return vm_error(error);
-    }
-    {
-#ifdef KOS_VM_DP1_PRIVATE
+    if(!error) {
         irq_disable_scoped();
         error = f->demand_error;
         if(!error) {
-#endif
-        f->loading_page = page;
-        f->info.loading_pages = 1;
-        f->info.charged_bytes += VM_PAGE_BYTES;
-#ifdef KOS_VM_DP1_PRIVATE
+            f->loading_page = page;
+            f->info.loading_pages = 1;
+            f->info.charged_bytes += VM_PAGE_BYTES;
         }
-#endif
     }
     mutex_unlock(&s->mutex);
-    if(error) return vm_error(error);
+    if(error)
+        return vm_error(error);
 
     vm_page_t candidate = {0};
     candidate.backing = aligned_alloc(VM_PAGE_BYTES, VM_PAGE_BYTES);
@@ -1082,85 +1030,64 @@ int vm_file_prefetch(vm_file_t *f, size_t page) {
             }
         }
     }
-#ifdef KOS_VM_DP1_PRIVATE
-    if(error) demand_error(f, error);
-#endif
+    if(error)
+        vm_demand_error(f, error);
     /* The normal untimed mutex cannot fail under the live-owner/no-foreign-
        error-wake contract. The active claim survives all unlocked cleanup. */
     int locked = mutex_lock(&s->mutex);
     assert(locked == 0);
     (void)locked;
-#ifdef KOS_VM_DP1_PRIVATE
     int retained_error = demand_error_value(f);
     if(retained_error)
         error = retained_error;
-    else
-#endif
-    if(f->info.cancelled)
+    else if(f->info.cancelled)
         error = ECANCELED;
-#ifdef KOS_VM_DP1_PRIVATE
     bool mapped = false;
-#endif
     if(!error) {
         if(vm_map_page(s, f->region->base + page * VM_PAGE_BYTES,
                        &candidate, VM_READ) < 0)
             error = errno;
-#ifdef KOS_VM_DP1_PRIVATE
-        else mapped = true;
-#endif
+        else
+            mapped = true;
     }
     if(!error) {
-#ifdef KOS_VM_DP1_PRIVATE
         irq_disable_scoped();
         error = f->demand_error;
         if(!error) {
-#endif
-        candidate.protection = VM_READ;
-#ifdef KOS_VM_DP1_PRIVATE
-        candidate.demand_refs = f->region->pages[page].demand_refs;
-#endif
-        f->region->pages[page] = candidate;
-        ++f->info.resident_pages;
-#ifdef KOS_VM_DP1_PRIVATE
+            candidate.protection = VM_READ;
+            candidate.demand_refs = f->region->pages[page].demand_refs;
+            f->region->pages[page] = candidate;
+            ++f->info.resident_pages;
         }
-#endif
     }
     if(error) {
-#ifdef KOS_VM_DP1_PRIVATE
         /* A concurrent profile/retry failure may arrive while map allocates.
            Retire any unpublished mapping before candidate backing is freed. */
         if(mapped)
             vm_unmap(s, f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
-        demand_error(f, error);
-#endif
+        vm_demand_error(f, error);
         free(candidate.backing);
         f->info.charged_bytes -= VM_PAGE_BYTES;
     }
     /* No operation can still access unpublished backing once LOADING clears. */
     {
-#ifdef KOS_VM_DP1_PRIVATE
         irq_disable_scoped();
-#endif
         f->info.loading_pages = 0;
-#ifdef KOS_VM_DP1_PRIVATE
         demand_complete(f);
-#endif
     }
     mutex_unlock(&s->mutex);
     return error ? vm_error(error) : 0;
 }
 
 /* Called with the VM space locked. */
-static bool vm_file_page_busy(vm_file_t *f, size_t page) {
+bool vm_file_page_busy(vm_file_t *f, size_t page) {
     vm_page_t *p = &f->region->pages[page];
     return p->pins ||
-#ifdef KOS_VM_DP1_PRIVATE
            p->demand_refs ||
-#endif
            (f->info.loading_pages && f->loading_page == page);
 }
 
-static void vm_file_evict_locked(vm_file_t *f, size_t page) {
+void vm_file_evict_locked(vm_file_t *f, size_t page) {
     vm_page_t *p = &f->region->pages[page];
     vm_unmap(f->space, f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
     vm_free_pages(p, 1);
@@ -1176,7 +1103,7 @@ int vm_file_evict(vm_file_t *f, size_t page) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(vm_file_page_busy(f, page)) {
+    if(f->window || vm_file_page_busy(f, page)) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
     }
@@ -1194,14 +1121,10 @@ int vm_file_cancel(vm_file_t *f) {
     if(mutex_lock(&f->space->mutex) < 0)
         return -1;
     {
-#ifdef KOS_VM_DP1_PRIVATE
         irq_disable_scoped();
-#endif
         f->info.cancelled = 1;
-#ifdef KOS_VM_DP1_PRIVATE
-        demand_error(f, ECANCELED);
+        vm_demand_error(f, ECANCELED);
         demand_complete(f);
-#endif
     }
     mutex_unlock(&f->space->mutex);
     return 0;
@@ -1215,11 +1138,7 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(f->info.loading_pages
-#ifdef KOS_VM_DP1_PRIVATE
-       || f->demand_uses
-#endif
-      ) {
+    if(f->info.loading_pages || f->demand_uses) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
     }
@@ -1244,10 +1163,6 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
     *source_close_error = error;
     return 0;
 }
-
-#ifdef KOS_VM_DP1_PRIVATE
-#include "vm-demand-private.inc"
-#endif
 
 /* Executable regions share this registry, never the ordinary-data API. A
    region operation claim spans unlocked allocation/copy/free. Short IRQ fences
