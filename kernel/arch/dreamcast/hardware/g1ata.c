@@ -78,7 +78,6 @@ static struct {
 typedef struct ata_devdata {
     uint64_t block_count;
     uint64_t start_block;
-    uint64_t end_block;
 } ata_devdata_t;
 
 /* Protection register code. */
@@ -150,7 +149,7 @@ static g1_bus_dma_client_t dma_irq_client = G1_BUS_DMA_CLIENT_INVALID;
     ((void)g1_bus_wait_status(G1_ATA_SR_DRDY, 0, 0, NULL))
 
 static inline int use_lba28(uint64_t sector, size_t count) {
-    return ((sector + count) < 0x0FFFFFFF) && (count <= ATA_MAX_SECTORS_LBA28);
+    return ((sector + count) <= 0x10000000ULL) && (count <= ATA_MAX_SECTORS_LBA28);
 }
 
 #define CAN_USE_LBA48() ((device.command_sets & (1 << 26)))
@@ -238,6 +237,7 @@ static bool g1_dma_irq_hnd(uint32_t code, void *data) {
         /* If there is an error, stop the DMA chain. */
         if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) {
             dbglog(DBG_ERROR, "g1_dma_irq_hnd: Error detected in DMA chain, aborting\n");
+            dma_irq_code = 0;
             g1_dma_done();
             return true;
         }
@@ -269,21 +269,45 @@ uint8_t g1_ata_select_device(uint8_t dev) {
     return g1_bus_select_device(dev);
 }
 
-/* This one is an inline function since it needs to return something... */
-static inline int g1_ata_wait_drq(void) {
-    uint8_t val = IN8(G1_ATA_ALTSTATUS);
-
-    while(!(val & G1_ATA_SR_DRQ) && !(val & (G1_ATA_SR_ERR | G1_ATA_SR_DF))) {
-        val = IN8(G1_ATA_ALTSTATUS);
+/* Status is meaningful only once BSY clears. Never report success on
+   ERR/DF, including the final sector and FLUSH CACHE. */
+static int ata_result(uint8_t status) {
+    if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) {
+        errno = EIO;
+        return -1;
     }
+    return 0;
+}
 
-    return (val & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) ? -1 : 0;
+#define ATA_COMPLETION_MS 30000u
+static int ata_finish(void) {
+    if(g1_bus_wait_status(0, G1_ATA_SR_BSY | G1_ATA_SR_DRQ, ATA_COMPLETION_MS, NULL) < 0) {
+        /* An unretired command cannot be handed to the optical driver. */
+        g1_bus_mark_faulted();
+        return -1;
+    }
+    return ata_result(IN8(G1_ATA_STATUS_REG));
+}
+
+static inline int g1_ata_wait_drq(void) {
+    const uint64_t deadline = timer_ms_gettime64() + ATA_COMPLETION_MS;
+    do {
+        uint8_t val = IN8(G1_ATA_ALTSTATUS);
+        if(!(val & G1_ATA_SR_BSY)) {
+            if(ata_result(val) < 0)
+                return -1;
+            if(val & G1_ATA_SR_DRQ)
+                return 0;
+        }
+    } while(timer_ms_gettime64() < deadline);
+    g1_bus_mark_faulted();
+    errno = ETIMEDOUT;
+    return -1;
 }
 
 static int dma_common(uint8_t cmd, size_t nsects, uint32_t addr, int dir,
                       int block) {
     int rv = 0;
-    uint8_t status;
 
     dma_cmd = cmd;
     dma_irq_code = ASIC_EVT_GD_DMA;
@@ -322,23 +346,12 @@ static int dma_common(uint8_t cmd, size_t nsects, uint32_t addr, int dir,
             goto out;
         }
 
-        /* Ack the IRQ. */
-        status = IN8(G1_ATA_STATUS_REG);
-
-        /* Was there an error doing the transfer? */
-        if(status & G1_ATA_SR_ERR) {
-            errno = EIO;
-            rv = -1;
-            goto out;
-        }
-
-        /* Since we're blocking, make sure the drive is completely done. */
-        g1_ata_wait_bsydrq();
+        rv = ata_finish();
     }
 
 out:
-    if(block)
-        g1_ata_mutex_unlock();
+    if(block && g1_ata_mutex_unlock() < 0)
+        return -1;
     return rv;
 }
 
@@ -384,18 +397,7 @@ int g1_ata_read_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
         OUT8(G1_ATA_COMMAND_REG, ATA_CMD_READ_SECTORS);
 
         /* Now, wait for the drive to give us back each sector. */
-        for(i = 0; i < nsects; ++i, ++s) {
-            /* Make sure to keep track of where we are, just in case something
-               errors out (or we have to deal with a second pass). */
-            if(s >= device.sectors) {
-                if(++h == device.heads) {
-                    h = 0;
-                    ++c;
-                }
-
-                s = 1;
-            }
-
+        for(i = 0; i < nsects; ++i) {
             /* Wait for data */
             if(g1_ata_wait_drq()) {
                 dbglog(DBG_KDEBUG, "g1_ata_read_chs: error reading CHS "
@@ -412,20 +414,32 @@ int g1_ata_read_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
                 ptr[1] = word >> 8;
                 ptr += 2;
             }
+            /* CHS sectors are one-based. Advance before the next command. */
+            if(s >= device.sectors) {
+                s = 1;
+                if(++h >= device.heads) {
+                    h = 0;
+                    ++c;
+                }
+            }
+            else
+                ++s;
+        }
+        if(ata_finish() < 0) {
+            rv = -1;
+            goto out;
         }
     }
 
-    rv = 0;
-
 out:
-    g1_ata_mutex_unlock();
+    if(g1_ata_mutex_unlock() < 0)
+        return -1;
 
     return rv;
 }
 
 int g1_ata_write_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
                      const void *buf) {
-    int rv = 0;
     unsigned int i, j;
     size_t nsects;
     uint16_t word;
@@ -465,20 +479,10 @@ int g1_ata_write_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
         OUT8(G1_ATA_COMMAND_REG, ATA_CMD_WRITE_SECTORS);
 
         /* Now, send the drive each sector. */
-        for(i = 0; i < nsects; ++i, ++s) {
-            /* Make sure to keep track of where we are, just in case something
-               errors out (or we have to deal with a second pass). */
-            if(s >= device.sectors) {
-                if(++h >= device.heads) {
-                    h = 0;
-                    ++c;
-                }
-
-                s = 1;
-            }
-
+        for(i = 0; i < nsects; ++i) {
             /* Wait for the device to signal it is ready. */
-            g1_ata_wait_nbsy();
+            if(g1_ata_wait_drq() < 0)
+                goto failed;
 
             /* Send the data! */
             for(j = 0; j < 256; ++j) {
@@ -486,17 +490,25 @@ int g1_ata_write_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
                 OUT16(G1_ATA_DATA, word);
                 ptr += 2;
             }
+            /* CHS sectors are one-based. Advance before the next command. */
+            if(s >= device.sectors) {
+                s = 1;
+                if(++h >= device.heads) {
+                    h = 0;
+                    ++c;
+                }
+            }
+            else
+                ++s;
         }
+        if(ata_finish() < 0)
+            goto failed;
     }
+    return g1_ata_mutex_unlock();
 
-    /* Wait for the device to signal that it has finished writing the data. */
-    g1_ata_wait_bsydrq();
-
-    rv = 0;
-
+failed:
     g1_ata_mutex_unlock();
-
-    return rv;
+    return -1;
 }
 
 int g1_ata_read_lba(uint64_t sector, size_t count, void *buf) {
@@ -521,7 +533,7 @@ int g1_ata_read_lba(uint64_t sector, size_t count, void *buf) {
     }
 
     /* Make sure the range of sectors is valid. */
-    if((sector + count) > device.max_lba) {
+    if(sector > device.max_lba || count > device.max_lba - sector) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -577,12 +589,15 @@ int g1_ata_read_lba(uint64_t sector, size_t count, void *buf) {
                 ptr += 2;
             }
         }
+        if(ata_finish() < 0) {
+            rv = -1;
+            goto out;
+        }
     }
 
-    rv = 0;
-
 out:
-    g1_ata_mutex_unlock();
+    if(g1_ata_mutex_unlock() < 0)
+        return -1;
 
     return rv;
 }
@@ -627,7 +642,7 @@ int g1_ata_read_lba_dma(uint64_t sector, size_t count, void *buf,
     }
 
     /* Make sure the range of sectors is valid. */
-    if((sector + count) > device.max_lba) {
+    if(sector > device.max_lba || count > device.max_lba - sector) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -725,7 +740,7 @@ int g1_ata_write_lba(uint64_t sector, size_t count, const void *buf) {
     }
 
     /* Make sure the range of sectors is valid. */
-    if((sector + count) > device.max_lba) {
+    if(sector > device.max_lba || count > device.max_lba - sector) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -762,7 +777,8 @@ int g1_ata_write_lba(uint64_t sector, size_t count, const void *buf) {
         /* Now, send the drive each sector. */
         for(i = 0; i < nsects; ++i, ++sector) {
             /* Wait for the device to signal it is ready. */
-            g1_ata_wait_nbsy();
+            if(g1_ata_wait_drq() < 0)
+                goto failed;
 
             /* Send the data! */
             for(j = 0; j < 256; ++j) {
@@ -771,14 +787,14 @@ int g1_ata_write_lba(uint64_t sector, size_t count, const void *buf) {
                 ptr += 2;
             }
         }
+        if(ata_finish() < 0)
+            goto failed;
     }
+    return g1_ata_mutex_unlock();
 
-    /* Wait for the device to signal that it has finished writing the data. */
-    g1_ata_wait_bsydrq();
-
+failed:
     g1_ata_mutex_unlock();
-
-    return 0;
+    return -1;
 }
 
 int g1_ata_write_lba_dma(uint64_t sector, size_t count, const void *buf,
@@ -820,7 +836,7 @@ int g1_ata_write_lba_dma(uint64_t sector, size_t count, const void *buf,
     }
 
     /* Make sure the range of sectors is valid. */
-    if((sector + count) > device.max_lba) {
+    if(sector > device.max_lba || count > device.max_lba - sector) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -919,10 +935,10 @@ int g1_ata_flush(void) {
         OUT8(G1_ATA_COMMAND_REG, ATA_CMD_FLUSH_CACHE);
 
     thd_sleep(1);
-    g1_ata_wait_bsydrq();
-    g1_ata_mutex_unlock();
-
-    return 0;
+    int result = ata_finish();
+    if(g1_ata_mutex_unlock() < 0)
+        return -1;
+    return result;
 }
 
 int g1_ata_lba_mode(void) {
@@ -1082,7 +1098,7 @@ out:
 static int atab_init(kos_blockdev_t *d) {
     (void)d;
 
-    if(!initted) {
+    if(!initted || !devices) {
         errno = ENXIO;
         return -1;
     }
@@ -1099,7 +1115,7 @@ static int atab_read_blocks(const kos_blockdev_t *d, uint64_t block, size_t coun
                             void *buf) {
     ata_devdata_t *data = (ata_devdata_t *)d->dev_data;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1111,7 +1127,7 @@ static int atab_read_blocks_dma(const kos_blockdev_t *d, uint64_t block, size_t 
                                 void *buf) {
     ata_devdata_t *data = (ata_devdata_t *)d->dev_data;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1123,7 +1139,7 @@ static int atab_write_blocks(const kos_blockdev_t *d, uint64_t block, size_t cou
                              const void *buf) {
     ata_devdata_t *data = (ata_devdata_t *)d->dev_data;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1135,7 +1151,7 @@ static int atab_write_blocks_dma(const kos_blockdev_t *d, uint64_t block,
                                  size_t count, const void *buf) {
     ata_devdata_t *data = (ata_devdata_t *)d->dev_data;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1149,7 +1165,7 @@ static int atab_read_blocks_chs(const kos_blockdev_t *d, uint64_t block, size_t 
     uint8_t h, s;
     uint16_t c;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1169,7 +1185,7 @@ static int atab_write_blocks_chs(const kos_blockdev_t *d, uint64_t block,
     uint8_t h, s;
     uint16_t c;
 
-    if(block + count > data->end_block) {
+    if(block > data->block_count || count > data->block_count - block) {
         errno = EOVERFLOW;
         return -1;
     }
@@ -1186,7 +1202,7 @@ static int atab_write_blocks_chs(const kos_blockdev_t *d, uint64_t block,
 static uint64_t atab_count_blocks(const kos_blockdev_t *d) {
     ata_devdata_t *data = (ata_devdata_t *)d->dev_data;
 
-    return (uint32_t)data->block_count;
+    return data->block_count;
 }
 
 static int atab_flush(kos_blockdev_t *d) {
@@ -1227,13 +1243,24 @@ static kos_blockdev_t ata_blockdev_chs = {
     &atab_flush             /* flush */
 };
 
+/* IDENTIFY reports a sector count, not the last usable address. */
+static uint64_t ata_capacity(void) {
+    return device.max_lba ? device.max_lba :
+           (uint64_t)device.cylinders * device.heads * device.sectors;
+}
+
+static uint32_t ata_mbr_word(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+           (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
 int g1_ata_blockdev_for_partition(int partition, int dma, kos_blockdev_t *rv,
                                   uint8_t *partition_type) {
     uint8_t buf[512];
     int pval;
     ata_devdata_t *ddata;
 
-    if(!initted) {
+    if(!initted || !devices) {
         errno = ENXIO;
         return -1;
     }
@@ -1279,6 +1306,14 @@ int g1_ata_blockdev_for_partition(int partition, int dma, kos_blockdev_t *rv,
         return -1;
     }
 
+    uint64_t start = ata_mbr_word(buf + pval + 8);
+    uint64_t blocks = ata_mbr_word(buf + pval + 12);
+    uint64_t capacity = ata_capacity();
+    if(!start || !blocks || start >= capacity || blocks > capacity - start) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+
     /* Allocate the device data */
     if(!(ddata = (ata_devdata_t *)malloc(sizeof(ata_devdata_t)))) {
         errno = ENOMEM;
@@ -1296,14 +1331,8 @@ int g1_ata_blockdev_for_partition(int partition, int dma, kos_blockdev_t *rv,
         memcpy(rv, &ata_blockdev_chs, sizeof(kos_blockdev_t));
     }
 
-    /* It doesn't matter whether we're using CHS or LBA... We only bother to
-       parse out the LBA information from the MBR. Should be valid either
-       way (whereas the CHS stuff may very well be invalid). */
-    ddata->block_count = buf[pval + 0x0C] | (buf[pval + 0x0D] << 8) |
-                         (buf[pval + 0x0E] << 16) | (buf[pval + 0x0F] << 24);
-    ddata->start_block = buf[pval + 0x08] | (buf[pval + 0x09] << 8) |
-                         (buf[pval + 0x0A] << 16) | (buf[pval + 0x0B] << 24);
-    ddata->end_block = ddata->start_block + ddata->block_count - 1;
+    ddata->start_block = start;
+    ddata->block_count = blocks;
     rv->dev_data = ddata;
     *partition_type = buf[pval + 4];
 
@@ -1313,7 +1342,12 @@ int g1_ata_blockdev_for_partition(int partition, int dma, kos_blockdev_t *rv,
 int g1_ata_blockdev_for_device(int dma, kos_blockdev_t *rv) {
     ata_devdata_t *ddata;
 
-    if(!initted) {
+    if(!initted || !devices) {
+        errno = ENXIO;
+        return -1;
+    }
+
+    if(!ata_capacity()) {
         errno = ENXIO;
         return -1;
     }
@@ -1340,14 +1374,8 @@ int g1_ata_blockdev_for_device(int dma, kos_blockdev_t *rv) {
         memcpy(rv, &ata_blockdev_chs, sizeof(kos_blockdev_t));
     }
 
-    if(device.max_lba) {
-        ddata->end_block = device.max_lba;
-    }
-    else {
-        ddata->end_block = (device.cylinders * device.heads * device.sectors);
-    }
     ddata->start_block = 0;
-    ddata->block_count = ddata->end_block + 1;
+    ddata->block_count = ata_capacity();
     rv->dev_data = ddata;
 
     return 0;
