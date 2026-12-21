@@ -4,6 +4,8 @@
 
 Maple devices can disappear between discovery and use. Discover by function with `maple_enum_type()` or by port and unit with `maple_enum_dev()`. A multifunction device advertises a separate capability word for each function. Use `maple_dev_function_data()` to retrieve the matching word. See [Maple](../../kernel/arch/dreamcast/include/dc/maple.h).
 
+For Start-to-join, stable controller assignments and split-screen views, see [Multiplayer](../../addons/libMP/README.md).
+
 ## Read one coherent controller sample
 
 ```c

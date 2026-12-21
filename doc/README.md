@@ -21,6 +21,7 @@ Start with [your first build](manual/system.md#first-build) and the [eight start
 | [08 · DMA, G2 and bridge memory](manual/transfer.md) | Choose an engine and determine when memory can be reused |
 | [09 · Maple, VMU and system devices](manual/devices.md) | Sample controls, save data and read persistent settings |
 | [10 · Networking and communications](manual/network.md) | Bring up an adapter, send packets and diagnose connectivity |
+| [Multiplayer](../addons/libMP/README.md) | Add local players, split the screen or play across two consoles |
 
 ## Sound and media
 

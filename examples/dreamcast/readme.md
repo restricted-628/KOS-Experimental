@@ -4,7 +4,7 @@ Build the [eight starter examples](../../doc/manual/system.md#working-with-examp
 
 The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples all` includes ports. **Ports** marks examples that need external libraries or tools. **Package** marks separate image builders. Run `gmake -s -C examples list` for the automatic sets. Each link opens a source directory. Read its prerequisites before running, particularly if it writes storage or needs physical hardware. See the [manual](../../doc/README.md) for API contracts.
 
-[Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Optional ports](#optional-ports)
+[Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Multiplayer](#multiplayer) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Optional ports](#optional-ports)
 
 ## Native showcase
 
@@ -196,6 +196,10 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
 - [mie](mie/)
   - [basic](mie/basic/) — Poll MIE/JVS inputs, calibrate pedals and blink outputs
 
+## Multiplayer
+
+- [Beacon Run](multiplayer/) — Race for the beacon with up to four players on one or two Dreamcasts. The [libMP guide](../../addons/libMP/README.md) covers local play, LAN lockstep, rollback, desync recovery, bots, [recording and playback](../../addons/libMP/README.md#saving-and-playing-a-replay) and split-screen layouts.
+
 ## Input and accessories
 
 - [maple](maple/) — Identify attached Maple devices and list their functions
@@ -324,9 +328,11 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [sound-project](sound/sound-project/) — Stage a pack in the background, fade stems and mix marked cues with libSND
   - [stream-status](sound/stream-status/) — Exercises checked streaming, silence-padded short reads, live controls, progress, underrun accounting, and bounded teardown without external assets
   - [stream_lr_test](sound/stream_lr_test/) — Listen for a left-only 440 Hz tone and inspect the played-byte estimate and underruns
+  - [voice-commands](sound/voice-commands/) — Learn two spoken commands with a Maple microphone
 
 ## Network
 
+- [Two-console LAN game](#multiplayer) — Discover a host and exchange player input over UDP
 - [network](network/)
   - [basic](network/basic/) — Report IPv4 and UDP statistics
   - [dns-client](network/dns-client/) — Resolve a host name to IPv4

@@ -1057,6 +1057,17 @@ A standalone player may acquire the executor when it is free. Phased
 playback stays caller-driven. See [execution](doc/manual/execution.md)
 and [libADX](addons/libkosdec/libADX/README.md#fork-native-audio-player).
 
+## D26 — Game-facing multiplayer
+
+**Accepted, 2026-12-21.** The owner requested a single place to find and
+integrate multiplayer. [libMP](addons/libMP/README.md)
+owns player slots and game input above Maple and sockets. Games drive each
+tick. Local play requires no network startup or Service Executor. The first
+LAN mode uses deterministic lockstep with up to two players per console.
+Optional rollback reuses that endpoint and keeps up to eight ticks of
+game-owned simulation state. Loopback tests cover exchange and replay. Physical controller swaps and
+two-console discovery require separate hardware validation.
+
 ## Updating this register
 
 Use a stable decision ID. Record the decision, reason/tradeoff, user authority,

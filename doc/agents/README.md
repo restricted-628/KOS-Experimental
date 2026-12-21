@@ -30,6 +30,7 @@ without claiming a new per-path recount.
 | [Network drivers and NetBSD stack adaptation](networking.md) | Networking/BBA | 30 |
 | [VFS, name manager and module lifetimes](vfs-modules.md) | Storage + kernel | 39 |
 | [VMU storage, packages and display](vmu-storage.md) | Kernel/platform + storage | 49 |
+| [Multiplayer and game input](multiplayer.md) | Integration + Maple + networking | — |
 | [Maple bus and input/capture devices](maple-devices.md) | Kernel/platform | 51 |
 | [AICA, libSND, SPU transfers, DSP and audio streams](audio.md) | AICA audio | 90 |
 | [KOSdec media, including KVX, middleware and archive addons](kosdec.md) | KOSdec | New scope; not recounted |

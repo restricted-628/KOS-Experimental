@@ -7,6 +7,7 @@ The [aggregate Makefile](Makefile) discovers packages by `kos/$(KOS_ARCH).cnf`. 
 | Library | Build | Purpose |
 | --- | --- | --- |
 | [libSND](libSND/README.md) | Aggregate | High-level Dreamcast mixing, sound packs, stems, controls and events |
+| [libMP](libMP/README.md) | Aggregate | Stable player slots, local and LAN input, bots, replays and split-screen layouts |
 | [libPVR](libPVR/README.md) | Aggregate | High-level graphics, animation, Chunk, cells and texture residency |
 | [libconio](libconio/README.md) | Aggregate | Console input and output |
 | [libgprof](libgprof/) | Aggregate | Call profiling |

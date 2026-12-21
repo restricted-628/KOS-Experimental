@@ -10,8 +10,20 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Addon names
 
-- Build [libLZ4](addons/libLZ4/) and link with `-lLZ4`. [libVQ](addons/libVQ/) builds `libVQ.a` for host tools and
+- Build [libMP](addons/libMP/) and [libLZ4](addons/libLZ4/) and link with
+  `-lMP` and `-lLZ4`. [libVQ](addons/libVQ/) builds `libVQ.a` for host tools and
   `libVQ-dc.a` for Dreamcast. The public headers and functions are unchanged.
+
+## 2026-12-21 — Multiplayer
+
+- [libMP](addons/libMP/README.md) adds four stable player slots,
+  a shared input frame and split-screen layouts. [Beacon Run](examples/dreamcast/multiplayer/)
+  uses the same simulation for local play, two-console UDP lockstep and
+  [optional rollback](addons/libMP/README.md#rollback-for-latency-sensitive-games)
+  with a bounded input history and one-time confirmation callbacks.
+- Compare confirmed game state and [repair divergent guests](addons/libMP/README.md#detecting-and-repairing-desyncs).
+  [Record controller input](addons/libMP/README.md#saving-and-playing-a-replay)
+  for playback with optional libLZ4 compression.
 
 ## 2026-12-21 — Host model converter
 

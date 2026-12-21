@@ -4,6 +4,8 @@
 
 The integrated networking API uses [KOS network interfaces](../../include/kos/net.h) and the [socket interface](../../include/sys/socket.h). Selected [NetBSD 11 networking work](../../kernel/net/NETBSD-LICENSES) runs through the existing KOS sockets, timers and network worker. A functioning loader connection only establishes that the loader can communicate.
 
+For two-console play with local and remote controllers, see [Multiplayer](../../addons/libMP/README.md#two-console-lan-play).
+
 ## Establish connectivity
 
 1. Follow [basic networking](../../examples/dreamcast/network/basic) and select `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);` at file scope for automatic startup. Check which interface is active and how it acquired its address.
