@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — LZ4 Frame memory and VMU payloads
+
+- Reuse caller-owned Frame scratch across queued jobs and decode eligible
+  independent blocks directly into final output. See [Frame paths](addons/liblz4/README.md#choosing-a-frame-path).
+- Check the decoded section CRC once in the synchronous Chunk loader path.
+- Add optional checksummed LZ4 Frame payloads for VMU packages and an
+  in-memory [target probe](tests/lz4-adapter-test/README.md#target-probe).
+
 ## 2026-12-21 — User images and compressed swap
 
 - Launch static SH-4 ELF programs with demand-paged text on direct ISO.

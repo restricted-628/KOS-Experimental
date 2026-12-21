@@ -11,7 +11,12 @@ Coverage:
   32 turns per direction without allocations. Tests cover direct and
   scratch-only output, exact lengths, consumer failure, cancellation,
   backpressure and shutdown before first dispatch.
-- State creation prepares both upstream scratch buffers without consuming
+- Eight service jobs use one arena, with heap allocations denied while
+  stepping. Tests cover capacity, overlap, wrong-service admission,
+  checksum failure, queue refill and cancellation.
+- VMU payload checks include multiple blocks, damaged and truncated input,
+  a mismatched output size and a short destination.
+- Private state creation prepares both upstream scratch buffers without consuming
   frame payload or writing the destination.
 - Every creation allocation can fail with ENOMEM, with no leaked allocations
   and no destination modification.
@@ -44,7 +49,7 @@ Coverage:
 - Trailing bytes, concatenated frames, skippable frames, incorrect destination,
   section and declared content lengths, oversized blocks, and separately damaged
   header, payload, block, content and section checksums are rejected.
-- Each new frame case runs synchronously and with one-byte, seven-byte and
+- Each frame case uses both synchronous paths and one-byte, seven-byte and
   larger-than-output step budgets. Successful bytes agree, failed states remain
   failed, progress stays bounded, setup leaves output untouched, and stepping
   makes no allocator calls. Failed partial output is not assumed to agree
@@ -84,3 +89,18 @@ make clean test CC=clang CFLAGS='-O1 -g -std=gnu17 -Wall -Wextra -Werror -fsanit
 Do not run different compiler lanes concurrently in this directory.
 The strict Clang lane uses the host runner's existing suppression for constant
 logical operands in unchanged upstream LZ4; it does not require vendor edits.
+
+## Target probe
+
+Build the addon and run this command at the SDK root.
+
+```sh
+kos-cc -Wall -Wextra -Werror tests/lz4-adapter-test/dreamcast.c -o lz4-probe.elf -llz4
+```
+
+Capture serial output through `LZ4 RESULT PASS`. The probe builds and
+parses a synthetic VMU package entirely in RAM. It measures the longest
+4 KiB output step, eight full decodes per path and 32 raw Block decodes
+at varying output alignments. Record compiler flags, device and repeated
+runs before using timings to choose a build. Emulator timings do not
+establish console throughput or cache behavior.

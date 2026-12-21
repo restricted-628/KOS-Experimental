@@ -21,10 +21,10 @@ selected output budget. Dictionaries remain caller-owned and optional.
 Keep previously decoded bytes unchanged until completion. Linked frames
 can use this contiguous output as history across steps. The adapter updates
 the section CRC with a 1 KiB read-only table shared by all decoders.
-State/job creation prepares the upstream context and scratch buffers without
-decoding payload or writing output. Allocation failure is reported as `ENOMEM`
-during setup; subsequent decode steps allocate nothing. This moves allocation
-earlier, not into less memory: each queued job owns its own prepared decoder.
+The original constructors allocate private scratch for every state or job.
+The shared service option below reserves scratch once. Both policies
+validate headers and capacity before submission and perform no heap
+allocations during stepping.
 For upstream 1.11.1, scratch requests are `2*block_size+4` bytes for independent
 frames, with another 128 KiB for linked frames, plus context and allocator
 overhead. The original entry points still accept all upstream block sizes.
@@ -51,8 +51,37 @@ NULL limits or zero byte caps keep the corresponding compatibility behavior.
 These caps are per decoder and exclude context, wrapper, job, allocator, and
 service overhead. Borrowed input/output/dictionary storage also remains the
 application's responsibility; requirements do not reserve or sum a global
-budget. Queued jobs still multiply scratch residency. Shared worker scratch
-and caller-owned bounded arenas remain follow-up work.
+budget.
+
+## Choosing a Frame path
+
+| Consumer | Entry point | Extra frame buffers |
+| --- | --- | --- |
+| Whole resident section | `pvr_chunk_asset_lz4_decode_direct` | None for independent blocks without a dictionary |
+| Synchronous libPVR loader | `pvr_chunk_asset_lz4_decode_for_loader` | Same direct path, with libPVR checking the section CRC |
+| Manual steps | `pvr_chunk_asset_lz4_state_create_with_scratch` | Borrow one aligned arena until destruction |
+| Queued steps | `pvr_chunk_asset_lz4_job_create_for_service` | Reuse the service arena while active |
+
+Direct decoding allocates a small header context, checks each stored block
+and decodes into its final span. It checks exact lengths, EndMark, trailing
+bytes and any enabled checksums. Linked frames and dictionaries fall back
+to the general Frame decoder. Discard output after an error. Use the
+loader callback only where libPVR verifies the decoded CRC before publishing
+the section. Standalone decoders verify that CRC themselves.
+
+For [queued decoding](../../examples/dreamcast/pvr/chunk_asset/chunk-asset.c),
+give `pvr_chunk_asset_lz4_service_create_with_scratch` an exclusive,
+4-byte aligned buffer. Size it for the largest accepted frame. Keep it
+separate from all stacks, input, dictionary and output storage until the
+executor has joined and the service has been destroyed. Submit prepared
+jobs only to their own service. The original job constructors still use
+private scratch even when submitted to a service with an arena.
+
+For eight queued 64 KiB independent frames, private scratch totals
+1,048,608 bytes. With the same limits, one service uses 131,076 bytes.
+Each job still needs its own metadata, context and borrowed buffers.
+An undersized arena fails creation with `EFBIG`. No job can borrow it
+while another job is decoding.
 
 `<kos/pvr_chunk_asset_lz4_service.h>` is a separately compiled, opt-in adapter
 for the shared KOS fiber-service executor. One fixed FIFO can process reusable
@@ -80,6 +109,28 @@ encoder does not place its large state on a normal thread or fiber stack.
 The optional [compressed RAM swap adapter](../../doc/manual/virtual.md#compressed-ram-swap)
 backs anonymous VM pages with a bounded chunk pool. It uses the Block codec
 and a preallocated workspace on the requesting thread.
+
+## VMU save payloads
+
+Include [`<kos/vmu_lz4.h>`](../include/kos/vmu_lz4.h) and link `-llz4`.
+The game chooses this format for its own saves. Existing VMU packages
+retain their original interpretation.
+
+1. Set up the ordinary `vmu_pkg_t` metadata. Use `vmu_lz4_bound(bytes)`
+   to size a temporary buffer for nonempty game data. Zero indicates an
+   error. Smaller output buffers may fail with `ENOSPC`.
+2. Call `vmu_lz4_pack(&pkg, data, bytes, buffer, capacity)`. On success,
+   `pkg.data` borrows the encoded bytes until `vmu_pkg_build()` copies them.
+   Count icons, eyecatch, header and block rounding when budgeting card space.
+   Incompressible data can grow.
+3. On load, validate the package with `vmu_pkg_parse()`. Check the game
+   identifier and save version, then call `vmu_lz4_unpack(&pkg, dst, bytes)`
+   with the exact expected size. Keep the package alive through return.
+   Only use output after success.
+
+The payload is one standard independent 64 KiB LZ4 Frame with a content
+size and checksum. There is no external dictionary. The application owns
+format selection, version migration and all [media I/O](../../doc/manual/devices.md#read-and-replace-a-save).
 
 ## Persistent Block workers
 

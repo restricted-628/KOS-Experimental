@@ -459,17 +459,23 @@ selected fiber stack, and yields between decode steps. It creates neither an
 executor nor a thread. Executor shutdown converts active and queued work into
 terminal cancellation before returning.
 
-Decoder/job creation prepares all upstream frame scratch before submission;
-subsequent steps allocate nothing. Each queued job owns its prepared scratch,
-so queue length must be included in application memory accounting. Normal
-service execution also yields after completed, failed, and cancelled jobs;
-shutdown cancellation drains without yielding. Allocation failures are ENOMEM,
-not encoded-data corruption.
+For a complete resident frame, use `pvr_chunk_asset_lz4_decode_direct()`.
+Independent dictionary-free blocks go straight into the destination. Pass
+`pvr_chunk_asset_lz4_decode_for_loader` to libPVR when the loader owns
+the final section CRC check. Both accept linked or dictionary frames via
+the general decoder.
+
+Default jobs allocate private scratch before submission. To bound queue
+memory, [give the service one scratch arena](../../addons/liblz4/README.md#choosing-a-frame-path)
+and prepare jobs with `pvr_chunk_asset_lz4_job_create_for_service()`.
+Steps allocate nothing on the heap. Normal service execution yields after
+completed, failed and cancelled jobs. Shutdown drains cancellations before
+returning. Oversized frames fail admission with `EFBIG`.
 
 Applications can inspect advertised frame requirements with
 `pvr_chunk_asset_lz4_get_requirements()` and opt into per-decoder limits through
 the state/job `*_create_with_limits()` functions. The example now uses
-`PVR_CHUNK_ASSET_LZ4_COMPACT_LIMITS`: independent blocks at most 64 KiB and
+`PVR_CHUNK_ASSET_LZ4_LIMITS` for independent blocks at most 64 KiB and
 131076 bytes of frame scratch. Oversized or linked frames fail with EFBIG
 before scratch allocation; small wrapper/context allocations can precede
 that check. Original entry points retain general frame compatibility. The

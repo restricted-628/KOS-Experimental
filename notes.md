@@ -337,6 +337,12 @@ formats/rendering, storage retains I/O, and fibers retains optional scheduling.
 Audit the current implementation before choosing extensions or optimizations.
 Anchor: `doc/agents/lz4-addon.md`.
 
+**2026-12-21.** Keep private scratch constructors and allow one caller
+arena per sequential Frame service. The synchronous loader callback
+delegates section CRC verification to libPVR. Standalone decoders keep
+their own checks. VMU compression is an optional application payload.
+The package codec and filesystem retain their existing contracts.
+
 ## D15 — Interactive console support as a Kosh-based addon
 
 **Accepted direction:** Give interactive console support its own chat and build it around

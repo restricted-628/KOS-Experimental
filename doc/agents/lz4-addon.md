@@ -13,6 +13,8 @@ Read root `AGENTS.md` and relevant `notes.md` decisions first. Owning lane:
   caller-owned job lifetime and reusable workspace.
 - `addons/liblz4/README.md` and `doc/history/lz4-dreamcast-port-plan.md`: recheck claims
   against current source; a plan does not establish implementation.
+- `addons/liblz4/lz4_frame_direct.c` and `addons/include/kos/vmu_lz4.h`:
+  independent block decoding and optional VMU package payloads.
 - `tests/lz4-adapter-test`: inspect its Makefile and allocation fixtures before
   running focused tests in an assigned isolated checkout.
 
