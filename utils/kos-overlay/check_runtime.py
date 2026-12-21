@@ -40,6 +40,23 @@ ssize_t fs_read(file_t, void *, size_t);
 int fs_close(file_t);
 #define FS_ISO9660_BACKEND_DIRECT 1
 int fs_iso9660_get_backend(void);
+ssize_t fs_total(file_t);
+off_t fs_seek(file_t, off_t, int);
+struct thread { unsigned flags; };
+extern struct thread *thd_current;
+#define THD_SERVICE_EXECUTOR 1
+void thd_pass(void);
+uint64_t timer_us_gettime64(void);
+enum { CDROM_REQUEST_QUEUED, CDROM_REQUEST_RUNNING, CDROM_REQUEST_COMPLETE };
+typedef struct { void *data; size_t bytes; } cdrom_request_t;
+typedef struct {
+    int state, error, result;
+    size_t completed_bytes, data_bytes, io_completed_bytes;
+} cdrom_request_status_t;
+cdrom_request_t *fs_iso9660_read_direct_async(file_t, void *, size_t, unsigned, void *, void *);
+int cdrom_request_cancel(cdrom_request_t *);
+int cdrom_request_destroy(cdrom_request_t *);
+int cdrom_request_get_status(cdrom_request_t *, cdrom_request_status_t *);
 #endif
 """
 
@@ -55,7 +72,7 @@ def main():
         temp = Path(directory)
         (temp / "test_os.h").write_text(STUB)
         for name in ("kos/cache.h", "kos/fs.h", "kos/irq.h", "kos/mutex.h",
-                     "arch/arch.h", "arch/stack.h", "dc/fs_iso9660.h"):
+                     "kos/thread.h", "kos/timer.h", "arch/arch.h", "arch/stack.h", "dc/fs_iso9660.h"):
             path = temp / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#include "test_os.h"\n')
@@ -63,6 +80,7 @@ def main():
         (temp / "kos/vm.h").write_text('#include "test_os.h"\ntypedef struct vm_space vm_space_t;\n')
         (temp / "kos/vm_exec.h").symlink_to(root / "include/kos/vm_exec.h")
         (temp / "kos/overlay.h").symlink_to(root / "addons/include/kos/overlay.h")
+        (temp / "kos/ovl_bank.h").symlink_to(root / "addons/include/kos/ovl_bank.h")
         source = (addon / "overlay.c").read_text()
         instruction = '__asm__ volatile("stc sr, %0" : "=r"(sr));'
         assert source.count(instruction) == 1
@@ -89,10 +107,14 @@ def main():
         large_fixture.write_bytes(large_package)
         for optimization in ("-O0", "-O2"):
             executable = temp / ("check" + optimization)
-            command = [args.cc, "-std=gnu17", optimization, "-g", "-Wall", "-Wextra",
+            flags = [args.cc, "-std=gnu17", optimization, "-g", "-Wall", "-Wextra",
                        "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                       "-pthread", "-I" + str(temp), "-I" + str(addon),
-                       str(here / "runtime_test.c"), str(addon / "package.c"),
+                       "-pthread", "-I" + str(temp), "-I" + str(addon)]
+            bank = temp / ("bank" + optimization)
+            subprocess.run(flags + [str(here / "bank_test.c"), str(addon / "bank.c"),
+                                    str(addon / "sha256.c"), "-o", str(bank)], check=True)
+            subprocess.run([str(bank)], check=True)
+            command = flags + [str(here / "runtime_test.c"), str(addon / "package.c"),
                        str(addon / "sha256.c"), "-o", str(executable)]
             if sys.platform == "darwin":
                 # Mach-O normally reserves the entire low 4 GiB as PAGEZERO.

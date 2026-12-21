@@ -133,31 +133,31 @@ the independent version field.
 | Offset | Header field |
 | --- | --- |
 | 0 | bytes `44 43 6f 40` (`DCo@`) |
-| 4 | u16 version 1 or 2, u16 header length 64 |
+| 4 | u16 version 1, 2 or 3, u16 header length 64 |
 | 8 | u32 flags 0 |
 | 12 | u32 segment count, 1–16 |
 | 16 | u32 execution base |
 | 20 | u32 slot bytes |
 | 24 | u32 entry offset relative to slot |
 | 28 | u32 ABI profile: 1 = fixed P1, 2 = translated resident VM |
-| 32 | u32 original ELF offset, `64 + 32 * count` |
-| 36 | u32 original ELF length |
+| 32 | u32 payload offset, `64 + 32 * count` |
+| 36 | u32 payload length |
 | 40 | u32 total package length, at most INT32_MAX |
 | 44 | u32 descriptor length 32 |
-| 48 | v1 has sixteen zero bytes. v2 has four u32 values for init offset, init count, fini offset and fini count. |
+| 48 | v1 has sixteen zero bytes. v2 and v3 have four u32 values for init offset, init count, fini offset and fini count. |
 
 Offsets are slot-relative byte offsets. Counts measure pointers. An absent table
-uses two zeros. Members without tables retain the v1 format in either profile.
+uses two zeros. By default members without tables retain the v1 format in either profile.
 
 Each descriptor is six u32 values: memory offset, initialized file bytes,
-memory bytes, original-ELF file offset, ELF permissions and alignment; then
+memory bytes, payload offset, ELF permissions and alignment, followed by
 eight zero bytes. The exact zero tail starts at memory offset + file bytes.
-The descriptors are followed immediately by the **entire unchanged original
+In v1 and v2 the descriptors are followed immediately by the **entire unchanged original
 ELF**, with no padding or trailer. Non-loadable ELF metadata remains included
 in package identity; a load-segment-only hash is insufficient.
 
 The manifest distinguishes whole-package SHA-256 from original-ELF SHA-256.
-Host verification checks the expected identity, re-admits the contained ELF and
+Host verification checks the expected identity, re-admits the matching ELF and
 reconstructs the package to reject descriptor/header disagreement. Determinism
 means the same input bytes and slot produce the same output; the packer does
 not normalize paths/debug metadata already present in the input ELF. Review
@@ -173,6 +173,47 @@ package verification alone. `check_target.py` verifies real
 GCC-built P1 and translated packages with explicit profiles, rejects translated
 input under the default P1 profile and rejects existing output overwrite. These
 are target compile/link and host packaging checks, not translated execution.
+
+### Compact deployment and object groups
+
+Pass `--compact` to `dco_pack.py pack` or `project.py package` for v3.
+The payload contains just initialized segment bytes in descriptor order.
+Each source starts exactly where the last one ended. Source alignment is
+one after packing. Original ELF alignment, slot placement, permissions,
+zero tails and startup rules still undergo normal admission. Retain the
+unstripped ELF and manifest together for verification and GDB.
+
+```sh
+python3 dco_pack.py verify member.dco member.json --elf member.elf
+python3 project.py link overlays.json linked --group a a.o --group b b.o objects.o
+python3 project.py package linked/overlays.json deploy --compact
+```
+
+Supply one group per configured member, using distinct plain ELF filenames.
+The linker uses the project placement scripts. This is an alternative to
+supplying already linked ELFs. Run the same final resident link check below.
+
+## Resource banks
+
+Run `python3 bank.py level.json output` with a fresh output directory.
+Compile the generated `level.h` into the resident game and put `level.bin`
+on the ISO. Use a lowercase identifier for the filename stem. Inputs are
+relative to the JSON file. For example, a material can depend on a texture.
+
+```json
+[
+  {"id":7, "kind":"texture", "layout":1, "file":"floor.rgb565"},
+  {"id":10, "kind":"data", "file":"materials.bin", "requires":[7]}
+]
+```
+
+IDs are nonzero uint32 values. A texture's layout ID selects a game-owned
+libPVR prototype. Declare indexed palettes as `palette` dependencies. Use
+`package` for a complete DCo@ image. Add `lz4_bytes` for a raw LZ4 block,
+giving its exact decoded length. The packer orders dependencies first,
+hashes each encoded input and zero-pads it to a 2,048-byte boundary. Keep
+the generated catalog and block decoder trusted. See the
+[loader contract](../../addons/libOVL/README.md#resource-banks).
 
 ## Explicit game projects
 

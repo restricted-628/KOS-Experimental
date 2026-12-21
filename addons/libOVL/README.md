@@ -1,6 +1,6 @@
 # libOVL — fixed-slot resident overlays
 
-Optional `libOVL.a` loads `DCo@` v1 and v2 packages produced by
+Optional `libOVL.a` loads `DCo@` v1, v2 and compact v3 packages produced by
 [`utils/kos-overlay`](../../utils/kos-overlay). The bounded software milestone
 passes host and emulator tests; physical Dreamcast validation remains open.
 It is deliberately not included in default addon discovery. Build explicitly
@@ -107,8 +107,8 @@ No failed load publishes an entry. The result reports primary error, source-clos
 error separately, and whether the new image was admitted. Old bytes can remain
 in an EMPTY slot; their presence is not execution permission.
 
-The loader retains/hashes the exact checked prefix, consumes the original ELF
-once, hashes **all** bytes (including non-loadable metadata), scatters admitted
+The loader retains/hashes the exact checked prefix, consumes the payload
+once, hashes **all** stored bytes (including ELF metadata in v1/v2), scatters admitted
 initialized spans and zeros exact BSS tails. Reordered/shared source extents
 are allowed; overlapping destination spans are rejected. After digest verification
 and close, the P1 loader synchronizes the full slot before startup. I/O, allocation, free and observers run outside the mutex.
@@ -129,6 +129,39 @@ there is no whole-image staging or allocation per nested call. This excludes
 VFS/ISO9660/driver buffers, thread/fiber stacks and caller data. Full-slot cache
 synchronization masks interrupts; the cap is not a measured latency guarantee.
 SHA-256 binds content identity, not executable safety or authenticity.
+
+## Resource banks
+
+Include `<kos/ovl_bank.h>` for independent, data-only banks. The linker can
+omit this object in a plain overlay program. Build the [resident directory](../../utils/kos-overlay/README.md#resource-banks)
+with the game. Allocate a stable, zeroed group, tokens and bank pointers.
+Serialize access on one ordinary thread. Keep the ISO mounted on the direct
+backend and exclude unrelated device transfers such as Holly readback.
+
+1. Call `ovl_bank_prepare_async` with a dedicated `/cd/` path. Metadata lookup,
+   open and reservations run synchronously. The budget covers bank structures,
+   CPU data and peak scratch. Add allocator overhead, stacks, resident catalog,
+   application records and driver storage separately. Existing banks count
+   against the game's total budget. Insufficient capacity leaves A active.
+2. Pump `ovl_bank_poll` until it returns 1. A zero means work remains.
+   At most one read per bank is outstanding. The verification budget bounds
+   digest input per poll. Decode and staged upload run per asset. Split large
+   assets if that work would exceed a frame. `ovl_bank_prepare` pumps to completion.
+3. At a scene boundary save A's pointer and activate B. Acquire a token before
+   resolving IDs with `ovl_bank_get`. Keep it stationary through the last CPU,
+   callback or DMA use, then release it. Old tokens still resolve A. Never store
+   VRAM addresses in a recipe. A package view is inert. Pass its bytes and
+   separate trusted package identity to `ovl_load_memory` while holding the
+   token. Same-slot executable replacement retains its own quiescence rules.
+4. Cancel abandoned prefetches. Retire every non-null output, including failed
+   preparations. Keep pumping retirement after EAGAIN for device ownership or
+   EBUSY for active readers and scene pins. On shutdown deactivate the current
+   bank first. Only a cleared pointer confirms release. For drain-first
+   replacement deactivate and retire A before preparing B. Failure then
+   leaves no active bank.
+
+See the [bank example](../../examples/dreamcast/pvr/overlay_banks) for
+simultaneous generations, a suspended borrower and texture compaction.
 
 ## Validation
 
