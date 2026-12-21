@@ -10,6 +10,7 @@
 #define MMU_VM_PIN 1u
 
 /* Ordinary-thread preparation. Caller serializes context mutation. */
+int mmu_vm_pin_table(mmucontext_t *c, unsigned vpn);
 int mmu_vm_prepare(mmucontext_t *c, unsigned vpn, unsigned physical,
                    page_prot_t protection, mmupage_t *prepared);
 void mmu_vm_hide(mmucontext_t *c, unsigned vpn);

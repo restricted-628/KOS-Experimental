@@ -140,6 +140,73 @@ vm_space_t *vm_space_create(mmucontext_t *context, void *arena, size_t bytes) {
     return s;
 }
 
+/* A space owns its frame array. An admitted mapping keeps its unused frames
+   reserved so a different prefetch cannot consume its fault capacity. */
+static void pool_free(vm_frame_t *frames, size_t count) {
+    for(size_t i = 0; i < count; ++i)
+        free(frames[i].data);
+    free(frames);
+}
+
+int vm_space_set_page_pool(vm_space_t *s, size_t count) {
+    if(vm_caller() < 0)
+        return -1;
+    if(!s || count > s->bytes / VM_PAGE_BYTES)
+        return vm_error(EINVAL);
+    if(mutex_lock(&s->mutex) < 0)
+        return -1;
+    for(vm_region_t *r = s->regions; r; r = r->next) {
+        if(r->file) {
+            mutex_unlock(&s->mutex);
+            return vm_error(EBUSY);
+        }
+    }
+    vm_frame_t *frames = count ? calloc(count, sizeof(*frames)) : NULL;
+    size_t n = 0;
+    if(frames) {
+        for(; n < count; ++n) {
+            frames[n].data = aligned_alloc(VM_PAGE_BYTES, VM_PAGE_BYTES);
+            if(!frames[n].data)
+                break;
+        }
+    }
+    if(n != count) {
+        mutex_unlock(&s->mutex);
+        pool_free(frames, n);
+        return vm_error(ENOMEM);
+    }
+    vm_frame_t *old = s->frames;
+    size_t previous = s->pager.frames;
+    s->frames = frames;
+    s->hand = 0;
+    s->pager = (vm_pager_stats_t){.frames = count,
+        .pool_bytes = count * (VM_PAGE_BYTES + sizeof(*frames))};
+    mutex_unlock(&s->mutex);
+    pool_free(old, previous);
+    return 0;
+}
+
+int vm_space_pager_query(vm_space_t *s, vm_pager_stats_t *out) {
+    if(vm_caller() < 0)
+        return -1;
+    if(!s || !out)
+        return vm_error(EINVAL);
+    if(mutex_lock(&s->mutex) < 0)
+        return -1;
+    *out = s->pager;
+    for(size_t i = 0; i < s->pager.frames; ++i) {
+        vm_frame_t *slot = &s->frames[i];
+        if(slot->file) {
+            if(slot->page == SIZE_MAX)
+                ++out->reserved;
+            else
+                ++out->used;
+        }
+    }
+    mutex_unlock(&s->mutex);
+    return 0;
+}
+
 int vm_space_destroy(vm_space_t *s) {
     if(vm_caller() < 0)
         return -1;
@@ -158,7 +225,31 @@ int vm_space_destroy(vm_space_t *s) {
         vm_spaces[s->context->asid] = NULL;
     }
     mutex_destroy(&s->mutex);
+    pool_free(s->frames, s->pager.frames);
     free(s);
+    return 0;
+}
+
+/* Reserve one software entry per touched second-level table. While the
+   anchor VPN is present its translation keeps the table live. Eviction of
+   that VPN restores the pin instead of dropping an empty table. */
+static size_t next_table(size_t vpn) {
+    return (vpn / MMU_SUB_PAGES + 1) * MMU_SUB_PAGES;
+}
+
+static void pool_unpin_tables(vm_space_t *s, size_t first, size_t end) {
+    for(size_t vpn = first; vpn < end; vpn = next_table(vpn))
+        mmu_vm_unpin(s->context, vpn);
+}
+
+static int pool_pin_tables(vm_space_t *s, uintptr_t base, size_t pages) {
+    size_t first = base / VM_PAGE_BYTES;
+    for(size_t vpn = first; vpn < first + pages; vpn = next_table(vpn)) {
+        if(mmu_vm_pin_table(s->context, vpn) < 0) {
+            pool_unpin_tables(s, first, vpn);
+            return -1;
+        }
+    }
     return 0;
 }
 
@@ -219,6 +310,10 @@ static vm_region_t *vm_reserve_locked(vm_space_t *s, void *requested,
     vm_region_t *r = calloc(1, sizeof(*r) + count * sizeof(vm_page_t));
     if(!r) {
         vm_error(ENOMEM);
+        return NULL;
+    }
+    if(file && s->frames && pool_pin_tables(s, base, count) < 0) {
+        free(r);
         return NULL;
     }
     r->file = file;
@@ -894,7 +989,10 @@ static int vm_open_source(vm_space_t *s, const char *path, kos_blockdev_t *dev,
     }
     if(mutex_lock(&s->mutex) < 0)
         goto fail;
-    f->region = vm_reserve_locked(s, o.requested, rounded, f);
+    if(s->frames && o.resident_limit > s->pager.frames)
+        errno = EAGAIN;
+    else
+        f->region = vm_reserve_locked(s, o.requested, rounded, f);
     if(f->region) {
         f->info.address = (const void *)f->region->base;
         *result = f;
@@ -996,11 +1094,120 @@ static size_t demand_occupied(vm_file_t *f) {
     return occupied;
 }
 
-int vm_file_prefetch(vm_file_t *f, size_t page) {
-    return vm_file_load(f, page, NULL);
+/* Only pooled views grant permission to reclaim across mappings. Never
+   initiate storage I/O to meet pressure on a different mapping. */
+static bool pool_idle(vm_frame_t *slot) {
+    vm_file_t *f = slot->file;
+    return f && !f->demand_uses && !f->job && !f->syncing && !f->info.loading_pages &&
+           !f->region->pages[slot->page].dirty && !vm_file_page_busy(f, slot->page);
 }
 
-int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
+static vm_frame_t *pool_find(vm_file_t *f, size_t page) {
+    vm_space_t *s = f->space;
+    for(size_t i = 0; i < s->pager.frames; ++i)
+        if(s->frames[i].file == f && s->frames[i].page == page)
+            return &s->frames[i];
+    return NULL;
+}
+
+static void pool_release(vm_file_t *f, size_t page) {
+    vm_frame_t *slot = pool_find(f, page);
+    assert(slot);
+    slot->page = SIZE_MAX;
+    slot->recent = false;
+    if(!f->demand_uses)
+        slot->file = NULL;
+}
+
+/* Reserve the full mapping limit once, including any existing residents.
+   Check feasibility before taking the carrier slot or retiring a mapping. */
+bool vm_pool_can_admit(vm_file_t *f) {
+    vm_space_t *s = f->space;
+    if(!s->frames || f->demand_uses)
+        return true;
+    size_t available = 0;
+    for(size_t i = 0; i < s->pager.frames; ++i) {
+        vm_frame_t *slot = &s->frames[i];
+        if(!slot->file || slot->file == f || pool_idle(slot))
+            ++available;
+    }
+    return available >= f->info.resident_limit;
+}
+
+/* Clock second chance uses observed software accesses. SH-4 hits in an
+   existing translation are invisible to this policy. */
+static vm_frame_t *pool_claim(vm_file_t *f) {
+    vm_space_t *s = f->space;
+    size_t count = s->pager.frames;
+    for(size_t i = 0; i < count; ++i)
+        if(!s->frames[i].file)
+            return &s->frames[i];
+    for(size_t i = 0; i < 2 * count; ++i) {
+        vm_frame_t *slot = &s->frames[s->hand];
+        s->hand = (s->hand + 1) % count;
+        if(slot->file == f || !pool_idle(slot))
+            continue;
+        if(slot->recent) {
+            slot->recent = false;
+            continue;
+        }
+        vm_file_evict_locked(slot->file, slot->page);
+        ++s->pager.reclaims;
+        return slot;
+    }
+    return NULL;
+}
+
+void vm_pool_admit(vm_file_t *f) {
+    if(!f->space->frames || f->demand_uses != 1)
+        return;
+    size_t n = f->info.resident_pages + f->info.loading_pages;
+    while(n++ < f->info.resident_limit) {
+        vm_frame_t *slot = pool_claim(f);
+        assert(slot);
+        slot->file = f;
+        slot->page = SIZE_MAX;
+    }
+}
+
+void vm_pool_end(vm_file_t *f) {
+    vm_space_t *s = f->space;
+    if(f->demand_uses)
+        return;
+    for(size_t i = 0; i < s->pager.frames; ++i)
+        if(s->frames[i].file == f && s->frames[i].page == SIZE_MAX)
+            s->frames[i].file = NULL;
+}
+
+int vm_file_prefetch(vm_file_t *f, size_t page) {
+    return vm_file_load(f, page, NULL, NULL, false);
+}
+
+static void file_unmap(vm_file_t *f, size_t page) {
+    size_t vpn = f->region->base / VM_PAGE_BYTES + page;
+    if(f->space->frames && (!page || !(vpn % MMU_SUB_PAGES)))
+        mmu_vm_hide(f->space->context, vpn);
+    else
+        vm_unmap(f->space, vpn * VM_PAGE_BYTES, VM_PAGE_BYTES);
+}
+
+/* The job owns this mapping. Retain every page in the requested run,
+   plus pinned and dirty data. Never start unrelated writes from read-ahead. */
+static int make_read_room(vm_file_t *f) {
+    for(size_t i = 0; i < f->info.pages; ++i) {
+        vm_page_t *p = &f->region->pages[i];
+        if(i >= f->read_first && i - f->read_first < f->read_count)
+            continue;
+        if(p->protection && !p->dirty && !vm_file_page_busy(f, i)) {
+            vm_file_evict_locked(f, i);
+            return 0;
+        }
+    }
+    return EAGAIN;
+}
+
+int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader,
+                 vm_file_job_t *job, bool checked) {
     if(vm_caller() < 0)
         return -1;
     if(!f || page >= f->info.pages)
@@ -1012,9 +1219,12 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
     if(!error) {
         if(f->info.cancelled)
             error = ECANCELED;
-        else if(f->syncing || f->info.loading_pages || (f->window && f->window != reader))
+        else if(f->job != job || f->syncing || f->info.loading_pages ||
+                (f->window && f->window != reader))
             error = EBUSY;
         else if(f->region->pages[page].protection) {
+            if(s->frames)
+                pool_find(f, page)->recent = true;
             mutex_unlock(&s->mutex);
             return 0;
         }
@@ -1022,13 +1232,24 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
             size_t occupied = f->demand_uses && !f->window ?
                               demand_occupied(f) : f->info.resident_pages;
             if(occupied >= f->info.resident_limit)
-                error = EAGAIN;
+                error = job ? make_read_room(f) : EAGAIN;
         }
+    }
+    vm_frame_t *slot = NULL;
+    if(!error && s->frames) {
+        slot = f->demand_uses ? pool_find(f, SIZE_MAX) : pool_claim(f);
+        if(!slot)
+            error = EAGAIN;
     }
     if(!error) {
         irq_disable_scoped();
         error = f->demand_error;
         if(!error) {
+            if(slot) {
+                slot->file = f;
+                slot->page = page;
+                slot->recent = reader != NULL;
+            }
             f->loading_page = page;
             f->info.loading_pages = 1;
             f->info.charged_bytes += VM_PAGE_BYTES;
@@ -1039,7 +1260,7 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
         return vm_error(error);
 
     vm_page_t candidate = {0};
-    candidate.backing = aligned_alloc(VM_PAGE_BYTES, VM_PAGE_BYTES);
+    candidate.backing = slot ? slot->data : aligned_alloc(VM_PAGE_BYTES, VM_PAGE_BYTES);
     if(!candidate.backing)
         error = ENOMEM;
     else if(f->device) {
@@ -1075,7 +1296,7 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
             }
         }
     }
-    if(error)
+    if(error && !checked)
         vm_demand_error(f, error);
     /* The normal untimed mutex cannot fail under the live-owner/no-foreign-
        error-wake contract. The active claim survives all unlocked cleanup. */
@@ -1107,15 +1328,21 @@ int vm_file_load(vm_file_t *f, size_t page, struct vm_demand *reader) {
             candidate.demand_refs = f->region->pages[page].demand_refs;
             f->region->pages[page] = candidate;
             ++f->info.resident_pages;
+            ++s->pager.loads;
         }
     }
     if(error) {
         /* A concurrent profile/retry failure may arrive while map allocates.
            Retire any unpublished mapping before candidate backing is freed. */
         if(mapped)
-            vm_unmap(s, f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
-        vm_demand_error(f, error);
-        free(candidate.backing);
+            file_unmap(f, page);
+        if(!checked)
+            vm_demand_error(f, error);
+        ++s->pager.load_errors;
+        if(slot)
+            pool_release(f, page);
+        else
+            free(candidate.backing);
         f->info.charged_bytes -= VM_PAGE_BYTES;
     }
     /* No operation can still access unpublished backing once LOADING clears. */
@@ -1174,6 +1401,7 @@ int vm_file_writeback_locked(vm_file_t *f, size_t page) {
     f->syncing = false;
     if(error)
         return vm_error(error);
+    ++f->space->pager.writebacks;
     p->dirty = false;
     p->stored = true;
     return 0;
@@ -1188,7 +1416,7 @@ int vm_file_sync(vm_file_t *f) {
     if(mutex_lock(&s->mutex) < 0)
         return -1;
     int error = 0;
-    if(f->syncing || f->info.loading_pages || f->demand_uses)
+    if(f->job || f->syncing || f->info.loading_pages || f->demand_uses)
         error = EBUSY;
     for(size_t i = 0; !error && i < f->info.pages; ++i)
         if(vm_file_writeback_locked(f, i) < 0)
@@ -1199,10 +1427,16 @@ int vm_file_sync(vm_file_t *f) {
 
 void vm_file_evict_locked(vm_file_t *f, size_t page) {
     vm_page_t *p = &f->region->pages[page];
-    vm_unmap(f->space, f->region->base + page * VM_PAGE_BYTES, VM_PAGE_BYTES);
+    file_unmap(f, page);
     assert(!p->dirty);
     bool stored = p->stored;
-    vm_free_pages(p, 1);
+    if(f->space->frames) {
+        pool_release(f, page);
+        *p = (vm_page_t){0};
+    }
+    else
+        vm_free_pages(p, 1);
+    ++f->space->pager.evictions;
     p->stored = stored;
     --f->info.resident_pages;
     f->info.charged_bytes -= VM_PAGE_BYTES;
@@ -1216,7 +1450,7 @@ int vm_file_evict(vm_file_t *f, size_t page) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(f->syncing || f->window || vm_file_page_busy(f, page)) {
+    if(f->job || f->syncing || f->window || vm_file_page_busy(f, page)) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
     }
@@ -1256,7 +1490,7 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
     vm_space_t *s = f->space;
     if(mutex_lock(&s->mutex) < 0)
         return -1;
-    if(f->syncing || f->info.loading_pages || f->demand_uses) {
+    if(f->job || f->syncing || f->info.loading_pages || f->demand_uses) {
         mutex_unlock(&s->mutex);
         return vm_error(EBUSY);
     }
@@ -1268,8 +1502,18 @@ int vm_file_close(vm_file_t *f, int *source_close_error) {
             return vm_error(EBUSY);
         }
     }
+    if(s->frames) {
+        size_t first = r->base / VM_PAGE_BYTES;
+        pool_unpin_tables(s, first, first + f->info.pages);
+    }
     vm_unmap(s, r->base, r->bytes);
-    vm_free_pages(r->pages, f->info.pages);
+    if(s->frames) {
+        for(size_t i = 0; i < s->pager.frames; ++i)
+            if(s->frames[i].file == f)
+                s->frames[i].file = NULL;
+    }
+    else
+        vm_free_pages(r->pages, f->info.pages);
     vm_region_t **link = &s->regions;
     while(*link != r)
         link = &(*link)->next;

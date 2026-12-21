@@ -453,6 +453,7 @@ static void demand_block(void) {
     o.offset = 8192;
     CHECK(vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_SWAP, &f) < 0);
     o.offset = 4096;
+    CHECK(!vm_space_set_page_pool(file_space, 1));
     CHECK(!vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_SWAP, &f));
     file_under_test = f;
     vm_demand_t *u = demand_begin_test(f, 0, 0, 2);
@@ -476,14 +477,31 @@ static void demand_block(void) {
     demand_retry(u, 0);
     CHECK(p->dirty);
     memset(p->backing, 0xb2, 4096);
+    fail_disk = 2;
+    CHECK(vm_file_demand_prefault(u, 1) < 0 && errno == EIO);
+    CHECK(!f->demand_error && p->dirty && p->backing && p->protection == VM_READ);
     CHECK(!vm_file_demand_end(u));
+    vm_file_options_t cold = file_options();
+    cold.resident_limit = 1;
+    vm_file_t *other = file_open_options(cold);
+    unsigned prior = writes;
+    CHECK(vm_file_prefetch(other, 0) < 0 && errno == EAGAIN);
+    CHECK(writes == prior && p->dirty && !vm_file_close(other, &e));
     CHECK(vm_file_close(f, &e) < 0 && errno == EBUSY);
     fail_disk = 1;
     CHECK(vm_file_evict(f, 0) < 0 && errno == EIO && p->dirty && p->backing);
     fail_disk = 2;
     CHECK(vm_file_sync(f) < 0 && errno == EIO && p->dirty && p->backing);
     fail_disk = 0;
-    CHECK(!vm_file_sync(f) && !p->dirty && !vm_file_close(f, &e));
+    workqueue_t q = {0};
+    vm_file_job_t *job = NULL;
+    vm_file_job_result_t result;
+    CHECK(!vm_file_sync_async(f, &q, &job));
+    q.job->cb(&q, q.job);
+    q = (workqueue_t){0};
+    CHECK(vm_file_job_poll(job, &result) == 1 && !result.error && result.completed == 2);
+    CHECK(!vm_file_job_destroy(job) && !p->dirty);
+    CHECK(!vm_file_sync(f) && !vm_file_close(f, &e));
     CHECK(disk[0][0] == 0xef && disk[1][4095] == 0xb2 && disk[2][0] == 0xef);
     CHECK(!vm_file_open_blockdev(file_space, &dev, &o, VM_BACKING_WRITEBACK, &f));
     file_under_test = f;
@@ -496,7 +514,129 @@ static void demand_block(void) {
     file_under_test = NULL;
 }
 
+static void demand_pool(void) {
+    vm_file_t *a = demand_setup();
+    int e;
+    CHECK(vm_space_set_page_pool(file_space, 2) < 0 && errno == EBUSY);
+    CHECK(!vm_file_close(a, &e));
+    size_t baseline = live;
+    for(unsigned i = 1; i <= 3; ++i) {
+        fail_at = attempts + i;
+        CHECK(vm_space_set_page_pool(file_space, 2) < 0 && errno == ENOMEM);
+        CHECK(live == baseline);
+        reset_failure();
+    }
+    CHECK(!vm_space_set_page_pool(file_space, 2));
+    /* This arena crosses two 2 MiB spans. Neither a failed first table
+       nor a failed second table may leak a pin or an unpublished region. */
+    for(unsigned i = 6; i <= 7; ++i) {
+        reset_failure();
+        fail_at = i;
+        file_open_fail(file_options(), ENOMEM);
+        for(size_t top = 0; top < MMU_PAGES; ++top)
+            CHECK(!contexts[0]->sub[top]);
+    }
+    reset_failure();
+    a = file_open_options(file_options());
+    vm_file_t *b = file_open_options(file_options());
+    file_under_test = a;
+    CHECK(!vm_file_prefetch(a, 0));
+    CHECK(!vm_file_prefetch(a, 1));
+    vm_pin_t *pin = NULL;
+    CHECK(!vm_pin_acquire(file_space, a->info.address, 1, VM_PIN_READ, &pin));
+    file_under_test = b;
+    vm_demand_t *u = NULL;
+    CHECK(vm_file_demand_begin(b, 0, 3, &u) < 0 && errno == EAGAIN && !u);
+    CHECK(a->info.resident_pages == 2);
+    CHECK(!vm_file_prefetch(b, 0));
+    CHECK(a->region->pages[0].protection && !a->region->pages[1].protection);
+    CHECK(!vm_pin_release(pin));
+    u = demand_begin_test(b, 0, 0, 3);
+    CHECK(!a->info.resident_pages);
+    CHECK(vm_file_prefetch(a, 0) < 0 && errno == EAGAIN);
+    unsigned before = attempts;
+    fail_at = before + 1;
+    for(size_t i = 1; i <= 12; ++i) {
+        demand_save(u, 0, i % 3);
+        CHECK(!vm_demand_prepare(u));
+        demand_retry(u, 0);
+    }
+    CHECK(attempts == before);
+    CHECK(vm_file_demand_prefault(u, 3) < 0 && errno == EINVAL);
+    demand_select(1);
+    CHECK(vm_file_demand_prefault(u, 1) < 0 && errno == EPERM);
+    demand_select(0);
+    source_read_error = EIO;
+    CHECK(vm_file_demand_prefault(u, 1) < 0 && errno == EIO);
+    CHECK(!b->demand_error && b->info.resident_pages == 1);
+    source_read_error = 0;
+    CHECK(!vm_file_demand_prefault(u, 1));
+    CHECK(!vm_file_demand_prefault(u, 1));
+    demand_save(u, 0, 2);
+    CHECK(!vm_demand_prepare(u));
+    demand_retry(u, 0);
+    CHECK(attempts == before && b->info.resident_pages == 2);
+    CHECK(!vm_file_demand_end(u));
+    reset_failure();
+    vm_pager_stats_t stats;
+    CHECK(!vm_space_pager_query(file_space, &stats));
+    CHECK(stats.frames == 2 && stats.used == 2 && stats.reclaims == 2);
+    CHECK(stats.loads == 17 && stats.evictions == 15 && stats.load_errors == 1);
+    CHECK(!vm_file_close(b, &e));
+    CHECK(!vm_file_close(a, &e));
+    CHECK(!vm_space_pager_query(file_space, &stats) && !stats.used);
+    CHECK(!vm_space_set_page_pool(file_space, 0));
+    file_end(NULL);
+    file_under_test = NULL;
+}
+
+static void demand_jobs(void) {
+    vm_file_t *f = demand_setup();
+    workqueue_t q = {0};
+    vm_file_job_t *job = NULL;
+    vm_file_job_result_t result = {99, EDOM};
+    int error;
+    CHECK(vm_file_prefetch_async(f, &q, 0, 3, &job) < 0 && errno == EINVAL);
+    q.dead = true;
+    CHECK(vm_file_prefetch_async(f, &q, 0, 1, &job) < 0 && errno == ECANCELED && !job);
+    q.dead = false;
+    CHECK(!vm_file_prefetch(f, 0));
+    CHECK(!vm_file_prefetch_async(f, &q, 1, 2, &job));
+    CHECK(vm_file_close(f, &error) < 0 && errno == EBUSY);
+    CHECK(vm_file_prefetch(f, 1) < 0 && errno == EBUSY);
+    CHECK(vm_file_evict(f, 0) < 0 && errno == EBUSY);
+    vm_demand_t *u = NULL;
+    CHECK(vm_file_demand_begin(f, 0, 1, &u) < 0 && errno == EBUSY);
+    CHECK(vm_file_job_wait(job, 3, &result) < 0 && errno == ETIMEDOUT);
+    CHECK(result.completed == 99 && result.error == EDOM);
+    CHECK(vm_file_job_destroy(job) < 0 && errno == EBUSY);
+    q.running = true;
+    q.job->cb(&q, q.job);
+    CHECK(!vm_file_job_poll(job, &result));
+    CHECK(vm_file_job_destroy(job) < 0 && errno == EBUSY);
+    q = (workqueue_t){0};
+    CHECK(!vm_file_job_wait(job, 0, &result) && result.completed == 2 && !result.error);
+    CHECK(!vm_file_job_destroy(job));
+    CHECK(!f->region->pages[0].protection && f->region->pages[2].protection);
+    for(int i = 0; i < 3; ++i) {
+        CHECK(!vm_file_prefetch_async(f, &q, 0, 1, &job));
+        if(!i) CHECK(!vm_file_job_cancel(job));
+        if(i == 1) source_read_error = EIO;
+        if(i != 2) q.job->cb(&q, q.job); /* A killed queue skips pending work. */
+        q = (workqueue_t){0};
+        CHECK(vm_file_job_poll(job, &result) == 1 && !result.completed);
+        CHECK(result.error == (i == 1 ? EIO : ECANCELED));
+        CHECK(!vm_file_job_destroy(job));
+        source_read_error = 0;
+    }
+    CHECK(!vm_file_prefetch(f, 0));
+    file_end(f);
+    file_under_test = NULL;
+}
+
 static void demand_tests(void) {
+    demand_jobs();
+    demand_pool();
     demand_block();
     alarm(45);
     demand_admission();

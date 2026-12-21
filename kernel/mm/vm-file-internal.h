@@ -35,7 +35,17 @@ typedef struct vm_fault_table {
     unsigned count;
 } vm_fault_table_t;
 
+typedef struct vm_frame {
+    void *data;
+    vm_file_t *file;
+    size_t page;
+    bool recent;
+} vm_frame_t;
+
 struct vm_space {
+    vm_frame_t *frames;
+    size_t hand;
+    vm_pager_stats_t pager;
     bool user; /* Only set on private process spaces before first commit. */
     mmucontext_t *context;
     uintptr_t base;
@@ -55,6 +65,8 @@ struct vm_file {
     file_t fd;
     kos_blockdev_t *device;
     bool swap, syncing;
+    vm_file_job_t *job;
+    size_t read_first, read_count;
     void *staging;
     vm_file_info_t info;
     size_t loading_page;
@@ -76,8 +88,12 @@ static inline bool vm_direct(uint32_t address) {
 
 int vm_caller(void);
 void vm_demand_error(vm_file_t *file, int error);
-int vm_file_load(vm_file_t *file, size_t page, struct vm_demand *reader);
+int vm_file_load(vm_file_t *file, size_t page, struct vm_demand *reader,
+                 vm_file_job_t *job, bool checked);
 /* These operations require the owning space mutex. */
+bool vm_pool_can_admit(vm_file_t *file);
+void vm_pool_admit(vm_file_t *file);
+void vm_pool_end(vm_file_t *file);
 bool vm_file_page_occupied(vm_file_t *file, size_t page);
 bool vm_file_page_busy(vm_file_t *file, size_t page);
 int vm_file_writeback_locked(vm_file_t *file, size_t page);

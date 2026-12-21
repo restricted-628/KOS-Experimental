@@ -187,6 +187,10 @@ static void (*purge_inject)(void);
 void dcache_purge_range(uintptr_t p, size_t n) {
     CHECK(!irq_depth && n == 4096);
     allocation_t *a = allocation((void *)p);
+    if(a->mapped) {
+        verify_free(a); /* Recycled frame must have retired its old aliases. */
+        a->mapped = false;
+    }
     CHECK(a->backing && !a->mapped);
     if(check_page) check_page((const unsigned char *)p, n);
     else for(size_t i = 0; i < n; ++i) CHECK(((unsigned char *)p)[i] == 0);
@@ -236,6 +240,7 @@ static int checked_exec_unmap(mmucontext_t *c, unsigned v, int p, bool mapped) {
 #define mmu_page_map_ex checked_map
 #include "vm.inc"
 #include "vm-demand.c"
+#include "vm-io.c"
 #undef malloc
 #undef calloc
 #undef free

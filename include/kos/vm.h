@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black */
 
 /** \file kos/vm.h
-    \brief Dreamcast virtual memory and read-only file mappings.
+    \brief Dreamcast virtual memory, file mappings and writable paging.
 
     A space borrows a caller-owned MMU context and unique live ASID. Only one
     space may use a context; callers exclude static mappings in its arena and
@@ -74,6 +74,22 @@ int vm_decommit(vm_space_t *space, void *address, size_t bytes);
 int vm_release(vm_space_t *space, void *reservation_base);
 /** Query any byte in the arena; free runs and reservation/page runs are distinct. */
 int vm_query(vm_space_t *space, const void *address, vm_info_t *result);
+
+/** Space-wide file pager activity since creation or pool configuration.
+    used includes incoming pages. reserved counts idle frames promised to
+    demand readers. reclaims is the cross-mapping subset of evictions. */
+typedef struct {
+    size_t frames, pool_bytes, used, reserved;
+    uint64_t loads, evictions, reclaims, writebacks, load_errors;
+} vm_pager_stats_t;
+
+/** Preallocate 4 KiB frames shared by files in this space. Configure before
+    opening files. Zero restores ordinary heap allocation. A pooled mapping
+    permits pressure eviction of clean idle pages. Hold pins or demand uses
+    for all accesses. Each active mapping reserves its full resident limit.
+    Failed configuration preserves the previous pool. */
+int vm_space_set_page_pool(vm_space_t *space, size_t frames);
+int vm_space_pager_query(vm_space_t *space, vm_pager_stats_t *result);
 
 /** File and block-device residency. All file-wide caller/lifetime restrictions
     above apply. These synchronous operations may block a child fiber's carrier;
@@ -148,6 +164,32 @@ int vm_file_cancel(vm_file_t *file);
     from construction through close. Generic fs_close errors need not consume. */
 int vm_file_close(vm_file_t *file, int *source_close_error);
 
+/** Optional sequential read-ahead and writeback on an application-owned KOS
+    workqueue. The caller keeps the queue, file and backend alive until destroy,
+    even when stopped. Only one job per file, outside demand admissions.
+    Each completed page is independently visible. Prefetch grants no pin.
+    count must fit resident_limit. Clean idle pages outside the requested range
+    may be evicted. Do not access unpinned pages during these operations. */
+struct workqueue;
+typedef struct vm_file_job vm_file_job_t;
+typedef struct {
+    size_t completed; /**< Contiguous pages prefetched or checked for sync. */
+    int error;        /**< Terminal errno or zero, independent of wait errors. */
+} vm_file_job_result_t;
+
+int vm_file_prefetch_async(vm_file_t *file, struct workqueue *queue,
+                            size_t first, size_t count, vm_file_job_t **out);
+int vm_file_sync_async(vm_file_t *file, struct workqueue *queue, vm_file_job_t **out);
+/** Poll returns 0 pending, 1 retired with result, -1 for caller errors. */
+int vm_file_job_poll(vm_file_job_t *job, vm_file_job_result_t *result);
+/** Return 0 with result or -1 on wait failure. ETIMEDOUT leaves ownership
+    intact. Zero timeout samples once. Never wait on the queue's own worker. */
+int vm_file_job_wait(vm_file_job_t *job, uint32_t timeout_ms, vm_file_job_result_t *result);
+/** Request a stop between pages. In-flight operations may still complete. */
+int vm_file_job_cancel(vm_file_job_t *job);
+/** EBUSY until the queue releases the callback. Join all job users first. */
+int vm_file_job_destroy(vm_file_job_t *job);
+
 /** A demand range on direct ISO9660 (read) or a block device (read/write). */
 typedef struct vm_demand vm_file_demand_t;
 
@@ -173,6 +215,13 @@ typedef struct vm_demand vm_file_demand_t;
     Use explicit prefetch for recoverable errors. See doc/manual/virtual.md. */
 int vm_file_demand_begin(vm_file_t *file, size_t first, size_t count,
                          vm_file_demand_t **out);
+
+/** Synchronously bring one file-relative page of the admitted range into
+    memory before dereferencing it. Returns storage errors for retry without
+    poisoning the admission. An exclusive window can lose a clean victim
+    even when the incoming read fails. Use on the admitting carrier only.
+    Later misses on other pages can replace this page. */
+int vm_file_demand_prefault(vm_file_demand_t *use, size_t page);
 
 /** End a quiescent use on its admitting thread. EBUSY retains ownership.
     Success consumes the handle. Cached pages can remain until eviction. */

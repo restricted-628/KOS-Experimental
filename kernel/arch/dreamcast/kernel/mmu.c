@@ -597,10 +597,7 @@ mmusubcontext_t *mmu_exec_detach_empty(mmucontext_t *c, unsigned top) {
 
 /* Allocate before admitting a fault, then pin the otherwise-empty software
    slot. No hardware entry is published by preparation. */
-int mmu_vm_prepare(mmucontext_t *c, unsigned vpn, unsigned physical,
-                   page_prot_t protection, mmupage_t *prepared) {
-    if(validate_page_range(c, vpn, physical, 1, protection, MMU_CACHE_BACK) < 0)
-        return -1;
+int mmu_vm_pin_table(mmucontext_t *c, unsigned vpn) {
     unsigned top = vpn / MMU_SUB_PAGES;
     mmusubcontext_t *sub = c->sub[top];
     if(!sub) {
@@ -610,14 +607,23 @@ int mmu_vm_prepare(mmucontext_t *c, unsigned vpn, unsigned physical,
             return -1;
         }
     }
-    *prepared = (mmupage_t){.physical = physical, .prkey = protection,
-        .valid = 1, .cache = 1, .dirty = 1, .blank = MMU_VM_PIN};
-    page_compile(prepared, vpn);
     {
         irq_disable_scoped();
         c->sub[top] = sub;
         sub->page[vpn % MMU_SUB_PAGES].blank |= MMU_VM_PIN;
     }
+    return 0;
+}
+
+int mmu_vm_prepare(mmucontext_t *c, unsigned vpn, unsigned physical,
+                   page_prot_t protection, mmupage_t *prepared) {
+    if(validate_page_range(c, vpn, physical, 1, protection, MMU_CACHE_BACK) < 0)
+        return -1;
+    if(mmu_vm_pin_table(c, vpn) < 0)
+        return -1;
+    *prepared = (mmupage_t){.physical = physical, .prkey = protection,
+        .valid = 1, .cache = 1, .dirty = 1, .blank = MMU_VM_PIN};
+    page_compile(prepared, vpn);
     return 0;
 }
 

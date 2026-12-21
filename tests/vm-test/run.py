@@ -101,10 +101,35 @@ static inline void irq_restore(irq_mask_t m) { restore_irq(&m); }
 static inline int irq_inside_int(void) { return test_irq; }
 ''')
     (tmp / 'vm-internal.h').symlink_to(root / 'kernel/mm/vm-internal.h')
-    for name in ['vm-demand-private.h', 'vm-file-internal.h', 'vm-demand.c']:
+    for name in ['vm-demand-private.h', 'vm-file-internal.h', 'vm-demand.c', 'vm-io.c']:
         (tmp / name).symlink_to(root / 'kernel/mm' / name)
+    (tmp / 'kos/timer.h').write_text('''
+static uint64_t now_ms;
+static uint64_t timer_ms_gettime64(void) { return now_ms; }
+static void thd_sleep(unsigned ms) { now_ms += ms; }
+''')
+    (tmp / 'kos/workqueue.h').write_text('''
+typedef struct workqueue_job {
+    void (*cb)(struct workqueue *, struct workqueue_job *);
+} workqueue_job_t;
+typedef struct workqueue {
+    workqueue_job_t *job;
+    bool running, dead;
+} workqueue_t;
+typedef struct { bool queued, running, cancelling; } workqueue_job_info_t;
+static int workqueue_enqueue_ex(workqueue_t *q, workqueue_job_t *job) {
+    if(q->dead) { errno = ECANCELED; return -1; }
+    q->job = job;
+    return 0;
+}
+static int workqueue_job_get_info(workqueue_t *q, workqueue_job_t *job, workqueue_job_info_t *out) {
+    *out = (workqueue_job_info_t){q->job == job && !q->running, q->running, false};
+    return 0;
+}
+''')
     (tmp / 'kos/thread.h').write_text('''#pragma once
-typedef struct { void *stack; size_t stack_size; irq_context_t context; } kthread_t;
+#define THD_SERVICE_EXECUTOR 1
+typedef struct { void *stack; size_t stack_size; irq_context_t context; unsigned flags; } kthread_t;
 static _Thread_local kthread_t *thd_current;
 static _Thread_local uintptr_t test_demand_sp;
 static _Thread_local bool test_child_stack;

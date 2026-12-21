@@ -81,7 +81,7 @@ static bool demand_plan_reclaim(vm_file_t *f, size_t first, size_t count,
    FIFO from existing pages, including pages outside the requested range. */
 static int demand_plan(vm_demand_t *u, size_t *reclaim) {
     vm_file_t *f = u->file;
-    if(f->window || f->syncing)
+    if(f->window || f->syncing || f->job)
         return EBUSY;
     if(!f->device && u->count <= f->info.resident_limit)
         return demand_plan_reclaim(f, u->first, u->count, reclaim) ? 0 : EAGAIN;
@@ -96,6 +96,7 @@ static int demand_plan(vm_demand_t *u, size_t *reclaim) {
             u->resident[n++] = i;
     }
     assert(n == f->info.resident_pages);
+    u->next = n == f->info.resident_limit ? 0 : n;
     return 0;
 }
 
@@ -167,6 +168,8 @@ int vm_file_demand_begin(vm_file_t *f, size_t first, size_t count,
         error = EAGAIN;
     if(!error)
         error = demand_plan(u, &reclaim);
+    if(!error && !vm_pool_can_admit(f))
+        error = EAGAIN;
     {
         irq_disable_scoped();
         if(f->demand_error)
@@ -191,6 +194,7 @@ int vm_file_demand_begin(vm_file_t *f, size_t first, size_t count,
     /* The space mutex excludes pinning and eviction. Keep range scans and
        cache/TLB retirement out of the interrupt-masked critical section. */
     if(!error) {
+        vm_pool_admit(f);
         if(slots)
             f->window = u;
         else {
@@ -237,6 +241,7 @@ int vm_file_demand_end(vm_file_demand_t *u) {
         }
     }
     if(!busy) {
+        vm_pool_end(f);
         if(f->window)
             f->window = NULL;
         else {
@@ -279,6 +284,58 @@ bool vm_demand_defer(mmucontext_t *c, irq_t event, irq_context_t *frame,
     }
     return false;
 }
+
+/* One cursor names either the oldest frame or the next empty position.
+   A failed load leaves that position empty for a later checked retry. */
+static int window_make_room(vm_demand_t *u) {
+    vm_file_t *f = u->file;
+    if(f->info.resident_pages < f->info.resident_limit)
+        return 0;
+    size_t victim = u->resident[u->next];
+    if(vm_file_writeback_locked(f, victim) < 0)
+        return -1;
+    vm_file_evict_locked(f, victim);
+    return 0;
+}
+
+static void window_loaded(vm_demand_t *u, size_t page) {
+    u->resident[u->next] = page;
+    if(++u->next == u->file->info.resident_limit)
+        u->next = 0;
+}
+
+int vm_file_demand_prefault(vm_file_demand_t *u, size_t page) {
+    if(vm_caller() < 0)
+        return -1;
+    if(!u || page < u->first || page - u->first >= u->count || u->file->space->user)
+        return vm_error(EINVAL);
+    if(u->carrier != thd_current || !demand_stack(u, demand_sp()))
+        return vm_error(EPERM);
+    if(mmu_vm_context_matches(u->context, u->asid) < 0)
+        return -1;
+    vm_file_t *f = u->file;
+    if(mutex_lock(&f->space->mutex) < 0)
+        return -1;
+    int error = demand_admission_error(f);
+    if(!error && (u->state != VM_DP1_IDLE || f->info.loading_pages || f->syncing))
+        error = EBUSY;
+    if(error || f->region->pages[page].protection) {
+        mutex_unlock(&f->space->mutex);
+        return error ? vm_error(error) : 0;
+    }
+    u->state = VM_DP1_LOADING;
+    bool window = f->window == u;
+    if(window && window_make_room(u) < 0)
+        error = errno;
+    mutex_unlock(&f->space->mutex);
+    if(!error && vm_file_load(f, page, u, NULL, true) < 0)
+        error = errno;
+    if(window && !error)
+        window_loaded(u, page);
+    u->state = VM_DP1_IDLE;
+    return error ? vm_error(error) : 0;
+}
+
 int vm_demand_prepare(vm_demand_t *u) {
     if(vm_caller()<0) return -1;
     if(!u || u->carrier!=thd_current || u->state==VM_DP1_IDLE) return vm_error(EINVAL);
@@ -303,22 +360,11 @@ int vm_demand_prepare(vm_demand_t *u) {
             mutex_unlock(&f->space->mutex);
             continue;
         }
-        /* The exclusive reader owns the FIFO through the load. Retire
-           the oldest translation before allocating its replacement. */
-        if(!error && !wait && !ready && f->window == u) {
-            size_t index = f->info.resident_pages;
-            if(index == f->info.resident_limit) {
-                index = u->next;
-                if(vm_file_writeback_locked(f, u->resident[index]) < 0) {
-                    vm_demand_error(f, errno);
-                    mutex_unlock(&f->space->mutex);
-                    continue;
-                }
-                vm_file_evict_locked(f, u->resident[index]);
-                if(++u->next == f->info.resident_limit)
-                    u->next = 0;
-            }
-            u->resident[index] = u->page;
+        bool window = f->window == u;
+        if(!error && !wait && !ready && window && window_make_room(u) < 0) {
+            vm_demand_error(f, errno);
+            mutex_unlock(&f->space->mutex);
+            continue;
         }
         mutex_unlock(&f->space->mutex);
         if(wait) {
@@ -329,8 +375,12 @@ int vm_demand_prepare(vm_demand_t *u) {
         }
         if(error) return vm_error(error);
         if(ready) return 0;
-        if(vm_file_load(f, u->page, u) < 0 && errno != EBUSY)
-            vm_demand_error(f, errno);
+        if(vm_file_load(f, u->page, u, NULL, false) < 0) {
+            if(errno != EBUSY)
+                vm_demand_error(f, errno);
+        }
+        else if(window)
+            window_loaded(u, u->page);
     }
 }
 /* The process owns the saved frame and the full file range. The same
