@@ -8,6 +8,16 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — VM page capacity and background I/O
+
+- Reserve physical frames and software table capacity for pooled file
+  mappings. Reuse clean idle frames across files in the same space.
+- Add checked prefaults, sequential read-ahead, background sync and
+  bounded job waits. See the [VM manual](doc/manual/virtual.md#shared-page-capacity).
+- Reserve process paging capacity before entry and expose frame use,
+  evictions and writebacks to the KUI inspector. Rebuild kernel, addons
+  and consumers together for the expanded process snapshot.
+
 ## 2026-12-20 — libOVL resource banks
 
 - Add opt-in compact DCo@ v3 deployment, grouped object linking and generated

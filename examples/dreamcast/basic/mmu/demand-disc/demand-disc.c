@@ -105,6 +105,11 @@ static int check_large_view(vm_file_t *file) {
            (order[i] == 2 && data[SOURCE_BYTES] != 0))
             ok = false;
     }
+    /* Check a storage result before accessing a page that would otherwise
+       trigger an implicit fault. Only dereference after success. */
+    if(vm_file_demand_prefault(use, 2) < 0 ||
+       data[2 * PAGE_BYTES] != source_byte(SOURCE_OFFSET + 2 * PAGE_BYTES))
+        ok = false;
     if(vm_file_demand_end(use) < 0)
         arch_panic("Could not release the disc mapping");
     return ok ? 0 : -1;
@@ -130,7 +135,8 @@ static void *run_test(void *data) {
     if(!mmu_enabled() || check_translation(context) < 0)
         goto done;
     space = vm_space_create(context, (void *)arena, 3 * PAGE_BYTES);
-    if(!space || fs_iso9660_set_backend(FS_ISO9660_BACKEND_DIRECT) < 0)
+    if(!space || vm_space_set_page_pool(space, 1) < 0 ||
+            fs_iso9660_set_backend(FS_ISO9660_BACKEND_DIRECT) < 0)
         goto done;
     const vm_file_options_t options = {
         .requested = (void *)arena, .offset = SOURCE_OFFSET, .bytes = SOURCE_BYTES,
@@ -146,6 +152,12 @@ static void *run_test(void *data) {
     if(vm_file_page_query(file, 2, &tail) < 0 || tail.state != VM_FILE_ABSENT ||
             vm_file_evict(file, 0) < 0 || check_large_view(file) < 0)
         goto done;
+    vm_pager_stats_t stats;
+    if(vm_space_pager_query(space, &stats) < 0 || stats.frames != 1 ||
+       stats.used != 1 || stats.reserved || !stats.evictions || stats.load_errors)
+        goto done;
+    dbgio_printf("DP1DISC frames=%zu loads=%llu evictions=%llu\n", stats.frames,
+           (unsigned long long)stats.loads, (unsigned long long)stats.evictions);
     *result = EXIT_SUCCESS;
 
 done:

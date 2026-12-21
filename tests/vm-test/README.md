@@ -6,6 +6,13 @@ section, using the real public VM/MMU headers. Only VM's SH-4 SR read is replace
 MMIO/TLB/cache effects, allocation, IRQ state and KOS mutexes are host substitutes;
 pthread mutexes exercise real concurrent callers of the production VM code.
 
+The pooled tests deny new allocations after admission while rotating pages
+across MMU tables. They check cross-file reclaim, pinned capacity, checked
+read failure and retry, cancellation, timed waits and dirty flush retries.
+Queue shims separate callback return from queue retirement. The direct disc
+matrix also reads two consecutive pages using a real KOS workqueue and checks
+the pinned result and zero tail on target.
+
 The suite covers OCRAM/overflow/alignment admission, state/query runs and adjacent
 reservations, strict commitment, zeroing, partial-range protection, no-op cases,
 all backing and page-table allocation failures, rollback across table boundaries,

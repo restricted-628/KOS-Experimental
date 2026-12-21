@@ -628,6 +628,16 @@ resident limit retain the shared capacity guarantee. A larger range borrows
 the file exclusively and reuses its resident slots on demand. Both cases use
 the same loader, mapping, cancellation and retirement paths.
 
+### D19 milestone — bounded paging capacity and explicit recovery
+
+**2026-12-21.** Keep one pager. A kernel space may opt into a shared frame
+pool before file open. A paged user program reserves a private pool on
+launch. Retain the existing large-view replacement rules. Pressure across
+pooled files can take only clean idle frames. Checked prefaults and optional
+workqueue jobs report recoverable errors. A wait deadline never releases
+device ownership. Implicit kernel fault failure and the overlay paging
+deferral remain unchanged.
+
 ## D20 — Overlay build foundation and runtime boundary
 
 **Accepted build-time slice, 2026-10-20:** `utils/kos-overlay` describes a linked

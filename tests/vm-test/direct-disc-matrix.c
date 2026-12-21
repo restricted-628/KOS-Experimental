@@ -3,6 +3,7 @@
 #define main cold_example_main
 #include "../../examples/dreamcast/basic/mmu/demand-disc/demand-disc.c"
 #undef main
+#include <kos/workqueue.h>
 
 static struct {
     vm_file_t *file;
@@ -109,10 +110,27 @@ int main(void) {
     vm_file_options_t opt = {.requested=(void *)arena, .offset=SOURCE_OFFSET,
         .bytes=SOURCE_BYTES, .resident_limit=2, .budget_bytes=40000};
     vm_file_t *f;
-    if(!s || check_translation(c) < 0 ||
+    if(!s || check_translation(c) < 0 || vm_space_set_page_pool(s, 2) < 0 ||
        fs_iso9660_set_backend(FS_ISO9660_BACKEND_DIRECT) < 0 ||
        vm_file_open(s, "/cd/VM4DATA.BIN", &opt, &f) < 0) goto failed;
     if(!paired(f, false) || !paired(f, true)) goto failed;
+    workqueue_t *queue = workqueue_create();
+    vm_file_job_t *job;
+    vm_file_job_result_t result;
+    if(!queue || vm_file_prefetch_async(f, queue, 1, 2, &job) < 0 ||
+       vm_file_job_wait(job, 5000, &result) < 0 || result.error ||
+       result.completed != 2 || vm_file_job_destroy(job) < 0)
+        goto failed;
+    workqueue_destroy(queue);
+    vm_pin_t *pin;
+    const volatile unsigned char *bytes = (const volatile unsigned char *)arena;
+    if(vm_pin_acquire(s, (const void *)(arena + PAGE_BYTES), 2 * PAGE_BYTES,
+                      VM_PIN_READ, &pin) < 0 ||
+       bytes[PAGE_BYTES] != source_byte(SOURCE_OFFSET + PAGE_BYTES) ||
+       bytes[2 * PAGE_BYTES] != source_byte(SOURCE_OFFSET + 2 * PAGE_BYTES) ||
+       bytes[SOURCE_BYTES] || vm_pin_release(pin) < 0)
+        goto failed;
+    dbgio_write_str("DP1PAIR read-ahead=2 tail=1\n");
     int clean = 0;
     if(vm_file_close(f, &clean) || clean || vm_space_destroy(s)) goto failed;
     select_context(prev); mmu_context_destroy(c);

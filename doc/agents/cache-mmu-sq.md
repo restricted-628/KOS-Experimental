@@ -10,7 +10,8 @@ SH-4 cache/TLB maintenance, address aliases, page lifetime, OCRAM and SQ ownersh
 - `kernel/arch/dreamcast/kernel/cache.s`
 - `kernel/arch/dreamcast/kernel/cache_all.s`
 - `kernel/arch/dreamcast/kernel/mmu.c`
-- `kernel/mm/vm.c` and `include/kos/vm.h` — opt-in resident data ownership
+- `kernel/mm/vm.c` and `include/kos/vm.h` — resident VM, shared frame pool and file ownership
+- `kernel/mm/vm-demand.c`, `vm-io.c` and `vm-process.c` — demand recovery, optional workqueue I/O and private process paging
 - `kernel/arch/dreamcast/kernel/itlb.s`
 - `kernel/arch/dreamcast/hardware/sq.c`
 - `kernel/arch/dreamcast/include/arch/cache_range.h`

@@ -8,6 +8,8 @@ Start with the least complex mechanism that can describe the lifetime of the mem
 | --- | --- | --- |
 | Manage page tables directly | [MMU](../../kernel/arch/dreamcast/include/dc/mmu.h) | Mapping context and backing pages |
 | Reserve and commit a range | [Resident VM](../../include/kos/vm.h) | Space, committed pages and active pins |
+| Bound RAM across file mappings | [Page pool](#shared-page-capacity) | Space, active users and pinned pages |
+| Schedule sequential reads or writeback | [Background I/O](#background-io) | Workqueue, job and file through successful destroy |
 | Read an immutable disc-file range on demand | [Demand pager](#disc-backed-demand-paging) | File, admitted range and participating carrier |
 | Page writable data to reserved sectors | [Block backing](#writable-pages-and-anonymous-swap) | Device, exclusive range and carrier |
 | Run a private user program | [User processes](#user-processes) | Carrier and optional paging provider |
@@ -519,6 +521,63 @@ same underlying `/cd` source. It performs no filesystem mount drain. Host tests 
 with platform substitutes. Neither proves physical media/cache/DMA, device
 failure retirement, loader return or hardware timing.
 
+### Shared page capacity
+
+Configure a pool before opening the first file in a space. For example,
+`vm_space_set_page_pool(space, 16)` reserves 64 KiB in sixteen independent
+4 KiB frames plus bookkeeping. Check the return value. Zero disables pooling
+once all files have closed. Destroying the empty space frees the pool.
+Ordinary kernel mappings keep on-demand heap allocation unless the game opts in.
+
+- Each file still needs its own staging page, metadata and budget. A pooled
+  file pins software table capacity at open. Mapping an incoming page and
+  retiring a victim then need no new frame or second-level table allocation.
+  The VFS, block driver and caller can have separate allocation requirements.
+- A file's first demand admission holds its entire `resident_limit` in frames
+  until its last admission ends. Overlapping readers of one file share that
+  capacity. For example, limits of ten and eight cannot run concurrently in
+  sixteen frames. The second admission returns `EAGAIN` before evicting pages.
+  Retire the first reader or reduce a limit.
+- Pressure can reclaim clean, idle pages of other files in the same space.
+  The rotating scan gives recently loaded demand pages and explicit hits a
+  second chance. Ordinary TLB hits are invisible. A pinned, dirty, admitted,
+  loading, syncing or background-owned mapping cannot donate the affected
+  frames. Sync dirty pages explicitly when space is tight.
+- Never assume a previously prefetched address remains usable. Hold a read
+  pin or an admission. An exclusive window can replace its own pages, so
+  finish using each page before touching another that could evict it.
+
+`vm_space_pager_query()` copies current frame use, idle reserved frames,
+pool payload bytes, loads, evictions, cross-mapping reclaims, writebacks and
+load failures. Counters restart on successful pool configuration. Count the
+pool once when calculating physical memory use. A file's logical charge
+already includes its resident frames. Add allocator overhead separately.
+
+### Background I/O
+
+Use a game-owned `workqueue_t` with enough stack for the selected backend.
+Use an independent queue when unrelated work cannot wait on disc I/O. The
+adapter starts no threads. Queue one job per mapping outside a demand view.
+
+1. Call `vm_file_prefetch_async(file, queue, first, count, &job)` to read
+   consecutive pages. A range must fit the resident limit. Clean pages
+   outside that range can be evicted. To write and flush dirty pages after
+   demand use, call `vm_file_sync_async(file, queue, &job)` instead.
+2. Call `vm_file_job_poll(job, &result)` until it returns 1, or use
+   `vm_file_job_wait(job, milliseconds, &result)` on a different thread.
+   Wait success means the worker retired. Check `result.error` for storage
+   errors. `result.completed` counts the successful prefix, including
+   already resident or already clean pages.
+3. A wait timeout returns `ETIMEDOUT`. This bounds the caller's wait subject
+   to scheduling. It cannot interrupt a synchronous device operation. Request
+   cancellation with `vm_file_job_cancel()` to stop between pages. An active
+   transfer may publish or flush its current page. A queue stopped before
+   dispatch reports `ECANCELED`.
+4. Keep the queue and all backing resources live. Join other job users and
+   call `vm_file_job_destroy()`. Retry on `EBUSY`. Only a successful destroy
+   releases the file for demand admission, another job or close. Pin ready
+   pages before accessing them. A failed writeback leaves dirty data for retry.
+
 ### Disc-backed demand paging
 
 Use `<kos/vm.h>` and the normal kernel link. Rebuild the kernel and relink
@@ -565,9 +624,15 @@ Keep code, buffers, callbacks, synchronization, source and recovery dependencies
 resident. Use polled SCIF throughout. Avoid scheduler polling callbacks, locks
 needed for recovery, media or backend changes, context switches to another
 address space, forced thread destruction and global filesystem shutdown.
-The VM cannot enforce these application-wide lifetime rules. A failed admitted
-fault stops execution after I/O cleanup. Use prefetch when the game must
-recover from read errors. Paging covers immutable data only.
+The VM cannot enforce these application-wide lifetime rules. A failed implicit kernel fault stops execution after I/O cleanup.
+
+For recoverable storage errors inside a view, call
+`vm_file_demand_prefault(use, page)` **before** touching the address. Use
+the file-relative page number on the admitting thread. Only dereference
+after success. A failed read can leave the old page evicted, but a checked
+retry can refill the slot. Failed dirty writeback keeps its page. Cancellation
+and terminal errors from other readers still apply. For a bounded wait use
+background I/O before admission instead.
 
 The [disc example](../../examples/dreamcast/basic/mmu/demand-disc/README.md)
 exercises both cases with one resident slot. For emulation use a full MMU
@@ -645,7 +710,9 @@ returns in r0. `VM_SYS_GETPID` identifies the launch, `VM_SYS_YIELD` schedules,
 `VM_SYS_EXIT` returns the status from r4. Exit explicitly. There is no
 return trampoline, kernel pointer API, ELF loader or automatic time limit.
 
-Supply `image.paging` for one private demand range. Leave
+Supply `image.paging` for one private demand range. The process reserves
+its own pool of `resident_limit` frames before entry. Its frames stay private
+to that address space. Insufficient capacity fails launch. Leave
 `options.requested` null. Use either a direct ISO path or an exclusive
 scratch block device. The kernel saves the user frame, switches back to the
 carrier and calls the same page preparation and replacement code as kernel
@@ -661,7 +728,8 @@ KOSH applications opt in with `kosh_process_attach()` from
 binding, images and providers live through detach. `run` lists the registered
 images and `run name` launches one on the console thread. Duplex serial
 clients can invoke registered commands. KUI labels a process carrier
-`PROC` and shows its PID, ASID and page counts. The
+`PROC` and shows its PID, ASID, resident frame use,
+page loads, evictions and completed writebacks at the latest paging boundary. The
 [SH-4 regression](../../tests/vm-test/process.c) exercises this ABI.
 
 ### Executable reservations

@@ -11,7 +11,8 @@ The first dereference of each admitted range faults. The checks cover bytes,
 the final partial page and zero tail, preserved errno, refusal to evict during
 the use, and two automatic evictions under a one-page resident limit. A second
 pass admits three pages in one call and reads pages 0, 2, 1 and 0 with
-space for one resident page. The temporary translation preflight uses no
+one preallocated frame. A final checked prefault returns to page 2. Expect
+`DP1DISC frames=1 loads=8 evictions=7` before the pass marker. The temporary translation preflight uses no
 file data. Stack high-water includes setup.
 
 Use the [kernel VM contract](../../../../../doc/manual/virtual.md#disc-backed-demand-paging).
