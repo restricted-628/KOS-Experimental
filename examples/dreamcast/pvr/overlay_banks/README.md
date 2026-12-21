@@ -9,7 +9,7 @@ material table and the current VRAM handles.
 ## Build and run
 
 In a configured KOS shell, build the kernel and native addons including
-liblz4 and libPVR. From the SDK root run the following commands with GNU
+libLZ4 and libPVR. From the SDK root run the following commands with GNU
 Make 4.3 or newer.
 
 ```sh

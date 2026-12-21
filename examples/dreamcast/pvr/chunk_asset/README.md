@@ -71,7 +71,7 @@ that mismatch. The example relinks when its KOS or LZ4 archive changes.
 
 The service is an explicit example choice. The same asset can instead use the
 synchronous decoder or its manually stepped state, and applications that use
-raw assets create no worker thread or fiber and do not need to link `liblz4`.
+raw assets create no worker thread or fiber and do not need to link `libLZ4`.
 
 The generated frame has no dictionary. Shared dictionaries are optional and
 become useful mainly when many small, related model partitions are compressed

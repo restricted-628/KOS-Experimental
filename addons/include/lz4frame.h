@@ -1,1 +1,1 @@
-../liblz4/upstream/lib/lz4frame.h
+../libLZ4/upstream/lib/lz4frame.h

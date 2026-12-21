@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   addons/liblz4/lz4_block_service.c
+   addons/libLZ4/lz4_block_service.c
    Copyright (C) 2026 Joseph Black
 */
 

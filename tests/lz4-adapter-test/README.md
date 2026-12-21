@@ -95,7 +95,7 @@ logical operands in unchanged upstream LZ4; it does not require vendor edits.
 Build the addon and run this command at the SDK root.
 
 ```sh
-kos-cc -Wall -Wextra -Werror tests/lz4-adapter-test/dreamcast.c -o lz4-probe.elf -llz4
+kos-cc -Wall -Wextra -Werror tests/lz4-adapter-test/dreamcast.c -o lz4-probe.elf -lLZ4
 ```
 
 Capture serial output through `LZ4 RESULT PASS`. The probe builds and

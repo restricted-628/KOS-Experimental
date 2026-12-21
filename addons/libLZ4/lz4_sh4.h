@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
 
-   addons/liblz4/lz4_sh4.h
+   addons/libLZ4/lz4_sh4.h
    Dreamcast memory hooks for the pinned Block and HC codecs.
 */
 

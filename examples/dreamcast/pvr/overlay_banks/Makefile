@@ -22,7 +22,7 @@ overlay-banks-check.o: overlay-banks.c assets.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DBANK_CHECK_PIXELS -c $< -o $@
 overlay-banks.o: assets.h
 $(TARGET): $(OBJS) $(KOS_BASE)/addons/lib/dreamcast/libOVL.a $(KOS_BASE)/addons/lib/dreamcast/libPVR.a
-	kos-cc -o $@ $(OBJS) -lPVR -lOVL -llz4
+	kos-cc -o $@ $(OBJS) -lPVR -lOVL -lLZ4
 
 clean:
 	-rm -f overlay-banks.elf overlay-banks-check.elf overlay-banks.o overlay-banks-check.o assets.h $(BANKS)

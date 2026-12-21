@@ -6,7 +6,7 @@ Start with the final surface layout. The bytes on disc, the VRAM allocation and 
 
 ## From host file to renderable surface
 
-1. Cook the image with [libVQ](../../addons/libvq/README.md) or [pvrtex](../../utils/pvrtex). Record the format, dimensions, palette bank, mip chain and codebook size.
+1. Cook the image with [libVQ](../../addons/libVQ/README.md) or [pvrtex](../../utils/pvrtex). Record the format, dimensions, palette bank, mip chain and codebook size.
 2. Initialize a [surface](../../kernel/arch/dreamcast/include/dc/pvr/pvr_txr.h) or inspect a [texture archive](../../addons/include/dc/pvr_texture_archive.h) entry. Allocate VRAM using the destination layout's `byte_size`. Use a [managed heap](../../kernel/arch/dreamcast/include/dc/pvr/pvr_texture_heap.h) for movable allocations or a fixed reservation for predictable placement.
 3. Upload once. Publish a cache entry only after a successful upload. Keep indexed palettes valid for all draws sharing those entries.
 4. Bind the resolved surface, pin it for outstanding draws and wait for the last [render ticket](video.md) before eviction. When using a compact codebook, free the original allocation address.
@@ -110,7 +110,7 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
 
 ### Streaming a compressed archive to VRAM
 
-Wrap the finished PTX1 archive with the [KLS1 packer](../../addons/liblz4/README.md#seekable-assets).
+Wrap the finished PTX1 archive with the [KLS1 packer](../../addons/libLZ4/README.md#seekable-assets).
 Keep the original PTX1 when the extra compression saves too little space.
 The same range API works with a packed file or a sector-aligned AFS member.
 
@@ -119,7 +119,7 @@ make -C utils/lz4pack
 utils/lz4pack/lz4pack level.ptx level.kls
 ```
 
-Link `-llz4` and include `<kos/lz4_seek_iso.h>`. Open the stream on a
+Link `-lLZ4` and include `<kos/lz4_seek_iso.h>`. Open the stream on a
 dedicated ISO file description with the game's running block decoder.
 Use `lz4_seek_iso_read_at` as the PTX1 reader, the stream as context and
 `lz4_seek_iso_size(stream)` as the decoded length. Opening the directory
@@ -141,7 +141,7 @@ The [disc probe](../../tests/lz4-seek-test/texture.c) compares two uploads
 with VRAM readback. Encode two 256×256 images with `pvrtex-libvq -f rgb565`
 using the default twiddled layout, pack IDs 7 and 8 with `ptx.py`, then
 wrap the result as `level.kls`. Place this file in the disc root. Compile
-the probe with `kos-cc` and link with `-llz4`. Its two staging buffers and
+the probe with `kos-cc` and link with `-lLZ4`. Its two staging buffers and
 readback buffer belong to the probe. A game can reuse one staging buffer
 by waiting for upload retirement before starting another range.
 
@@ -321,7 +321,7 @@ address itself.
 tools should add this value to every local codebook index and write only the
 selected high-entry range.
 
-For generated textures, the optional [libVQ Dreamcast encoder](../../addons/libvq/README.md#dreamcast-encoder)
+For generated textures, the optional [libVQ Dreamcast encoder](../../addons/libVQ/README.md#dreamcast-encoder)
 returns the book and indices in main RAM. Pass `texture.codebook_bytes / 8`
 as the entry count to `pvr_txr_surface_alloc_vq()`. A padded book always
 uses 256 physical entries even if the encoder trained fewer. Upload

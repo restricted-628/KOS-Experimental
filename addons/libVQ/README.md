@@ -2,8 +2,8 @@
 
 Cook Dreamcast texture payloads on the host or use the optional
 [SH-4 encoder](#dreamcast-encoder) for generated content. Build host tools with
-`gmake -C addons/libvq` and test with `gmake -C addons/libvq test`.
-Include `vq_encode.h` and link with `libvq.a` and the math library.
+`gmake -C addons/libVQ` and test with `gmake -C addons/libVQ test`.
+Include `vq_encode.h` and link with `libVQ.a` and the math library.
 
 - `vq_encode_texture` takes RGBA8 images and returns a packed PVR payload
   and, for indexed formats, a separate palette. It supports uncompressed,
@@ -99,8 +99,8 @@ may choose different records from historical encoders.
 ## Dreamcast encoder
 
 With the KOS environment loaded, run
-`gmake -C addons/libvq dreamcast test-runtime.elf`. Add
-`-Iaddons/libvq` to your compile flags and link `addons/libvq/libvq-dc.a`
+`gmake -C addons/libVQ dreamcast test-runtime.elf`. Add
+`-Iaddons/libVQ` to your compile flags and link `addons/libVQ/libVQ-dc.a`
 after your objects. The archive exposes the runtime encoder, initializers,
 texture release and VQF helpers. See [test_runtime.c](test_runtime.c) for
 a complete encode, upload and readback. For a tightly packed 64×64 RGB
@@ -200,6 +200,6 @@ reports error from the packed direct-color VQ result.
 The alternate trainer uses a fixed refinement budget; the normal tool's
 quality parameter does not tune it. Grouped RGB is a library API, not a CLI
 mode. To check compact files against source pixels, run
-`python3 addons/libvq/texture_test.py utils/pvrtex/pvrtex-libvq`.
+`python3 addons/libVQ/texture_test.py utils/pvrtex/pvrtex-libvq`.
 To test full and compact PAL4/PAL8 files with generated or supplied mipmaps,
 run `python3 utils/pvrtex/approvaltest/pal-vq-mips.py utils/pvrtex/pvrtex-libvq`.

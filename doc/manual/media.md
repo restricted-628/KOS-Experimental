@@ -16,7 +16,7 @@ Start with the container, then choose a codec and finally the playback owner. An
 | Movie with optional ADX | [SFD](../../addons/libkosdec/libSFD/README.md) | Video decoding, presentation and optional synchronized audio |
 | TrueMotion 2X AVI | [TM2X](../../addons/libkosdec/libTM2X/README.md) | Video and optional Duck audio, disc or AFS input |
 | Experimental KVX movie | [KVX](../../addons/libkosdec/libKVX/README.md) | VQ video, bounded LZ4 blocks and Yamaha ADPCM |
-| Compressed data | [LZ4](../../addons/liblz4/README.md) | Block, Frame and [seekable file or AFS member reads](../../addons/liblz4/README.md#seekable-assets) |
+| Compressed data | [LZ4](../../addons/libLZ4/README.md) | Block, Frame and [seekable file or AFS member reads](../../addons/libLZ4/README.md#seekable-assets) |
 
 Build the selected [KOSdec components](../../addons/libkosdec/README.md) explicitly. The default component target builds ADX. Check the selected component's Makefile for its libraries and include path. The [kernel ADX API](../../kernel/arch/dreamcast/include/dc/sound/adx.h) and the KOSdec player have separate interfaces.
 

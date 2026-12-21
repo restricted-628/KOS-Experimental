@@ -1,7 +1,7 @@
 include ../Makefile.host-test
 include ../../utils/Makefile.host-lz4
 AFS = ../../addons/libkosdec/libAFS
-ROOT = ../../addons/liblz4
+ROOT = ../../addons/libLZ4
 CPPFLAGS += -Iinclude -I$(AFS)/include -I../lz4-adapter-test/include -I../pvr-chunk-model-test/include -I$(ROOT)
 CFLAGS += -O2 $(HOST_LZ4_WARNINGS)
 SOURCES = test.c $(AFS)/src/afs.c $(ROOT)/lz4_seek.c $(ROOT)/lz4_seek_iso.c \

@@ -42,8 +42,8 @@ SOURCES = pvr-model-convert.c pvr-scene-ir.c pvr-skeleton-ir.c \
           ../../addons/libPVR/src/pvr_chunk_animation_catalog.c \
           ../../addons/libPVR/src/pvr_lighting.c \
           ../../addons/libPVR/src/matrix_compose.c \
-          ../../addons/liblz4/pvr_chunk_asset_lz4.c \
-          ../../addons/liblz4/lz4_frame_direct.c \
+          ../../addons/libLZ4/pvr_chunk_asset_lz4.c \
+          ../../addons/libLZ4/lz4_frame_direct.c \
           $(LZ4_HOST_SOURCES) \
           ../pvrtex/stb_image_impl.c
 
@@ -51,7 +51,7 @@ SOURCES = pvr-model-convert.c pvr-scene-ir.c pvr-skeleton-ir.c \
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) $(LZ4_HOST_HEADERS) ../../addons/liblz4/lz4_frame_internal.h \
+$(TARGET): $(SOURCES) $(LZ4_HOST_HEADERS) ../../addons/libLZ4/lz4_frame_internal.h \
            pvr-uv-ir.h pvr-reference-ir.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 

@@ -8,6 +8,11 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Addon names
+
+- Build [libLZ4](addons/libLZ4/) and link with `-lLZ4`. [libVQ](addons/libVQ/) builds `libVQ.a` for host tools and
+  `libVQ-dc.a` for Dreamcast. The public headers and functions are unchanged.
+
 ## 2026-12-21 — Host model converter
 
 - Link the shared LZ4 frame decoder into `pvr-model-convert` and rebuild
@@ -27,7 +32,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Seekable LZ4 assets and fiber restart
 
-- Pack [independent KLS1 blocks](addons/liblz4/README.md#seekable-assets)
+- Pack [independent KLS1 blocks](addons/libLZ4/README.md#seekable-assets)
   with `utils/lz4pack`. Read decoded ranges from files or AFS members.
   The optional ISO reader overlaps G1 reads with the game's decoder service.
 - Reinitialize fiber TLS registration when a loader reenters the program
@@ -37,7 +42,7 @@ it is a historical index, not evidence that those changes passed tests.
 ## 2026-12-21 — LZ4 Frame memory and VMU payloads
 
 - Reuse caller-owned Frame scratch across queued jobs and decode eligible
-  independent blocks directly into final output. See [Frame paths](addons/liblz4/README.md#choosing-a-frame-path).
+  independent blocks directly into final output. See [Frame paths](addons/libLZ4/README.md#choosing-a-frame-path).
 - Check the decoded section CRC once in the synchronous Chunk loader path.
 - Add optional checksummed LZ4 Frame payloads for VMU packages and an
   in-memory [target probe](tests/lz4-adapter-test/README.md#target-probe).
@@ -47,7 +52,7 @@ it is a historical index, not evidence that those changes passed tests.
 - Launch static SH-4 ELF programs with demand-paged text on direct ISO.
 - Share pinned file pages across processes with optional private writes.
 - Add bounded [compressed RAM swap](doc/manual/virtual.md#compressed-ram-swap)
-  in liblz4. Flat programs keep their existing launch interface.
+  in libLZ4. Flat programs keep their existing launch interface.
 
 ## 2026-12-21 — VM page capacity and background I/O
 
@@ -109,10 +114,10 @@ it is a historical index, not evidence that those changes passed tests.
 - The grid example interleaves 1,024 triangles and recovers 16 strips at
   build time. The PCM2 format and runtime are unchanged.
 
-## 2026-12-20 — Dreamcast liblz4
+## 2026-12-20 — Dreamcast libLZ4
 
 - Inline small unaligned copies and use SH4ZAM for bulk memory operations
-  by default. Rebuild liblz4 and relink consumers. Set `LZ4_SH4ZAM_COPY=0`
+  by default. Rebuild libLZ4 and relink consumers. Set `LZ4_SH4ZAM_COPY=0`
   for the upstream codec memory operations and a smaller link.
 - Reuse encoder state across independent Block jobs. Keep linked Frame
   history in the caller's output and verify section CRCs with a shared
@@ -182,7 +187,7 @@ it is a historical index, not evidence that those changes passed tests.
   pvrtex tools. Existing encodes retain their default trainers.
 - Accept separate alpha planes for source images and supplied mip levels.
   Rebuild callers with the updated `vq_encode.h` and zero-initialize images.
-- Add an optional [Dreamcast encoder](addons/libvq/README.md#dreamcast-encoder)
+- Add an optional [Dreamcast encoder](addons/libVQ/README.md#dreamcast-encoder)
   for generated RGB565, ARGB1555 and ARGB4444 textures. It returns a
   main RAM payload for upload through the existing PVR surface API.
 
@@ -413,7 +418,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-16 — Reusable LZ4 Block services
 
-- [Encode and decode independent blocks](addons/liblz4/README.md#persistent-block-workers)
+- [Encode and decode independent blocks](addons/libLZ4/README.md#persistent-block-workers)
   on persistent fibers sharing an executor. Reuse encoder state and optional
   decoder scratch without allocating for each request.
 

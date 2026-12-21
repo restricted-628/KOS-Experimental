@@ -9,7 +9,7 @@
 /* Exercise the real service loop with an observable scheduler double. The
    private entry_started flag lets us model a completed start handshake; this
    is not a test of real fiber context switching or interrupt concurrency. */
-#include "../../addons/liblz4/pvr_chunk_asset_lz4_service.c"
+#include "../../addons/libLZ4/pvr_chunk_asset_lz4_service.c"
 
 unsigned test_irq_depth;
 static unsigned callbacks, previous_callbacks;

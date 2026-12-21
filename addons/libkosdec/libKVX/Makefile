@@ -6,7 +6,7 @@ HOST_LZ4 ?= -llz4
 SH_CC ?= kos-cc
 SH_AR ?= sh-elf-ar
 SH_CFLAGS ?= -O2
-VQDIR = ../../libvq
+VQDIR = ../../libVQ
 BASE = -std=gnu17 -Wall -Wextra -Werror -Iinclude -fno-fast-math -ffp-contract=off
 HOST = $(HOST_CC) $(BASE) $(HOST_FLAGS) $(CPPFLAGS)
 HEADERS = $(wildcard src/*.h include/kosdec/*.h tools/*.h)
@@ -14,10 +14,10 @@ ARCHIVE = $(BUILD)/libKVX.a
 .PHONY: host test sanitize sh4 example vq
 host: $(BUILD)/kvxenc $(BUILD)/kvxcheck
 vq:
-	$(MAKE) -C $(VQDIR) libvq.a
+	$(MAKE) -C $(VQDIR) libVQ.a
 $(BUILD)/kvxenc: tools/kvxenc.c $(HEADERS) Makefile vq
 	@mkdir -p $(@D)
-	$(HOST) -I$(VQDIR) $< $(VQDIR)/libvq.a $(HOST_LZ4) -lm -o $@
+	$(HOST) -I$(VQDIR) $< $(VQDIR)/libVQ.a $(HOST_LZ4) -lm -o $@
 $(BUILD)/kvxcheck: tools/kvxcheck.c $(HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(HOST) $< $(HOST_LZ4) -o $@
@@ -30,7 +30,7 @@ $(ARCHIVE): $(BUILD)/player.o $(BUILD)/disc.o
 	$(SH_AR) rcs $@.new $^
 	mv $@.new $@
 example: sh4
-	$(SH_CC) $(SH_CFLAGS) $(BASE) examples/play.c $(ARCHIVE) $(KOS_BASE)/addons/lib/dreamcast/liblz4.a -o $(BUILD)/play.elf
+	$(SH_CC) $(SH_CFLAGS) $(BASE) examples/play.c $(ARCHIVE) $(KOS_BASE)/addons/lib/dreamcast/libLZ4.a -o $(BUILD)/play.elf
 
 test: host $(BUILD)/kvxbank
 	python3 tests/bank.py $(BUILD)/kvxbank
@@ -59,4 +59,4 @@ $(BUILD)/libKVX-banked.a: $(BUILD)/banked/player.o $(BUILD)/banked/disc.o $(BUIL
 	$(SH_AR) rcs $@.new $^
 	mv $@.new $@
 $(BUILD)/play-banked.elf: examples/play.c $(BUILD)/libKVX-banked.a
-	$(SH_CC) $(SH_CFLAGS) $(BASE) $(BANK_FLAGS) $^ $(KOS_BASE)/addons/lib/dreamcast/liblz4.a -Wl,-Map,$@.map -o $@
+	$(SH_CC) $(SH_CFLAGS) $(BASE) $(BANK_FLAGS) $^ $(KOS_BASE)/addons/lib/dreamcast/libLZ4.a -Wl,-Map,$@.map -o $@

@@ -35,7 +35,7 @@ This wrapper returns one for a sample, zero for no controller and minus one for 
 3. For an asynchronous operation, retain request inputs, outputs and callback data. `vmufs_request_wait()` observes terminal storage status. `vmufs_request_wait_callback()` also covers callback delivery. Calling the latter on the callback dispatcher fails with `EDEADLK`. Call `vmufs_request_destroy()` only after the callback returns.
 4. When loading, pass the actual available byte count to `vmu_pkg_parse()`. A return of `-1` rejects the package. On success keep the backing bytes for as long as pointers into them are used.
 
-Games may opt into [LZ4 payloads](../../addons/liblz4/README.md#vmu-save-payloads)
+Games may opt into [LZ4 payloads](../../addons/libLZ4/README.md#vmu-save-payloads)
 before building a package. The package and VMUFS calls stay the same.
 
 See the [package example](../../examples/dreamcast/vmu/vmu_pkg) and [filesystem checks](../../examples/dreamcast/vmu/vmufs-safety). Check the example's write behavior before using a card containing saves. A successful replacement does not certify recovery from every interruption.

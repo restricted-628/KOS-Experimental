@@ -110,13 +110,13 @@ with `$KOS_OBJCOPY -O binary process.elf process.bin` and use the existing
 `examples/dreamcast/basic/mmu/resident-file/make-disc.py` fixture. Check for
 `User ISO read and protection PASS` as well. Neither variant writes a disk.
 
-For the full process fixture, build liblz4 and run from the SDK root
+For the full process fixture, build libLZ4 and run from the SDK root
 with the SH-4 toolchain on PATH. Use a fresh output directory.
 
 ```sh
 sh-elf-as --little --isa=sh4 -o program.o tests/vm-test/program.s
 sh-elf-ld -m shlelf -T tests/vm-test/program.ld program.o -o USER.ELF
-kos-cc -DTEST_DISC -DTEST_ELF -DTEST_LZ4 tests/vm-test/process.c -o process.elf -llz4 -lkosh -lconio
+kos-cc -DTEST_DISC -DTEST_ELF -DTEST_LZ4 tests/vm-test/process.c -o process.elf -lLZ4 -lkosh -lconio
 "$KOS_OBJCOPY" -O binary process.elf process.bin
 python3 examples/dreamcast/basic/mmu/resident-file/make-disc.py process.bin user-disc --program USER.ELF --scramble "$KOS_BASE/utils/scramble/scramble"
 ```

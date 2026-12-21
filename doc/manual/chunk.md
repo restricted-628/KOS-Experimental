@@ -426,11 +426,11 @@ STEP, LINEAR, and CUBICSPLINE TRS clips. Quaternion values are normalized
 while their derivative tangents remain unnormalized. Authored morph-weight
 channels use the separate `PMW1` instance-binding section described above.
 
-The optional `liblz4.a` addon provides full upstream LZ4 block, high-
+The optional `libLZ4.a` addon provides full upstream LZ4 block, high-
 compression, Frame, and xxHash APIs plus `pvr_chunk_asset_lz4_decode()`. The
 converter's `--emit-asset --lz4-vertices` mode emits one checksummed LZ4 Frame
 for the cold vertex partition while leaving the usually smaller polygon/state
-partition directly readable. Applications that never link `liblz4` retain the
+partition directly readable. Applications that never link `libLZ4` retain the
 raw-container path and pay no LZ4 code or runtime-memory cost.
 
 A dictionary is not required. It is most useful for many small related assets,
@@ -466,7 +466,7 @@ the final section CRC check. Both accept linked or dictionary frames via
 the general decoder.
 
 Default jobs allocate private scratch before submission. To bound queue
-memory, [give the service one scratch arena](../../addons/liblz4/README.md#choosing-a-frame-path)
+memory, [give the service one scratch arena](../../addons/libLZ4/README.md#choosing-a-frame-path)
 and prepare jobs with `pvr_chunk_asset_lz4_job_create_for_service()`.
 Steps allocate nothing on the heap. Normal service execution yields after
 completed, failed and cancelled jobs. Shutdown drains cancellations before

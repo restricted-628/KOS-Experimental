@@ -33,7 +33,7 @@ utils/pvr-model-convert/pvr-model-convert model.obj vertices.bin polygons.bin
 utils/pvr-model-inspect/pvr-model-inspect vertices.bin polygons.bin
 ```
 
-The inspector consumes the two raw streams. Use the [Chunk guide](../doc/manual/chunk.md) to load a packed model. For shared texture codebooks and other VQ options see [libVQ](../addons/libvq/README.md).
+The inspector consumes the two raw streams. Use the [Chunk guide](../doc/manual/chunk.md) to load a packed model. For shared texture codebooks and other VQ options see [libVQ](../addons/libVQ/README.md).
 
 ## Build and package
 

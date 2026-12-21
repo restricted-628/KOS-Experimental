@@ -653,7 +653,7 @@ deferral remain unchanged.
 ### D19 milestone — user images and compressed backing
 
 **2026-12-21.** Use the existing file pager for static user ELF text on
-direct ISO and the existing block swap path for optional liblz4 storage.
+direct ISO and the existing block swap path for optional libLZ4 storage.
 Share ready immutable file pages through pinned private-ASID mappings.
 Reserve bounded copy-on-write capacity before user entry. These are
 process and backing choices. D20 resident overlay policy stays unchanged.

@@ -790,7 +790,7 @@ A later read failure appears in `result.paging_error`.
 
 #### Compressed RAM swap
 
-Link `-llz4` and include [`<kos/vm_lz4.h>`](../../addons/include/kos/vm_lz4.h)
+Link `-lLZ4` and include [`<kos/vm_lz4.h>`](../../addons/include/kos/vm_lz4.h)
 to provide anonymous swap in RAM. For example, `vm_lz4_create(128, 262144)`
 allocates 128 logical page slots with 256 KiB for stored payloads. Check
 for `NULL`, then use `vm_lz4_device(store)` as `paging.swap` in a flat

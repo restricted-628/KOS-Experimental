@@ -2,8 +2,8 @@
 #DEBUGBUILD = true
 
 TARGET = pvrtex
-VQ_DIR = ../../addons/libvq
-VQ_LIB = $(VQ_DIR)/libvq.a
+VQ_DIR = ../../addons/libVQ
+VQ_LIB = $(VQ_DIR)/libVQ.a
 OBJS = stb_image_impl.o stb_image_write_impl.o optparse_impl.o dither.o palette.o \
 	file_common.o file_pvr.o file_pvm.o file_tex.o file_dctex.o pvr_texture_cli.o pvr_texture_decoder.o
 

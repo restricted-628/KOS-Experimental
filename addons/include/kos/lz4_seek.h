@@ -9,7 +9,7 @@
 
 __BEGIN_DECLS
 
-/** Seekable independent KLS1 blocks. Link -llz4. */
+/** Seekable independent KLS1 blocks. Link -lLZ4. */
 typedef struct lz4_seek lz4_seek_t;
 
 /** Read exactly bytes at an offset relative to this file or archive member.

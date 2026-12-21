@@ -17,14 +17,14 @@ The [aggregate Makefile](Makefile) discovers packages by `kos/$(KOS_ARCH).cnf`. 
 | [libkosh](libkosh/README.md) | Aggregate | Standalone shell and in-game dropdown |
 | [libOVL](libOVL/README.md) | Explicit | Resident overlay runtime |
 | [libkosutils](libkosutils/) | Aggregate | Image, spline and configuration helpers |
-| [liblz4](liblz4/README.md) | Aggregate | Compression, decoding and bounded services |
+| [libLZ4](libLZ4/README.md) | Aggregate | Compression, decoding and bounded services |
 | [libKUI](libKUI/README.md) | Aggregate | KallistiOS UI for windows, dialogs and controls |
 | [libnavi](libnavi/) | Aggregate | Navi flash and ATA support |
 | [libppp](libppp/) | Aggregate | Point-to-point networking |
 | [libpthread](libpthread/) | Aggregate | POSIX thread support |
 | [libsh4der](libsh4der/README.md) | Aggregate | CPU effects and rendering adapters |
 | [libsh4zam](libsh4zam/README.md) | Aggregate | SH-4 math and matrix operations |
-| [libvq](libvq/README.md) | Explicit | Host texture encoding and codebooks |
+| [libVQ](libVQ/README.md) | Explicit | Host texture encoding and codebooks |
 
 ## Add a library
 

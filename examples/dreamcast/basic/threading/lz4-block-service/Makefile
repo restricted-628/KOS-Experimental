@@ -8,8 +8,8 @@ all: $(TARGET)
 
 include $(KOS_BASE)/Makefile.rules
 
-$(TARGET): $(OBJS) $(KOS_BASE)/addons/lib/dreamcast/liblz4.a
-	kos-cc -o $@ $(OBJS) -llz4
+$(TARGET): $(OBJS) $(KOS_BASE)/addons/lib/dreamcast/libLZ4.a
+	kos-cc -o $@ $(OBJS) -lLZ4
 
 clean:
 	-rm -f $(OBJS) $(TARGET)

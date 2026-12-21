@@ -18,8 +18,8 @@ and rendering integration contracts.
 - Standalone PTX1 archives and AFS integration in `utils/pvrtex/ptx.py`,
   `dc/pvr_texture_archive.h` and [the archive guide](../manual/textures.md#standalone-ptx1-texture-archives)
 - `addons/libPVR/src/pvr_texture_residency.c`
-- `addons/liblz4` including [compressed VM swap](../manual/virtual.md#compressed-ram-swap)
-- [`addons/libvq`](../../addons/libvq/README.md) host and optional SH-4 encoders and the `utils/pvrtex` frontends
+- `addons/libLZ4` including [compressed VM swap](../manual/virtual.md#compressed-ram-swap)
+- [`addons/libVQ`](../../addons/libVQ/README.md) host and optional SH-4 encoders and the `utils/pvrtex` frontends
 - `utils/pvr-model-convert`
 - `utils/pvr-model-inspect`
 - `utils/pvr-cell-convert`
@@ -49,7 +49,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 Host test directories with inspected Makefile targets:
 
-- `gmake -C addons/libvq test` compares the runtime and host encoders.
+- `gmake -C addons/libVQ test` compares the runtime and host encoders.
 - `tests/pvr-chunk-asset-test` — candidate `make -C tests/pvr-chunk-asset-test test` in an assigned checkout.
 - `tests/pvr-chunk-resource-asset-test` — candidate `make -C tests/pvr-chunk-resource-asset-test test` in an assigned checkout.
 - `tests/pvr-chunk-texture-asset-test` — candidate `make -C tests/pvr-chunk-texture-asset-test test` in an assigned checkout.
@@ -60,7 +60,7 @@ Host test directories with inspected Makefile targets:
 
 Target/example directories (source the assigned checkout's environment and inspect its Makefile before building):
 
-- `gmake -C addons/libvq test-runtime.elf` builds the SH-4 encode and VRAM readback test.
+- `gmake -C addons/libVQ test-runtime.elf` builds the SH-4 encode and VRAM readback test.
 - `examples/dreamcast/pvr/chunk_asset`
 - `examples/dreamcast/pvr/chunk_asset_disc`
 - `examples/dreamcast/pvr/texture_residency`

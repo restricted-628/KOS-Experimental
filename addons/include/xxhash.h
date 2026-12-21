@@ -1,1 +1,1 @@
-../liblz4/upstream/lib/xxhash.h
+../libLZ4/upstream/lib/xxhash.h

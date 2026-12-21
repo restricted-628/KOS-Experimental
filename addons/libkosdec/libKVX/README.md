@@ -26,7 +26,7 @@ detail for fewer color errors. Playback is unchanged.
 The optional checker output is reconstructed YUV420p before PVR
 filtering, not a captured display.
 
-The example requires an initialized fork SDK with liblz4. It reads
+The example requires an initialized fork SDK with libLZ4. It reads
 `/cd/MOVIE.KVX` by default. START skips. After a path, select 0 (plain),
 1 (textured background with masked margins), 2 (three quads), or 3
 (background with two overlays). The overlays approximate a mild vertical
@@ -80,7 +80,7 @@ python3 tests/bank.py movie.kvx banked.kvx
 
 Use `play-banked.elf` with the repacked file at `/cd/MOVIE.KVX`. For a
 consumer, compile with `-DKVX_BANKED`, call `kvx_open_banked` in place of
-`kvx_open`, and link `libKVX-banked.a` before liblz4 and KOS. Do not mix
+`kvx_open`, and link `libKVX-banked.a` before libLZ4 and KOS. Do not mix
 player variants or link another gdstream object. The sample initializes
 direct-only streams with `snd_stream_init_ex(2,0)`. In a shared service,
 configure at least 16 KiB/channel if allocating a separation buffer.

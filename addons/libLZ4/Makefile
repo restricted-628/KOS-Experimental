@@ -5,7 +5,7 @@
 # Copyright (C) 2026 Joseph Black
 #
 
-TARGET = liblz4.a
+TARGET = libLZ4.a
 .DEFAULT_GOAL := defaultall
 
 LZ4_LIB = upstream/lib
@@ -27,7 +27,7 @@ OBJS = $(LZ4_OBJS) pvr_chunk_asset_lz4.o pvr_chunk_asset_lz4_service.o \
 
 ifeq ($(wildcard $(LZ4_LIB)/lz4.h),)
 ifneq ($(MAKECMDGOALS),clean)
-$(error LZ4 is missing. Run git submodule update --init addons/liblz4/upstream from the KOS root)
+$(error LZ4 is missing. Run git submodule update --init addons/libLZ4/upstream from the KOS root)
 endif
 endif
 

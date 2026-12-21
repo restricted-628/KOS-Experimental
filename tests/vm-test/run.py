@@ -186,7 +186,7 @@ static int mutex_destroy(mutex_t *m) { return pthread_mutex_destroy(m); }
     command += ['-DKOS_VM_DP1_HOST_TEST']
     if a.lz4:
         (tmp / 'kos/vm_lz4.h').symlink_to(root / 'addons/include/kos/vm_lz4.h')
-        lib = root / 'addons/liblz4'
+        lib = root / 'addons/libLZ4'
         command += ['-DTEST_LZ4', '-I' + str(lib / 'upstream/lib'),
                     str(lib / 'vm_lz4.c'), str(lib / 'upstream/lib/lz4.c')]
     print('COMPILE:', shlex.join(command), flush=True)

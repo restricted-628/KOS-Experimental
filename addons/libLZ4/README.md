@@ -1,11 +1,11 @@
-# Bundled LZ4
+# libLZ4
 
 KallistiOS builds LZ4 as the optional static archive
-`addons/lib/dreamcast/liblz4.a`. From the KOS root, initialize the pinned source
+`addons/lib/dreamcast/libLZ4.a`. From the KOS root, initialize the pinned source
 before building the addon or its host tools:
 
 ```sh
-git submodule update --init addons/liblz4/upstream
+git submodule update --init addons/libLZ4/upstream
 ```
 
 `upstream/` points to [lz4/lz4](https://github.com/lz4/lz4) at v1.11.1
@@ -129,7 +129,7 @@ the game's other services running.
 
 ### Synchronous reads
 
-Link `-llz4` and include [kos/lz4_seek.h](../include/kos/lz4_seek.h).
+Link `-lLZ4` and include [kos/lz4_seek.h](../include/kos/lz4_seek.h).
 Give `lz4_seek_open` a byte-positioned reader, context and exact packed
 length. It reads the header and index immediately. The callback must fill
 the requested span and return zero, or set errno and return -1. For example,
@@ -212,12 +212,12 @@ to 2048 bytes with zeros. Padding is outside the verified payload.
 
 Run `make -C tests/lz4-seek-test test` for the host round trips. For a disc
 probe, compile `tests/lz4-seek-test/dreamcast.c` with kos-cc and link with
-`-llz4`. Place a 4-byte to 256 KiB sample.bin and its sample.kls in the
+`-lLZ4`. Place a 4-byte to 256 KiB sample.bin and its sample.kls in the
 disc root. Look for `KLS1 PASS` on the serial console.
 
 ## VMU save payloads
 
-Include [`<kos/vmu_lz4.h>`](../include/kos/vmu_lz4.h) and link `-llz4`.
+Include [`<kos/vmu_lz4.h>`](../include/kos/vmu_lz4.h) and link `-lLZ4`.
 The game chooses this format for its own saves. Existing VMU packages
 retain their original interpretation.
 
@@ -241,7 +241,7 @@ format selection, version migration and all [media I/O](../../doc/manual/devices
 
 Use [the two-worker example](../../examples/dreamcast/basic/threading/lz4-block-service/lz4-block-service.c)
 for independent raw blocks. Include `<kos/lz4_block_service.h>` and link
-`-llz4`. This adapter is a separate archive member: plain LZ4 calls still
+`-lLZ4`. This adapter is a separate archive member: plain LZ4 calls still
 run synchronously without a service dependency.
 
 1. Before starting your executor, call `lz4_block_service_add()` once per
@@ -277,7 +277,7 @@ To compare against the upstream memory operations or minimize code size,
 rebuild the addon and relink your application.
 
 ```sh
-make -C addons/liblz4 LZ4_SH4ZAM_COPY=0
+make -C addons/libLZ4 LZ4_SH4ZAM_COPY=0
 ```
 
 Switching back to the default also requires a rebuild and relink. Neither

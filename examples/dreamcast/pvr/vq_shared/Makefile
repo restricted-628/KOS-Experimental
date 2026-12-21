@@ -2,7 +2,7 @@
 
 TARGET = vq-shared.elf
 OBJS = vq_shared.o shared_pack.o shared_dc.o
-VQ_DIR = ../../../../addons/libvq
+VQ_DIR = ../../../../addons/libVQ
 KOS_CFLAGS += -I$(VQ_DIR)
 
 .PHONY: all clean

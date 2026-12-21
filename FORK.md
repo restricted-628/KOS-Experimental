@@ -45,7 +45,7 @@ Use `master` for the integrated SDK. The [branch map](BRANCHES.md) describes ear
 - [GAPS/BBA/resident-loader ownership](doc/manual/transfer.md#gaps-bridge-ownership)
 - [Direct graphics math](doc/manual/geometry.md#direct-sh4zam-graphics-math)
 - [Affine skeleton integration](doc/manual/geometry.md#affine-skeletons)
-- [LZ4 memory and stepping contracts](addons/liblz4/README.md)
+- [LZ4 memory and stepping contracts](addons/libLZ4/README.md)
 
 ## Validation and contribution status
 

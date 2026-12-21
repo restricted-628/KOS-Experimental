@@ -7,7 +7,7 @@
 /** \file kos/lz4_block_service.h
     \brief Persistent encoder and decoder services for independent raw LZ4 blocks.
 
-    Link liblz4. Add one service per desired direction to the same unstarted
+    Link libLZ4. Add one service per desired direction to the same unstarted
     executor. Each turn handles one complete block, not a time slice. Bound
     block sizes and any postprocessing to suit the other services.
 */
