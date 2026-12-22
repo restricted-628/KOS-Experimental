@@ -17,6 +17,7 @@
 #include <kos/thread.h>
 #include <kos/timer.h>
 
+#include <kos/irq.h>
 #include "net_core.h"
 #include "net_ipv4.h"
 
@@ -56,6 +57,7 @@ typedef struct netarp {
     uint64_t            timestamp;
 
     struct net_pending *pending;
+    int pending_mode;
 } netarp_t;
 
 /* Define the list type */
@@ -70,8 +72,10 @@ struct netarp_list net_arp_cache = LIST_HEAD_INITIALIZER(0);
 /**************************************************************************/
 /* Cache management */
 
+static int arp_query(netif_t *nif, const uint8_t ip[4], int blocking);
+
 /* Garbage collect timed out entries */
-static int net_arp_gc(netif_t *nif) {
+static int net_arp_gc(netif_t *nif, int blocking) {
     netarp_t *a1, *a2;
     uint64_t now = timer_ms_gettime64();
 
@@ -96,7 +100,7 @@ static int net_arp_gc(netif_t *nif) {
             if(a1->mac[0] == 0 && a1->mac[1] == 0 && a1->mac[2] == 0 &&
                a1->mac[3] == 0 && a1->mac[4] == 0 && a1->mac[5] == 0 &&
                now > (a1->timestamp + 5 * 1000)) {
-                net_arp_query(nif, a1->ip);
+                arp_query(nif, a1->ip, blocking);
             }
         }
 
@@ -122,8 +126,8 @@ int net_arp_insert(netif_t *nif, const uint8_t mac[6], const uint8_t ip[4],
             cur->pending = NULL;
             if(p) {
                 ip_hdr_t *hdr = (ip_hdr_t *)p->packet;
-                net_ipv4_send_packet(nif, hdr, p->packet + sizeof(*hdr),
-                                     p->size - sizeof(*hdr));
+                net_ipv4_send_packet_mode(nif, hdr, p->packet + sizeof(*hdr),
+                                          p->size - sizeof(*hdr), cur->pending_mode);
                 net_pending_free(p);
             }
 
@@ -144,7 +148,7 @@ int net_arp_insert(netif_t *nif, const uint8_t mac[6], const uint8_t ip[4],
     LIST_INSERT_HEAD(&net_arp_cache, cur, ac_list);
 
     /* Garbage collect expired entries */
-    net_arp_gc(nif);
+    net_arp_gc(nif, NETIF_BLOCK);
 
     return 0;
 }
@@ -155,10 +159,16 @@ int net_arp_insert(netif_t *nif, const uint8_t mac[6], const uint8_t ip[4],
    will have arrived. */
 int net_arp_lookup(netif_t *nif, const uint8_t ip_in[4], uint8_t mac_out[6],
                    const ip_hdr_t *pkt, const uint8_t *data, int data_size) {
+    int rv = net_arp_lookup_mode(nif, ip_in, mac_out, pkt, data, data_size, NETIF_BLOCK);
+    return rv == NET_SOLICIT_FAILED ? -1 : rv;
+}
+
+int net_arp_lookup_mode(netif_t *nif, const uint8_t ip_in[4], uint8_t mac_out[6],
+                        const ip_hdr_t *pkt, const uint8_t *data, int data_size, int blocking) {
     netarp_t *cur;
 
     /* Garbage collect expired entries */
-    net_arp_gc(nif);
+    net_arp_gc(nif, blocking);
 
     /* Look for the entry */
     LIST_FOREACH(cur, &net_arp_cache, ac_list) {
@@ -196,12 +206,32 @@ int net_arp_lookup(netif_t *nif, const uint8_t ip_in[4], uint8_t mac_out[6],
         }
     }
 
+    struct net_pending *pending = cur->pending;
+    cur->pending_mode = blocking;
     LIST_INSERT_HEAD(&net_arp_cache, cur, ac_list);
 
-    /* Generate an ARP who-has packet */
-    net_arp_query(nif, ip_in);
+    /* A rejected solicitation must not retain a datagram for later delivery. */
+    if(arp_query(nif, ip_in, blocking) < 0) {
+        int error = errno;
+        /* The driver may have yielded. A concurrent reply can already
+           have consumed this packet, even before the send returned. */
+        {
+            irq_disable_scoped();
+            netarp_t *entry;
+            LIST_FOREACH(entry, &net_arp_cache, ac_list) {
+                if(entry == cur)
+                    break;
+            }
+            if(!entry || entry->pending != pending)
+                return -2;
+            LIST_REMOVE(entry, ac_list);
+        }
+        net_pending_free(pending);
+        free(cur);
+        errno = error;
+        return NET_SOLICIT_FAILED;
+    }
 
-    /* Return failure */
     memset(mac_out, 0, 6);
     return -2;
 }
@@ -294,6 +324,10 @@ int net_arp_input(netif_t *nif, const uint8_t *pkt_in, int len) {
 
 /* Generate an ARP who-has query on the given device */
 int net_arp_query(netif_t *nif, const uint8_t ip[4]) {
+    return arp_query(nif, ip, NETIF_BLOCK);
+}
+
+static int arp_query(netif_t *nif, const uint8_t ip[4], int blocking) {
     arp_pkt_t pkt_out;
     eth_hdr_t eth_hdr;
     alignas(32) uint8_t buf[sizeof(arp_pkt_t) + sizeof(eth_hdr_t)];
@@ -332,9 +366,7 @@ int net_arp_query(netif_t *nif, const uint8_t ip[4]) {
     memcpy(buf + sizeof(eth_hdr_t), &pkt_out, sizeof(arp_pkt_t));
 
     /* Send it away */
-    nif->if_tx(nif, buf, sizeof(eth_hdr_t) + sizeof(arp_pkt_t), NETIF_BLOCK);
-
-    return 0;
+    return net_tx_frame(nif, buf, sizeof(buf), blocking);
 }
 
 /*****************************************************************************/

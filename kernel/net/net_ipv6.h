@@ -65,4 +65,11 @@ extern const struct in6_addr in6addr_linklocal_allrouters;
 int net_ipv6_init(void);
 void net_ipv6_shutdown(void);
 
+int net_ipv6_send_mode(netif_t *net, const uint8_t *data, size_t data_size,
+                       int hop_limit, int tos, int proto, const struct in6_addr *src,
+                       const struct in6_addr *dst, int blocking);
+
+int net_ipv6_send_packet_mode(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
+                              size_t data_size, int blocking);
+
 #endif /* !__LOCAL_NET_IPV6_H */

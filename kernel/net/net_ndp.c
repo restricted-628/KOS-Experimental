@@ -14,6 +14,7 @@
 #include <kos/net.h>
 #include <kos/timer.h>
 
+#include <kos/irq.h>
 #include "net_core.h"
 #include "net_ipv6.h"
 #include "net_icmp6.h"
@@ -32,6 +33,7 @@ typedef struct ndp_entry {
     int                     state;
     uint8_t                 mac[6];
     struct net_pending *pending;
+    int pending_mode;
 } ndp_entry_t;
 
 LIST_HEAD(ndp_list, ndp_entry);
@@ -100,8 +102,8 @@ int net_ndp_insert(netif_t *net, const uint8_t mac[6], const struct in6_addr *ip
             i->pending = NULL;
             if(p) {
                 ipv6_hdr_t *hdr = (ipv6_hdr_t *)p->packet;
-                net_ipv6_send_packet(net, hdr, p->packet + sizeof(*hdr),
-                                     p->size - sizeof(*hdr));
+                net_ipv6_send_packet_mode(net, hdr, p->packet + sizeof(*hdr),
+                                          p->size - sizeof(*hdr), i->pending_mode);
                 net_pending_free(p);
             }
 
@@ -135,7 +137,7 @@ int net_ndp_insert(netif_t *net, const uint8_t mac[6], const struct in6_addr *ip
 }
 
 /* Set up and send a neighbor solicitation about the specified address */
-static void net_ndp_send_sol(netif_t *net, const struct in6_addr *ip) {
+static int net_ndp_send_sol(netif_t *net, const struct in6_addr *ip, int blocking) {
     struct in6_addr dst = *ip;
 
     /* Send to the solicited nodes multicast group for the specified addr */
@@ -149,11 +151,17 @@ static void net_ndp_send_sol(netif_t *net, const struct in6_addr *ip) {
     dst.s6_addr[11] = 0x01;
     dst.s6_addr[12] = 0xFF;
 
-    net_icmp6_send_nsol(net, &dst, ip, 0);
+    return net_icmp6_send_nsol_mode(net, &dst, ip, 0, blocking);
 }
 
 int net_ndp_lookup(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
                    const ipv6_hdr_t *pkt, const uint8_t *data, int data_size) {
+    int rv = net_ndp_lookup_mode(net, ip, mac_out, pkt, data, data_size, NETIF_BLOCK);
+    return rv == NET_SOLICIT_FAILED ? -1 : rv;
+}
+
+int net_ndp_lookup_mode(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
+                        const ipv6_hdr_t *pkt, const uint8_t *data, int data_size, int blocking) {
     ndp_entry_t *i;
     uint64_t now = timer_ms_gettime64();
 
@@ -168,7 +176,7 @@ int net_ndp_lookup(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
                 return -1;
             }
             else if(i->state == NDP_STATE_STALE) {
-                net_ndp_send_sol(net, ip);
+                net_ndp_send_sol(net, ip, blocking);
             }
 
             memcpy(mac_out, i->mac, 6);
@@ -194,9 +202,31 @@ int net_ndp_lookup(netif_t *net, const struct in6_addr *ip, uint8_t mac_out[6],
         }
     }
 
+    struct net_pending *pending = i->pending;
+    i->pending_mode = blocking;
     LIST_INSERT_HEAD(&ndp_cache, i, entry);
 
-    net_ndp_send_sol(net, ip);
+    /* A rejected solicitation must not retain a datagram for later delivery. */
+    if(net_ndp_send_sol(net, ip, blocking) < 0) {
+        int error = errno;
+        /* The driver may have yielded. A concurrent reply can already
+           have consumed this packet, even before the send returned. */
+        {
+            irq_disable_scoped();
+            ndp_entry_t *entry;
+            LIST_FOREACH(entry, &ndp_cache, entry) {
+                if(entry == i)
+                    break;
+            }
+            if(!entry || entry->pending != pending)
+                return -2;
+            LIST_REMOVE(entry, entry);
+        }
+        net_pending_free(pending);
+        free(i);
+        errno = error;
+        return NET_SOLICIT_FAILED;
+    }
 
     memset(mac_out, 0, 6);
     return -2;

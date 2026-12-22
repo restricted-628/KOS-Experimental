@@ -677,12 +677,23 @@ static int bba_can_tx(void *d) {
     return 1;
 }
 
+/* The caller owns exactly len bytes, including for unpadded ARP frames. */
+static void bba_tx_pio(const uint8_t *pkt, uintptr_t dest, size_t len) {
+    if(len >= 4)
+        g2_write_block_32((const uint32_t *)pkt, dest, len / 4);
+    if(len & 3) {
+        uint32_t tail = 0;
+        size_t offset = len & ~(size_t)3;
+        memcpy(&tail, pkt + offset, len - offset);
+        g2_write_32(dest + offset, tail);
+    }
+}
+
 /* Copy a large outbound frame into the current TX buffer with G2 DMA. Keep interrupts
    active until the transfer is complete */
 static bool bba_tx_dma(const uint8_t *pkt, int len) {
-    size_t total = __align_up(len, 4);
-    size_t aligned = __align_down(total, 32);
-    size_t remainder = total - aligned;
+    size_t aligned = __align_down(len, 32);
+    size_t remainder = len - aligned;
     int expected = 0;
 
     /* Take the single shared BBA DMA channel, if available. */
@@ -704,8 +715,7 @@ static bool bba_tx_dma(const uint8_t *pkt, int len) {
 
     if(remainder) {
         g2_fifo_wait();
-        g2_write_block_32((uint32_t *)(pkt + aligned),
-                          txdesc[rtl.cur_tx] + aligned, remainder >> 2);
+        bba_tx_pio(pkt + aligned, txdesc[rtl.cur_tx] + aligned, remainder);
     }
 
     irq_disable_scoped();
@@ -757,9 +767,10 @@ static int bba_rtx(const uint8_t *pkt, int len, int wait)
     assert(__is_aligned((uintptr_t)pkt, 32));
 
     /* Large frames go out via G2 DMA when the channel is free. Interrupt
-       context, small frames, or a channel busy with RX fall back to PIO. */
-    if(irq_inside_int() || len < DMA_THRESHOLD || !bba_tx_dma(pkt, len))
-        g2_write_block_32((uint32_t *)pkt, txdesc[rtl.cur_tx], (len + 3) >> 2);
+       context and nonblocking sends must not wait for DMA completion. */
+    if(wait == BBA_TX_NOWAIT || irq_inside_int() || len < DMA_THRESHOLD ||
+       !bba_tx_dma(pkt, len))
+        bba_tx_pio(pkt, txdesc[rtl.cur_tx], len);
 
     /* All packets must be at least 60 bytes, pad them with null bytes if
        they are not already of an appropriate size. */
@@ -780,6 +791,11 @@ static int bba_rtx(const uint8_t *pkt, int len, int wait)
 int bba_tx(const uint8_t *pkt, int len, int wait) {
     int res;
 
+    if(!pkt || len <= 0 || len > TX_BUFFER_LEN) {
+        errno = EINVAL;
+        return BBA_TX_ERROR;
+    }
+
     irq_mask_t state = irq_disable();
     if(atomic_load(&bba_stopping)) {
         irq_restore(state);
@@ -789,7 +805,8 @@ int bba_tx(const uint8_t *pkt, int len, int wait) {
     ++tx_users;
     irq_restore(state);
 
-    if(__is_defined(TX_SEMA) && sem_wait_irqsafe(&tx_sema))
+    if(__is_defined(TX_SEMA) && (wait == BBA_TX_NOWAIT ?
+            sem_trywait(&tx_sema) : sem_wait_irqsafe(&tx_sema)))
         res = BBA_TX_AGAIN;
     else {
         res = bba_rtx(pkt, len, wait);
@@ -1208,10 +1225,10 @@ static int bba_if_tx(netif_t *self, const uint8_t *data, int len, int blocking) 
     if(!(bba_if.flags & NETIF_RUNNING))
         return -1;
 
-    if(bba_tx(data, len, blocking) != BBA_TX_OK)
-        return -1;
-
-    return 0;
+    int rc = bba_tx(data, len, blocking);
+    if(rc == BBA_TX_AGAIN)
+        return NETIF_TX_AGAIN;
+    return rc == BBA_TX_OK ? NETIF_TX_OK : NETIF_TX_ERROR;
 }
 
 /* We'll auto-commit for now */

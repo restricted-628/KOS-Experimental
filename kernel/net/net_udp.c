@@ -95,7 +95,7 @@ static net_udp_stats_t udp_stats = { 0 };
 static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
                             const struct sockaddr_in6 *dst, const uint8_t *data,
                             size_t size, bool loop, int hops, int tos,
-                            uint32_t iflags, int proto, uint16_t cscov);
+                            uint32_t iflags, int proto, uint16_t cscov, int blocking);
 
 static int net_udp_accept(net_socket_t *hnd, struct sockaddr *addr,
                           socklen_t *addr_len) {
@@ -470,8 +470,6 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
     uint16_t cscov;
     struct sockaddr_in6 local_addr;
 
-    (void)flags;
-
     if(mutex_lock_irqsafe(&udp_mutex))
         return -1;
 
@@ -566,6 +564,8 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
 
     local_addr = udpsock->local_addr;
     loop = udpsock->group_loop;
+    int blocking = ((flags & MSG_DONTWAIT) || (udpsock->flags & FS_SOCKET_NONBLOCK))
+                   ? NETIF_NOBLOCK : NETIF_BLOCK;
     iflags = udpsock->int_flags;
     hops = net_is_group(&realaddr6.sin6_addr) ? udpsock->group_hops : udpsock->hop_limit;
     proto = udpsock->proto;
@@ -575,7 +575,7 @@ static ssize_t net_udp_sendto(net_socket_t *hnd, const void *message,
 
     return net_udp_send_raw(NULL, &local_addr, &realaddr6,
                             (const uint8_t *)message, length, loop, hops, tos,
-                            iflags, proto, cscov);
+                            iflags, proto, cscov, blocking);
 err:
     mutex_unlock(&udp_mutex);
     return -1;
@@ -1537,7 +1537,7 @@ bad_size:
 static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
                             const struct sockaddr_in6 *dst, const uint8_t *data,
                             size_t size, bool loop, int hops, int tos,
-                            uint32_t iflags, int proto, uint16_t cscov) {
+                            uint32_t iflags, int proto, uint16_t cscov, int blocking) {
     bool v4 = IN6_IS_ADDR_V4MAPPED(&dst->sin6_addr);
     if(size > UINT16_MAX - sizeof(udp_hdr_t) - (v4 ? sizeof(ip_hdr_t) : 0)) {
         errno = EMSGSIZE;
@@ -1617,8 +1617,11 @@ static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
     }
 
     /* Pass everything off to the network layer to do the rest. */
-    err = 0;
-    if(multicast && loop) {
+    /* Admit the wire copy first. A retry must not duplicate local delivery. */
+    bool wire = !multicast || (hops && net != &net_loop_if);
+    err = wire ? net_ipv6_send_mode(net, buf, size, hops, tos, proto,
+                                   &srcaddr, &dst->sin6_addr, blocking) : 0;
+    if(!err && multicast && loop) {
         /* Use the bounded, deferred loopback queue. No socket locks held. */
         if(v4) {
             ip_hdr_t ip = { .version_ihl = 0x45, .protocol = proto,
@@ -1634,9 +1637,9 @@ static int net_udp_send_raw(netif_t *net, const struct sockaddr_in6 *src,
                 .src_addr = srcaddr, .dst_addr = dst->sin6_addr };
             err = net_loop_send(&ip, sizeof(ip), buf, size);
         }
+        if(wire)
+            err = 0; /* The interface already accepted this datagram. */
     }
-    if(!multicast || (hops && net != &net_loop_if))
-        err = net_ipv6_send(net, buf, size, hops, tos, proto, &srcaddr, &dst->sin6_addr);
     if(buf != local)
         free(buf);
 

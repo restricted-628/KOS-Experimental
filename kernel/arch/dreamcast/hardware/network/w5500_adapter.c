@@ -11,6 +11,7 @@
 #include <stdalign.h>
 
 #include <kos/net.h>
+#include "tx_queue.h"
 #include <kos/thread.h>
 #include <kos/dbglog.h>
 
@@ -290,15 +291,14 @@ static void w5500_write_buf(uint8_t block, uint16_t addr, uint8_t *buf, uint16_t
 }
 
 static uint16_t w5500_read_reg16_safe(uint8_t block, uint16_t addr) {
-    uint16_t val = 0, val1 = 0;
-
-    do {
-        val1 = w5500_read_reg16(block, addr);
-        if(val1 != 0) {
-            val = w5500_read_reg16(block, addr);
-        }
-    } while(val != val1);
-    return val;
+    /* Continually changing FIFO counts must not pin a worker during stop.
+       Treat an unstable reading as no space/data until the next poll. */
+    for(unsigned i = 0; i < 8; ++i) {
+        uint16_t val = w5500_read_reg16(block, addr);
+        if(!val || val == w5500_read_reg16(block, addr))
+            return val;
+    }
+    return 0;
 }
 
 static int w5500_exec_cmd(uint8_t block, uint8_t cmd) {
@@ -355,6 +355,8 @@ static int w5500_wait_link(bool check_hw) {
             link_status = false;
             dbglog(DBG_INFO, "w5500: Link down\n");
         }
+        if(!check_hw)
+            return -1;
         thd_sleep(50);
     } while(i++ < 200);
 
@@ -469,10 +471,8 @@ static int w5500_hw_init(void) {
 }
 
 /* Transmission */
-static int w5500_tx(const uint8_t *pkt, int len, int blocking) {
+static int w5500_tx(const uint8_t *pkt, int len) {
     uint16_t fsr, wr_ptr;
-
-    (void)blocking;
 
     /* Check PHY Link */
     if(w5500_wait_link(false) != 0) {
@@ -482,8 +482,7 @@ static int w5500_tx(const uint8_t *pkt, int len, int blocking) {
     /* Check Free Size */
     fsr = w5500_read_reg16_safe(W5500_S0_REG_BLOCK, Sn_TX_FSR);
     if(fsr < len) {
-        dbglog(DBG_ERROR, "w5500: TX buffer full\n");
-        return -1;
+        return NETIF_TX_AGAIN;
     }
 
     /* Write Data */
@@ -621,6 +620,8 @@ static int w5500_if_init(netif_t *self) {
     return 0;
 }
 
+static eth_tx_queue_t tx_queue = ETH_TX_INITIALIZER(w5500_tx);
+
 static int w5500_if_start(netif_t *self) {
     if(!(self->flags & NETIF_INITIALIZED))
         return -1;
@@ -633,10 +634,13 @@ static int w5500_if_start(netif_t *self) {
         return -1;
     }
 
+    if(eth_tx_open(&tx_queue) < 0)
+        return -1;
     if(w5500_use_thread) {
         w5500_rx_exit = false;
         w5500_rx_thread = thd_create(0, w5500_rx_func, (void *)self);
         if(!w5500_rx_thread) {
+            eth_tx_close(&tx_queue);
             dbglog(DBG_ERROR, "w5500: unable to create RX thread\n");
             return -1;
         }
@@ -651,9 +655,12 @@ static int w5500_if_stop(netif_t *self) {
     if(!(self->flags & NETIF_RUNNING))
         return 0;
 
+    if(eth_tx_close(&tx_queue) < 0)
+        return -1;
     if(w5500_use_thread) {
         w5500_rx_exit = true;
-        thd_join(w5500_rx_thread, NULL);
+        if(thd_join(w5500_rx_thread, NULL) < 0)
+            return -1;
         w5500_rx_thread = NULL;
     }
 
@@ -662,8 +669,8 @@ static int w5500_if_stop(netif_t *self) {
 }
 
 static int w5500_if_shutdown(netif_t *self) {
-    if(self->flags & NETIF_RUNNING)
-        w5500_if_stop(self);
+    if((self->flags & NETIF_RUNNING) && w5500_if_stop(self) < 0)
+        return -1;
 
     w5500_write_reg(W5500_COMMON_BLOCK, W5500_MR, MR_RST);
     spi_shutdown();
@@ -676,10 +683,7 @@ static int w5500_if_tx(netif_t *self, const uint8_t *data, int len, int blocking
     if(!(self->flags & NETIF_RUNNING))
         return NETIF_TX_ERROR;
 
-    if(w5500_tx(data, len, blocking) < 0)
-        return NETIF_TX_ERROR;
-
-    return NETIF_TX_OK;
+    return eth_tx_submit(&tx_queue, data, len, blocking);
 }
 
 static void w5500_update_mac_filter(netif_t *self) {
@@ -858,7 +862,8 @@ int w5500_adapter_init(const uint8_t *mac_addr, bool use_thread) {
 
 int w5500_adapter_shutdown(void) {
     if(w5500_registered) {
-        w5500_if_shutdown(&w5500_if);
+        if(w5500_if_shutdown(&w5500_if) < 0)
+            return -1;
         w5500_registered = false;
     }
     return 0;

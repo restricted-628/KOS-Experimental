@@ -44,6 +44,15 @@ static int conn_rv = 0;
 static uint8_t ppp_recvbuf[PPP_MRU + 4];
 static size_t ppp_recvbuf_len;
 
+/* Nonblocking IP output belongs to the PPP thread. It shares the existing
+   recursive protocol mutex and drains one frame per receive/timer pass. */
+enum { PPP_TX_SLOTS = 4 };
+static struct {
+    uint16_t len;
+    uint8_t data[PPP_MRU];
+} pending[PPP_TX_SLOTS];
+static unsigned tx_head, tx_count;
+
 TAILQ_HEAD(ppp_proto_list, ppp_proto);
 static struct ppp_proto_list protocols = TAILQ_HEAD_INITIALIZER(protocols);
 
@@ -60,14 +69,14 @@ static inline void set_accm_bit(uint32_t *accm, uint8_t bit) {
     int pos1 = bit >> 5;
     int pos2 = bit & 0x1F;
 
-    accm[pos1] |= (1 << pos2);
+    accm[pos1] |= (1u << pos2);
 }
 
 static inline int check_accm_bit(uint32_t *accm, uint8_t bit) {
     int pos1 = bit >> 5;
     int pos2 = bit & 0x1F;
 
-    return accm[pos1] & (1 << pos2);
+    return accm[pos1] & (1u << pos2);
 }
 
 int ppp_send(const uint8_t *data, size_t len, uint16_t proto) {
@@ -123,7 +132,8 @@ int ppp_send(const uint8_t *data, size_t len, uint16_t proto) {
     fcs = (fcs >> 8) ^ fcstab[(fcs ^ ADDRESS_FIELD) & 0xFF];
     fcs = (fcs >> 8) ^ fcstab[(fcs ^ CONTROL_FIELD) & 0xFF];
 
-    ppp_state.device->tx(ppp_state.device, tmp, i, 0);
+    if(ppp_state.device->tx(ppp_state.device, tmp, i, 0) < 0)
+        goto failed;
 
     /* Next deal with the PPP protocol field. */
     i = 0;
@@ -147,19 +157,21 @@ int ppp_send(const uint8_t *data, size_t len, uint16_t proto) {
     fcs = (fcs >> 8) ^ fcstab[(fcs ^ ((uint8_t)(proto >> 8))) & 0xFF];
     fcs = (fcs >> 8) ^ fcstab[(fcs ^ ((uint8_t)proto)) & 0xFF];
 
-    ppp_state.device->tx(ppp_state.device, tmp, i, 0);
+    if(ppp_state.device->tx(ppp_state.device, tmp, i, 0) < 0)
+        goto failed;
 
     /* Deal with the data now. */
     for(j = 0; j < len; ++j) {
         if(check_accm_bit(ppp_state.out_accm, data[j])) {
             /* Send everything up to this point. */
-            if(run_len)
-                ppp_state.device->tx(ppp_state.device, run_start, run_len, 0);
+            if(run_len && ppp_state.device->tx(ppp_state.device, run_start, run_len, 0) < 0)
+                goto failed;
 
             /* Escape the current byte and send it. */
             tmp[0] = ESCAPE_CHAR;
             tmp[1] = data[j] ^ 0x20;
-            ppp_state.device->tx(ppp_state.device, tmp, 2, 0);
+            if(ppp_state.device->tx(ppp_state.device, tmp, 2, 0) < 0)
+                goto failed;
 
             /* Restart the run counter. */
             run_start = data + j + 1;
@@ -173,8 +185,8 @@ int ppp_send(const uint8_t *data, size_t len, uint16_t proto) {
     }
 
     /* Send anything left over. */
-    if(run_len)
-        ppp_state.device->tx(ppp_state.device, run_start, run_len, 0);
+    if(run_len && ppp_state.device->tx(ppp_state.device, run_start, run_len, 0) < 0)
+        goto failed;
 
     /* Finish up with the FCS and tack it onto the end along with an extra flag
        sequence to mark the end of the packet. */
@@ -199,12 +211,17 @@ int ppp_send(const uint8_t *data, size_t len, uint16_t proto) {
 
     tmp[i++] = FLAG_SEQUENCE;
 
-    ppp_state.device->tx(ppp_state.device, tmp, i, PPP_TX_END_OF_PKT);
+    if(ppp_state.device->tx(ppp_state.device, tmp, i, PPP_TX_END_OF_PKT) < 0)
+        goto failed;
 
     /* Clean up, we're done. */
     mutex_unlock(&mutex);
 
     return 0;
+
+failed:
+    mutex_unlock(&mutex);
+    return -1;
 }
 
 static int ppp_input(void) {
@@ -254,6 +271,22 @@ void *ppp_main(void *arg) {
     /* Loop as long as the link is open. */
     while(ppp_state.phase != PPP_PHASE_DEAD) {
         mutex_lock(&mutex);
+
+        if(!ppp_state.initted) {
+            mutex_unlock(&mutex);
+            break;
+        }
+        if(tx_count && ppp_state.phase == PPP_PHASE_NETWORK) {
+            int rc = ppp_send(pending[tx_head].data, pending[tx_head].len,
+                              PPP_PROTOCOL_IPv4);
+            tx_head = (tx_head + 1) % PPP_TX_SLOTS;
+            --tx_count;
+            if(rc < 0) {
+                _ppp_enter_phase(PPP_PHASE_DEAD);
+                mutex_unlock(&mutex);
+                break;
+            }
+        }
 
         /* Check if there's any data waiting for us on the device. */
         if(!(cur = data = ppp_state.device->rx(ppp_state.device, &data_len))) {
@@ -514,6 +547,8 @@ int _ppp_enter_phase(int phase) {
        that's not all that important... Probably. */
     old = ppp_state.phase;
     ppp_state.phase = phase;
+    if(phase != PPP_PHASE_NETWORK)
+        tx_head = tx_count = 0;
 
     /* Let each protocol know, if they care to monitor phase transitions. */
     if(phase != old) {
@@ -588,11 +623,28 @@ static int ppp_if_shutdown(netif_t *self) {
 }
 
 static int ppp_if_tx(netif_t *self, const uint8_t *data, int len, int blocking) {
-    (void)self;
-    (void)blocking;
+    /* Only IPCP is negotiated. Never tag native IPv6 as IPv4. */
+    if(!data || len < 20 || len > self->mtu || len > PPP_MRU || (data[0] >> 4) != 4)
+        return NETIF_TX_ERROR;
+    if(blocking)
+        return ppp_send(data, len, PPP_PROTOCOL_IPv4);
 
-    /* XXXX: Support protocols other than IPv4 here... */
-    return ppp_send(data, len, PPP_PROTOCOL_IPv4);
+    if(mutex_trylock(&mutex))
+        return NETIF_TX_AGAIN;
+    int rc;
+    if(!ppp_state.initted || !ppp_state.device || ppp_state.phase != PPP_PHASE_NETWORK)
+        rc = NETIF_TX_ERROR;
+    else if(tx_count == PPP_TX_SLOTS)
+        rc = NETIF_TX_AGAIN;
+    else {
+        unsigned pos = (tx_head + tx_count) % PPP_TX_SLOTS;
+        memcpy(pending[pos].data, data, len);
+        pending[pos].len = len;
+        ++tx_count;
+        rc = NETIF_TX_OK;
+    }
+    mutex_unlock(&mutex);
+    return rc;
 }
 
 static int ppp_if_set_flags(netif_t *self, uint32_t flags_and, uint32_t flags_or) {
@@ -687,10 +739,8 @@ int ppp_shutdown(void) {
     ppp_protocol_t *i, *next;
 
     /* If we're in an int, it's ok if we can't lock */
-    if(irq_inside_int())
-        mutex_trylock(&mutex);
-    else
-        mutex_lock(&mutex);
+    if(mutex_lock_irqsafe(&mutex))
+        return -1;
 
     if(!ppp_state.initted) {
         mutex_unlock(&mutex);
@@ -711,6 +761,7 @@ int ppp_shutdown(void) {
     }
 
     /* XXXX: Do real cleanup... */
+    tx_head = tx_count = 0;
     ppp_state.initted = 0;
 
     net_unreg_device(&ppp_if);

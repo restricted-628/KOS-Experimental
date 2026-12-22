@@ -12,6 +12,7 @@
 
 __BEGIN_DECLS
 
+#include <errno.h>
 #include <kos/workqueue.h>
 #include <kos/net.h>
 #include <netinet/in.h>
@@ -61,6 +62,24 @@ static inline bool net_loop_destination(const struct in6_addr *addr) {
 void __poll_socket_event(uintptr_t key, short event);
 
 extern workqueue_t *net_wq;
+
+/* Keep a temporary lack of TX space distinct from a failed interface. */
+static inline int net_tx_frame(netif_t *net, const uint8_t *frame, int size, int blocking) {
+    int rc = net->if_tx(net, frame, size, blocking);
+    if(rc >= 0)
+        return 0;
+    errno = rc == NETIF_TX_AGAIN ? EAGAIN : ENETDOWN;
+    return -1;
+}
+
+/* Private lookup result. Preserve the solicitation's errno on failure. */
+#define NET_SOLICIT_FAILED (-4)
+int net_arp_lookup_mode(netif_t *net, const uint8_t ip[4], uint8_t mac[6],
+                        const ip_hdr_t *pkt, const uint8_t *data, int size, int blocking);
+int net_ndp_lookup_mode(netif_t *net, const struct in6_addr *ip, uint8_t mac[6],
+                        const ipv6_hdr_t *pkt, const uint8_t *data, int size, int blocking);
+int net_icmp6_send_nsol_mode(netif_t *net, const struct in6_addr *dst,
+                             const struct in6_addr *target, int dupdet, int blocking);
 
 __END_DECLS
 

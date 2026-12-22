@@ -14,6 +14,7 @@
 #include <kos/timer.h>
 #include <kos/dbglog.h>
 
+#include <errno.h>
 #include "net_core.h"
 #include "net_icmp6.h"
 #include "net_ipv6.h"
@@ -550,6 +551,11 @@ int net_icmp6_send_echo(netif_t *net, const struct in6_addr *dst, uint16_t ident
 /* Send a Neighbor Solicitation packet on the specified device */
 int net_icmp6_send_nsol(netif_t *net, const struct in6_addr *dst,
                         const struct in6_addr *target, int dupdet) {
+    return net_icmp6_send_nsol_mode(net, dst, target, dupdet, NETIF_BLOCK);
+}
+
+int net_icmp6_send_nsol_mode(netif_t *net, const struct in6_addr *dst,
+                             const struct in6_addr *target, int dupdet, int blocking) {
     icmp6_neighbor_sol_t *pkt;
     icmp6_nsol_lladdr_t *ll;
     uint8_t databuf[sizeof(icmp6_neighbor_sol_t) + sizeof(icmp6_nsol_lladdr_t)];
@@ -566,6 +572,7 @@ int net_icmp6_send_nsol(netif_t *net, const struct in6_addr *dst,
     /* If we don't have a link-local address and we're not doing duplicate
        detection, bail out now. */
     if(!net->ip6_lladdr.__s6_addr.__s6_addr8[0] && !dupdet) {
+        errno = EADDRNOTAVAIL;
         return -1;
     }
 
@@ -606,7 +613,7 @@ int net_icmp6_send_nsol(netif_t *net, const struct in6_addr *dst,
     cs = net_ipv6_checksum_pseudo(&src, dst, size, IPV6_HDR_ICMP);
     pkt->checksum = net_ipv4_checksum(databuf, size, cs);
 
-    return net_ipv6_send(net, databuf, size, 255, 0, IPV6_HDR_ICMP, &src, dst);
+    return net_ipv6_send_mode(net, databuf, size, 255, 0, IPV6_HDR_ICMP, &src, dst, blocking);
 }
 
 /* Send a Neighbor Advertisement packet on the specified device */

@@ -67,6 +67,11 @@ static int __pure is_in_network(netif_t *net, const struct in6_addr *ip) {
 /* Send a packet on the specified network adapter */
 int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
                          size_t data_size) {
+    return net_ipv6_send_packet_mode(net, hdr, data, data_size, NETIF_BLOCK);
+}
+
+int net_ipv6_send_packet_mode(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
+                              size_t data_size, int blocking) {
     struct in6_addr dst = hdr->dst_addr;
     if(IN6_IS_ADDR_LOOPBACK(&dst)) {
         int rv = net_loop_send(hdr, sizeof(*hdr), data, data_size);
@@ -107,10 +112,11 @@ int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
             dst = net->ip6_gateway;
         }
 
-        err = net_ndp_lookup(net, &dst, dst_mac, hdr, data, data_size);
+        err = net_ndp_lookup_mode(net, &dst, dst_mac, hdr, data, data_size, blocking);
 
         if(err < 0 && err != -2) {
-            errno = err == -3 ? ENOBUFS : ENETUNREACH;
+            if(err != NET_SOLICIT_FAILED)
+                errno = err == -3 ? ENOBUFS : (blocking ? ENETUNREACH : EAGAIN);
             ++ipv6_stats.pkt_send_failed;
             return -1;
         }
@@ -162,9 +168,8 @@ int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
         }
         if(length)
             memcpy(pkt + head, data + offset, length);
-        if(net->if_tx(net, pkt, head + length, NETIF_BLOCK) < 0) {
+        if(net_tx_frame(net, pkt, head + length, blocking) < 0) {
             ++ipv6_stats.pkt_send_failed;
-            errno = ENETDOWN;
             return -1;
         }
         ++ipv6_stats.pkt_sent;
@@ -176,6 +181,12 @@ int net_ipv6_send_packet(netif_t *net, ipv6_hdr_t *hdr, const uint8_t *data,
 int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
                   int hop_limit, int tos, int proto, const struct in6_addr *src,
                   const struct in6_addr *dst) {
+    return net_ipv6_send_mode(net, data, data_size, hop_limit, tos, proto, src, dst, NETIF_BLOCK);
+}
+
+int net_ipv6_send_mode(netif_t *net, const uint8_t *data, size_t data_size,
+                       int hop_limit, int tos, int proto, const struct in6_addr *src,
+                       const struct in6_addr *dst, int blocking) {
     ipv6_hdr_t hdr;
 
     if(data_size > UINT16_MAX) {
@@ -212,9 +223,9 @@ int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
        send function to do the rest. Note that only V4-mapped addresses are
        supported here (::ffff:x.y.z.w) */
     if(IN6_IS_ADDR_V4MAPPED(src) && IN6_IS_ADDR_V4MAPPED(dst)) {
-        return net_ipv4_send(net, data, data_size, -1, hop_limit, tos, proto,
+        return net_ipv4_send_mode(net, data, data_size, -1, hop_limit, tos, proto,
                              src->__s6_addr.__s6_addr32[3],
-                             dst->__s6_addr.__s6_addr32[3]);
+                             dst->__s6_addr.__s6_addr32[3], blocking);
     }
     else if(IN6_IS_ADDR_V4MAPPED(src) || IN6_IS_ADDR_V4MAPPED(dst) ||
             IN6_IS_ADDR_V4COMPAT(src) || IN6_IS_ADDR_V4COMPAT(dst)) {
@@ -230,7 +241,7 @@ int net_ipv6_send(netif_t *net, const uint8_t *data, size_t data_size,
     hdr.src_addr = *src;
     hdr.dst_addr = *dst;
 
-    return net_ipv6_send_packet(net, &hdr, data, data_size);
+    return net_ipv6_send_packet_mode(net, &hdr, data, data_size, blocking);
 }
 
 int net_ipv6_input(netif_t *src, const uint8_t *pkt, size_t pktsize,

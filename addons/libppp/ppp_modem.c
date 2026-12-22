@@ -4,10 +4,12 @@
    Copyright (C) 2014 Lawrence Sebald
 */
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 
 #include <kos/dbglog.h>
+#include <kos/irq.h>
 #include <kos/thread.h>
 
 #include <arch/timer.h>
@@ -38,10 +40,28 @@ static int ppp_modem_tx(ppp_device_t *self, const uint8_t *data, size_t len,
     (void)self;
     (void)flags;
 
-    /* As long as we have something to send, do so. */
+    /* A zero write can mean either a full FIFO or lost carrier. Bound
+       the time without progress, even when the carrier stays asserted. */
+    uint64_t stalled = 0;
     while(done < len) {
-        /* FIXME: This will loop infinitely if modem_write_data always fails */
-        done += modem_write_data((unsigned char *)data + done, (int)len - done);
+        int n = modem_write_data((unsigned char *)data + done, (int)(len - done));
+        if(n > 0) {
+            done += n;
+            stalled = 0;
+            continue;
+        }
+        if(n < 0 || !modem_is_connected()) {
+            errno = ENETDOWN;
+            return -1;
+        }
+        uint64_t now = timer_ms_gettime64();
+        if(!stalled)
+            stalled = now + 5000;
+        if(now >= stalled || irq_inside_int()) {
+            errno = irq_inside_int() ? EWOULDBLOCK : ETIMEDOUT;
+            return -1;
+        }
+        thd_sleep(1);
     }
 
     return 0;

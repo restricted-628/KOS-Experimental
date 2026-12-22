@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Nonblocking UDP transmission
+
+- [Keep a game loop moving when an interface is busy](doc/manual/network.md#socket-deadlines-and-errors).
+  UDP and UDP-Lite preserve nonblocking sends through IPv4 and IPv6.
+  The BBA checks transmit availability immediately. LAN, W5500 and PPP
+  copy queued frames before returning to the caller.
+- Stop PPP writes on device errors or loss of modem carrier. Bound a stalled
+  modem write to five seconds without progress.
+
 ## 2026-12-21 — Addon names
 
 - Build [libMP](addons/libMP/) and [libLZ4](addons/libLZ4/) and link with

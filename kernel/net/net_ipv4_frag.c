@@ -175,7 +175,7 @@ discard:
 /* IPv4 fragmentation procedure. This is basically a direct implementation of
    the example IP fragmentation procedure on pages 26-27 of RFC 791. */
 int net_ipv4_frag_send(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
-                       size_t size) {
+                       size_t size, int blocking) {
     int ihl = (hdr->version_ihl & 0x0f) << 2;
     if(!net)
         net = net_default_dev;
@@ -185,7 +185,7 @@ int net_ipv4_frag_send(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
     }
     size_t mtu = net->mtu - ihl;
     if(size <= mtu)
-        return net_ipv4_send_packet(net, hdr, data, size);
+        return net_ipv4_send_packet_mode(net, hdr, data, size, blocking);
     if(ihl != sizeof(*hdr) || mtu < 8 || (ntohs(hdr->flags_frag_offs) & 0x4000)) {
         errno = EMSGSIZE;
         return -1;
@@ -203,7 +203,7 @@ int net_ipv4_frag_send(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         piece.length = htons(ihl + count);
         piece.checksum = 0;
         piece.checksum = net_ipv4_checksum((uint8_t *)&piece, ihl, 0);
-        if(net_ipv4_send_packet(net, &piece, data + offset, count) < 0)
+        if(net_ipv4_send_packet_mode(net, &piece, data + offset, count, blocking) < 0)
             return -1;
         offset += count;
     }

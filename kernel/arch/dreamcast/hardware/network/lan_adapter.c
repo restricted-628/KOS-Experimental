@@ -20,6 +20,7 @@
 #include <kos/dbglog.h>
 #include <kos/irq.h>
 #include <kos/net.h>
+#include "tx_queue.h"
 #include <kos/thread.h>
 
 /*
@@ -472,10 +473,8 @@ static int total_pkts_rx = 0, total_pkts_tx = 0;
 /* Transmit a packet */
 /* Note that it's technically possible to queue up more than one packet
    at a time for transmission, but this is the simple way. */
-static int la_tx(const uint8_t *pkt, int len, int blocking) {
-    int i, timeout;
-
-    (void)blocking;
+static int la_tx(const uint8_t *pkt, int len) {
+    int i, timeout, bytes = len;
 
     assert_msg(la_started == LA_RUNNING, "la_tx called out of sequence");
 
@@ -487,10 +486,10 @@ static int la_tx(const uint8_t *pkt, int len, int blocking) {
 
     if(timeout == 0) {
         dbglog(DBG_ERROR, "la_tx timed out waiting for previous tx\n");
-        return 0;
+        return NETIF_TX_AGAIN;
     }
 
-    /* Is the length less than the minimum? */
+    /* Keep the adapter's existing minimum without reading beyond the caller. */
     if(len < 0x60)
         len = 0x60;
 
@@ -499,8 +498,10 @@ static int la_tx(const uint8_t *pkt, int len, int blocking) {
     la_write(BMPR8, (len & 0xff00) >> 8);
 
     /* Write the packet */
-    for(i = 0; i < len; i++)
+    for(i = 0; i < bytes; i++)
         la_write(BMPR8, pkt[i]);
+    for(; i < len; i++)
+        la_write(BMPR8, 0);
 
     /* Start the transmitter */
     thd_sleep(2);
@@ -508,7 +509,7 @@ static int la_tx(const uint8_t *pkt, int len, int blocking) {
 
     total_pkts_tx++;
 
-    return 1;
+    return NETIF_TX_OK;
 }
 
 static unsigned char current_pkt[1514];
@@ -620,10 +621,14 @@ static int la_if_init(netif_t *self) {
     return 0;
 }
 
+static eth_tx_queue_t tx_queue = ETH_TX_INITIALIZER(la_tx);
+
 static int la_if_shutdown(netif_t *self) {
     if(!(self->flags & NETIF_INITIALIZED))
         return 0;
 
+    if(eth_tx_close(&tx_queue) < 0)
+        return -1;
     la_hw_shutdown();
 
     self->flags &= ~(NETIF_DETECTED | NETIF_INITIALIZED | NETIF_RUNNING);
@@ -639,6 +644,8 @@ static int la_if_start(netif_t *self) {
        of a delay, but 2 seconds certainly is not. Give it 4 seconds, just in
        case its in a bad mood this run. */
     thd_sleep(4000);
+    if(eth_tx_open(&tx_queue) < 0)
+        return -1;
 
     self->flags |= NETIF_RUNNING;
 
@@ -652,6 +659,8 @@ static int la_if_stop(netif_t *self) {
     if(!(self->flags & NETIF_RUNNING))
         return -1;
 
+    if(eth_tx_close(&tx_queue) < 0)
+        return -1;
     self->flags &= ~NETIF_RUNNING;
 
     if(la_started == LA_RUNNING)
@@ -664,10 +673,7 @@ static int la_if_tx(netif_t *self, const uint8_t *data, int len, int blocking) {
     if(!(self->flags & NETIF_RUNNING))
         return NETIF_TX_ERROR;
 
-    if(la_tx(data, len, blocking) != 1)
-        return NETIF_TX_ERROR;
-
-    return NETIF_TX_OK;
+    return eth_tx_submit(&tx_queue, data, len, blocking);
 }
 
 /* We'll auto-commit for now */
@@ -811,6 +817,5 @@ int la_init(void) {
 
 /* Shutdown */
 int la_shutdown(void) {
-    la_if_shutdown(&la_if);
-    return 0;
+    return la_if_shutdown(&la_if);
 }

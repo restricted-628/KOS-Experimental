@@ -5,7 +5,7 @@
 #
 
 # Various network devices
-OBJS = broadband_adapter.o lan_adapter.o w5500_adapter.o
+OBJS = broadband_adapter.o lan_adapter.o w5500_adapter.o tx_queue.o
 
 SUBDIRS =
 

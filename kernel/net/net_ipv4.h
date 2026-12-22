@@ -45,10 +45,16 @@ uint16_t __pure net_ipv4_checksum_pseudo(in_addr_t src, in_addr_t dst, uint8_t p
 
 /* In net_ipv4_frag.c */
 int net_ipv4_frag_send(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
-                       size_t size);
+                       size_t size, int blocking);
 int net_ipv4_reassemble(netif_t *net, const ip_hdr_t *hdr, const uint8_t *data,
                         size_t size);
 int net_ipv4_frag_init(void);
 void net_ipv4_frag_shutdown(void);
+
+int net_ipv4_send_mode(netif_t *net, const uint8_t *data, size_t size, int id, int ttl,
+                       int tos, int proto, uint32_t src, uint32_t dst, int blocking);
+
+int net_ipv4_send_packet_mode(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
+                              size_t size, int blocking);
 
 #endif /* __LOCAL_NET_IPV4_H */

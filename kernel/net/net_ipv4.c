@@ -57,6 +57,11 @@ static int __pure is_broadcast(const uint8_t dest[4], const uint8_t bc[4]) {
 /* Send a packet on the specified network adapter */
 int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
                          size_t size) {
+    return net_ipv4_send_packet_mode(net, hdr, data, size, NETIF_BLOCK);
+}
+
+int net_ipv4_send_packet_mode(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
+                              size_t size, int blocking) {
     if((ntohl(hdr->dest) >> 24) == 127) {
         int rv = net_loop_send(hdr, (hdr->version_ihl & 15) * 4, data, size);
         if(!rv)
@@ -104,10 +109,11 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         /* Get our destination's MAC address. If we do not have the MAC address
            cached, return a distinguished error to the upper-level protocol so
            that it can decide what to do. */
-        err = net_arp_lookup(net, dest_ip, dest_mac, hdr, data, size);
+        err = net_arp_lookup_mode(net, dest_ip, dest_mac, hdr, data, size, blocking);
 
         if(err < 0 && err != -2) {
-            errno = err == -3 ? ENOBUFS : ENETUNREACH;
+            if(err != NET_SOLICIT_FAILED)
+                errno = err == -3 ? ENOBUFS : (blocking ? ENETUNREACH : EAGAIN);
             ++ipv4_stats.pkt_send_failed;
             return -1;
         }
@@ -124,7 +130,7 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
         return -1;
     }
     if(size + ihl > (size_t)net->mtu)
-        return net_ipv4_frag_send(net, hdr, data, size);
+        return net_ipv4_frag_send(net, hdr, data, size, blocking);
 
     size_t link = eth ? sizeof(eth_hdr_t) : 0;
     alignas(32) uint8_t pkt[link + ihl + size];
@@ -138,9 +144,8 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
     memcpy(pkt + link, hdr, ihl);
     if(size)
         memcpy(pkt + link + ihl, data, size);
-    if(net->if_tx(net, pkt, sizeof(pkt), NETIF_BLOCK) < 0) {
+    if(net_tx_frame(net, pkt, sizeof(pkt), blocking) < 0) {
         ++ipv4_stats.pkt_send_failed;
-        errno = ENETDOWN;
         return -1;
     }
     ++ipv4_stats.pkt_sent;
@@ -149,6 +154,11 @@ int net_ipv4_send_packet(netif_t *net, ip_hdr_t *hdr, const uint8_t *data,
 
 int net_ipv4_send(netif_t *net, const uint8_t *data, size_t size, int id, int ttl,
                   int tos, int proto, uint32_t src, uint32_t dst) {
+    return net_ipv4_send_mode(net, data, size, id, ttl, tos, proto, src, dst, NETIF_BLOCK);
+}
+
+int net_ipv4_send_mode(netif_t *net, const uint8_t *data, size_t size, int id, int ttl,
+                       int tos, int proto, uint32_t src, uint32_t dst, int blocking) {
     ip_hdr_t hdr;
 
     if(size > UINT16_MAX - sizeof(hdr)) {
@@ -182,7 +192,7 @@ int net_ipv4_send(netif_t *net, const uint8_t *data, size_t size, int id, int tt
 
     hdr.checksum = net_ipv4_checksum((uint8_t *)&hdr, sizeof(ip_hdr_t), 0);
 
-    return net_ipv4_send_packet(net, &hdr, data, size);
+    return net_ipv4_send_packet_mode(net, &hdr, data, size, blocking);
 }
 
 int net_ipv4_send_inplace(netif_t *net, uint8_t *frame, size_t size, int id,

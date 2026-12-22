@@ -37,6 +37,8 @@
 #define RT_INT_TX_OK 2
 #define RT_INT_LINK_CHANGE 4
 #define RT_INT_RXBUF_OVERFLOW 8
+#define TX_BUFFER_LEN 2048
+#define BBA_TX_NOWAIT 0
 #define BBA_TX_ERROR -1
 #define BBA_TX_AGAIN -2
 #define __is_defined(x) 1
@@ -124,6 +126,8 @@ static int bba_hw_shutdown(void) { ++hw_calls;return -1; }
 static int bba_rxbuf_alloc(void) { return alloc_fail?-1:0; }
 static void bba_rxbuf_free(void) { ++freed; }
 static void set_ipv6_lladdr(void) { }
+static bool tx_busy;
+static int sem_trywait(int *s) { (void)s;return tx_busy ? -1 : 0; }
 static int sem_wait_irqsafe(int *s) { (void)s;return 0; }
 static void sem_signal(int *s) { (void)s; }
 static int bba_rtx(const uint8_t *p,int n,int wait) { (void)p;(void)n;(void)wait;return 0; }
@@ -207,6 +211,13 @@ int main(void) {
     reset();CHECK(bba_if_stop(&bba_if)==0);create_fail=true;CHECK(bba_if_start(&bba_if)<0&&bba_stopping&&!rx_worker);create_fail=false;CHECK(bba_if_start(&bba_if)==0);
     reset();CHECK(bba_if_stop(&bba_if)==0);poll_fail=true;CHECK(bba_if_start(&bba_if)<0&&bba_stopping&&!rx_worker);
     reset();bba_if.flags=0;rx_worker=NULL;alloc_fail=true;CHECK(bba_if_init(&bba_if)<0&&bba_hw_retained&&!bba_lifecycle_busy&&!freed);
+    reset();
+    CHECK(bba_tx(packet, -1, 0)==BBA_TX_ERROR && tx_users==0);
+    CHECK(bba_tx(packet, TX_BUFFER_LEN+1, 0)==BBA_TX_ERROR && tx_users==0);
+    tx_busy=true;
+    CHECK(bba_tx(packet,12,0)==BBA_TX_AGAIN && tx_users==0);
+    CHECK(bba_tx(packet,12,1)==0 && tx_users==0);
+    tx_busy=false;
     reset();bba_stopping=true;CHECK(bba_tx(packet,12,0)==BBA_TX_ERROR&&tx_users==0);
     reset();current=&worker_thread;bba_rx_worker(NULL);CHECK(delivered==1&&rxout==rxin);
     reset();CHECK(bba_init()<0&&rx_worker==&worker&&!sem_inits); /* live registration retained */

@@ -27,6 +27,16 @@ Use `shutdown(fd, SHUT_RD)` to wake blocked UDP readers. Join socket users and c
 
 Set `SO_RCVTIMEO` and `SO_SNDTIMEO` at `SOL_SOCKET` with a `struct timeval`. Zero disables the application timeout. Positive fractions round up to a millisecond. A blocked receive, accept or TCP send returns `-1` with `EWOULDBLOCK` on expiry if no bytes are available. A partial transfer can return a positive count. UDP has no socket send queue to wait on. These deadlines do not cancel a packet already handed to the interface.
 
+For a game loop, pass `MSG_DONTWAIT` to `sendto()` or set `O_NONBLOCK` on the UDP socket. On `EAGAIN` or `EWOULDBLOCK`, retry on a later tick. `ENOBUFS` indicates local buffer pressure. A hard interface failure returns `ENETDOWN`. A successful send means the stack accepted the datagram. It can still be waiting for address resolution or transmission.
+
+Keep time-sensitive messages within one link frame. With a 1500-byte MTU, allow at most 1472 bytes of UDP payload for ordinary IPv4 or 1452 for IPv6 without extension headers. Use the negotiated MTU for PPP. Each fragment competes for transmit space separately. A busy interface can reject a later fragment after earlier fragments have left the machine.
+
+| Interface | Nonblocking UDP output |
+|---|---|
+| BBA | Checks the link, transmit semaphore and descriptor without sleeping. Uses PIO so the caller never waits for completion of a G2 DMA copy. Blocking sends retain the DMA path. |
+| LAN adapter and W5500 | Each active adapter owns a transmit worker and four frame buffers of 1514 bytes each. Stop closes admission and joins the worker before hardware teardown. Queued frames can be discarded on stop. |
+| Modem and SCIF PPP | The PPP thread drains up to four queued IPv4 packets, one per receive and timer pass. Link phase changes discard queued data. Native IPv6 requires a separate negotiated protocol. |
+
 After `connect()` returns `EINPROGRESS`, poll for `POLLOUT` and check `SO_ERROR` even when poll reports an error or hangup. Reading the integer clears the pending error. TCP limits connection setup to 30 seconds or a shorter positive send timeout. Close a failed socket and create a new one for the next attempt.
 
 Use `shutdown(fd, SHUT_WR)` to send a FIN after queued bytes are acknowledged. Continue reading replies until EOF. TCP retries lost control packets and negotiates selective acknowledgments when the peer supports them. The receiver reports up to four ranges per ACK. The sender retains up to eight ranges and discards them on retransmission timeout. Enable `SO_KEEPALIVE` for long-lived connections. Probes start after two idle hours and repeat every 75 seconds. Eight unanswered probes cause a timeout.
