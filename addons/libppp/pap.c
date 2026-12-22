@@ -88,6 +88,10 @@ static int pap_input(ppp_protocol_t *self, const uint8_t *buf, size_t len) {
         return -1;
     }
 
+    if(ppp_state->phase != PPP_PHASE_AUTHENTICATE || resend_cnt < 0 ||
+       pkt->id != pap_id || len < 5 || pkt->data[0] > len - 5)
+        return -1;
+
     switch(pkt->code) {
         case PAP_AUTHENTICATE_REQ:
             DBG("pap: dropping spurious auth request\n");
@@ -124,6 +128,7 @@ static void pap_enter_phase(ppp_protocol_t *self, int oldp, int newp) {
        ppp_state->auth_proto == PPP_PROTOCOL_PAP) {
         /* If we don't have a username/password, we're in trouble! */
         if(!ppp_state->username || !ppp_state->passwd) {
+            _ppp_enter_phase(PPP_PHASE_DEAD);
             return;
         }
 

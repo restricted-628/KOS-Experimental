@@ -149,11 +149,10 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
                                 const uint8_t *d, size_t s) {
     icmp6_router_adv_t *pkt = (icmp6_router_adv_t *)icmp;
     struct in6_addr src;
-    uint16_t len = ntohs(ip->length);
-    int pos = 0;
+    size_t len = s, pos = 0;
+    bool ppp = net->flags & NETIF_NOETH;
 
     (void)d;
-    (void)s;
 
     /* Ignore obviously bad packets */
     if(len <= sizeof(icmp6_router_adv_t)) {
@@ -177,23 +176,30 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
         return;
     }
 
-    /* If this router isn't the first one, then ignore it */
-    if(net->ip6_gateway.s6_addr[0]) {
+    /* IPv6CP has already supplied the peer address, but no prefix. */
+    if(net->ip6_gateway.s6_addr[0] &&
+       (!ppp || memcmp(&src, &net->ip6_gateway, sizeof(src)))) {
         return;
     }
 
     /* Parse the options that are in the advertisement */
     while(pos + sizeof(icmp6_router_adv_t) < len) {
         /* Make sure the option is at least sane */
-        if(!pkt->options[pos + 1]) {
+        size_t remaining = len - sizeof(*pkt) - pos;
+        if(remaining < 2 || !pkt->options[pos + 1] ||
+           pkt->options[pos + 1] > remaining / 8) {
             return;
         }
 
         switch(pkt->options[pos]) {
             case NDP_OPT_MTU:
-                net->mtu6 = (pkt->options[pos + 4] << 24) |
-                            (pkt->options[pos + 5] << 16) |
-                            (pkt->options[pos + 6] << 8) | (pkt->options[pos + 7]);
+                if(pkt->options[pos + 1] == 1) {
+                    uint32_t mtu;
+                    memcpy(&mtu, pkt->options + pos + 4, sizeof(mtu));
+                    mtu = ntohl(mtu);
+                    if(mtu >= 1280 && mtu <= (unsigned)net->mtu)
+                        net->mtu6 = mtu;
+                }
                 break;
 
             case NDP_OPT_PREFIX_INFO: {
@@ -213,8 +219,8 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
                     break;
                 }
 
-                /* Make sure we have the on-link and autonomous flags set */
-                if((pfx->flags & 0xC0) != 0xC0) {
+                /* A point-to-point peer need only advertise autonomous use. */
+                if(!(pfx->flags & 0x40) || (!ppp && !(pfx->flags & 0x80))) {
                     break;
                 }
 
@@ -244,7 +250,8 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
 
                 ++net->ip6_addr_count;
 
-                dupdet(net, &addr);
+                if(!ppp)
+                    dupdet(net, &addr);
             out:
                 break;
             }
@@ -254,7 +261,7 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
                     (icmp6_nsol_lladdr_t *)&pkt->options[pos];
 
                 /* Make sure the length is sane */
-                if(ll->length != 1) {
+                if(ppp || ll->length != 1) {
                     break;
                 }
 
@@ -267,7 +274,8 @@ static void net_icmp6_input_134(netif_t *net, ipv6_hdr_t *ip, icmp6_hdr_t *icmp,
     }
 
     memcpy(&net->ip6_gateway, &src, sizeof(struct in6_addr));
-    net->hop_limit = pkt->cur_hop_limit;
+    if(pkt->cur_hop_limit)
+        net->hop_limit = pkt->cur_hop_limit;
 }
 
 /* Handle Neighbor Solicitation (ICMPv6 type 135) packets */
@@ -688,7 +696,7 @@ int net_icmp6_send_rsol(netif_t *net) {
 
     /* If we're working on an unspecified address, then we don't include the
        source link layer address option */
-    if(IN6_IS_ADDR_UNSPECIFIED(&src)) {
+    if((net->flags & NETIF_NOETH) || IN6_IS_ADDR_UNSPECIFIED(&src)) {
         size -= sizeof(icmp6_nsol_lladdr_t);
     }
     else {

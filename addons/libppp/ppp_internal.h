@@ -20,6 +20,10 @@
 #define DBG(...)
 #endif
 
+/* Packet devices pass one unescaped protocol + payload per receive, and
+   the two-byte protocol as tx flags. Serial devices retain byte framing. */
+#define PPP_DEVICE_PACKET 1u
+
 /* Internal state. */
 typedef struct ppp_state {
     int initted;
@@ -36,7 +40,8 @@ typedef struct ppp_state {
 
     uint16_t auth_proto;
     uint16_t peer_mru;
-    uint8_t chap_type;
+    uint32_t networks, opened;
+    uint64_t iid;
 
     char *username;
     char *passwd;
@@ -63,7 +68,7 @@ typedef struct ppp_state {
 #define PPP_PROTOCOL_IPv6       0x0057
 
 #define PPP_PROTOCOL_IPCP       0x8021    /* RFC 1332 */
-#define PPP_PROTOCOL_IPV6CP     0x8057    /* RFC 2472 */
+#define PPP_PROTOCOL_IPV6CP     0x8057    /* RFC 5072 */
 
 #define PPP_PROTOCOL_LCP        0xc021
 #define PPP_PROTOCOL_PAP        0xc023    /* RFC 1334 */
@@ -95,6 +100,9 @@ typedef struct lcp_packet ipcp_pkt_t;
 
 /* From ppp.c */
 int _ppp_enter_phase(int phase);
+void _ppp_network_up(uint32_t family);
+int _ppp_chap_init(ppp_state_t *state);
+int _ppp_ipv6cp_init(ppp_state_t *state);
 
 /* From lcp.c */
 int _ppp_lcp_init(ppp_state_t *state);

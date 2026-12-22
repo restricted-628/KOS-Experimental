@@ -87,20 +87,25 @@ int ppp_scif_init(int bps) {
         return -1;
     }
 
+    if(ppp_set_device(&scif_dev) < 0)
+        return -1;
+
     /* Initialize the serial port. */
     scif_set_parameters(bps, 1);
-    if(scif_init() < 0)
+    if(scif_init() < 0) {
+        ppp_set_device(NULL);
         return -1;
+    }
 
     /* Clear any bytes that may already have been transmitted to us and enable
        buffered receives. */
     while(scif_read() != -1) ;
-    if(scif_set_irq_usage(1) < 0)
+    if(scif_set_irq_usage(1) < 0) {
+        scif_shutdown();
+        ppp_set_device(NULL);
         return -1;
+    }
     while(scif_read() != -1) ;
-
-    /* Set our device with libppp. */
-    ppp_set_device(&scif_dev);
 
     return 0;
 }

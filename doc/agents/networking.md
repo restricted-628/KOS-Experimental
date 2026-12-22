@@ -24,7 +24,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 ## Preserve these boundaries
 
-- The wider driver/port implementation remains on hold pending bounded reconciliation. The accepted checked software-retirement exception is recorded in notes.md D11; final acquired/partial BBA hardware and loader release remain held. The pool/mbuf subset is not a compiled network protocol stack.
+- D11 allows checked final BBA retirement after the software stop. Keep native loader I/O fenced after IP takeover, check the [restart contract](../manual/transfer.md#resident-dcload) and fail closed on unproven DMA, IRQ or bridge state. The pool/mbuf subset is not a compiled network protocol stack.
 - Retain KOS scheduling/VFS/platform services. Translate socket constants, layouts, errors, options and readiness; never cast NetBSD ABI objects into KOS public objects.
 - Bound memory; specify mbuf references, exhaustion, WAIT semantics, timer draining, RX context and close/dup/cancel. Do not use success-shaped no-op compatibility stubs.
 - BBA first; LAN/PPP later; IPv6 is in scope. Router/workstation facilities are deferred. Platform configuration is not protocol code and networking must not require the Service Executor.
@@ -45,6 +45,8 @@ kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/target.c -o /tmp/n
 kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/options.c -o /tmp/net-options.elf
 kos-cc -Wall -Wextra -Werror -Ikernel/net tests/net-host-test/packets.c -o /tmp/net-packets.elf
 ```
+
+For PPP changes, rebuild libppp and link `tests/net-host-test/pppoe.c` and `tests/net-host-test/ppp-serial.c` separately with `kos-cc -Wall -Wextra -Werror` and `-lppp`. Run without an adapter and check for `RESULT: PASS`. These use simulated peers.
 
 Run each ELF without an adapter. Check for `PASS host stack` on the first and `PASS net features` on the other two. The first covers checksums, UDP, UDP-Lite, poll, descriptor reuse, shutdown and TCP over both families. The second covers options, errors, backpressure, listener replacement, half-close and local groups. The third feeds IPv6 extension chains and quoted path MTU feedback into the stack. Use a separate peer or a simulated interface to check on-wire loss recovery and membership reports.
 

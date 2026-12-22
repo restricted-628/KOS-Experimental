@@ -402,6 +402,9 @@ uint16_t net_ipv6_checksum_pseudo(const struct in6_addr *src,
 }
 
 int net_ipv6_init(void) {
+    if(!net_default_dev || (net_default_dev->flags & NETIF_NOETH))
+        return 0;
+
     /* Make sure we're registered to get "All nodes" multicasts from the
        ethernet layer. */
     uint8_t mac[6] = { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 };
@@ -419,6 +422,9 @@ int net_ipv6_init(void) {
 }
 
 void net_ipv6_shutdown(void) {
+    if(!net_default_dev || (net_default_dev->flags & NETIF_NOETH))
+        return;
+
     uint8_t mac[6] = { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 };
 
     /* Remove from the all nodes multicast group */

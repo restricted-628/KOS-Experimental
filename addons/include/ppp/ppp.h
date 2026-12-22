@@ -31,6 +31,7 @@ __BEGIN_DECLS
 #include <stdint.h>
 #include <sys/types.h>
 #include <sys/queue.h>
+#include <kos/net.h>
 
 /** \defgroup networking_ppp    PPP
     \brief                      API for interacting with the Point-to-Point
@@ -106,7 +107,8 @@ typedef struct ppp_device {
     /** \brief  Poll for queued receive data.
 
         This function will be called periodically by a thread to check the
-        device for any new incoming data.
+        device for any new incoming data. Set *out_len to the byte count,
+        zero for idle, or a negative value on carrier loss.
 
         \param  self        The network device in question.
         \return             A pointer to the received data on success. NULL on
@@ -236,6 +238,9 @@ typedef struct ppp_proto {
     \warning            Calling this function after establishing a PPP link will
                         fail.
 
+    Serialize device selection, dialing, connection and shutdown. Only one
+    device can own the link. Finish with ppp_shutdown() before switching.
+
     \param  dev         The device to use for communication.
     
     \return             0 on success, <0 on failure.
@@ -253,12 +258,28 @@ int ppp_set_device(ppp_device_t *dev);
     \warning            Calling this function after establishing a PPP link will
                         fail.
 
+    PAP accepts at most 255 bytes per field.
+
     \param  username    The username to authenticate as.
     \param  password    The password to use to authenticate.
     
     \return             0 on success, <0 on failure.
 */
 int ppp_set_login(const char *username, const char *password);
+
+#define PPP_NETWORK_IPV4 1u  /**< IPv4 via IPCP (default). */
+#define PPP_NETWORK_IPV6 2u  /**< IPv6 via IPv6CP. */
+
+/** \brief Choose PPP network protocols after ppp_init(), before connecting.
+    Combine the flags to require both protocols. For IPv6, supply a nonzero
+    local 64-bit interface identifier in host byte order. The peer may suggest
+    another identifier. IPv6CP establishes link-local addresses.
+    \return 0 on success, -1 for invalid parameters or a busy link.
+*/
+int ppp_set_networks(uint32_t networks, uint64_t interface_id);
+
+/** \brief Return the mask of currently open network protocols. */
+uint32_t ppp_get_networks(void);
 
 /** \brief   Send a packet on the PPP link.
     \ingroup networking_ppp
@@ -361,6 +382,9 @@ uint32_t ppp_get_peer_flags(void);
     \param flags        Bitwise combination of \ref ppp_flags.
 
     This function sets the connection flags for our side of the PPP link.
+    Set PPP_FLAG_AUTH_CHAP alone among authentication flags to require
+    CHAP-MD5 and refuse PAP or unauthenticated operation. With neither flag
+    the peer may request CHAP-MD5, PAP or no authentication.
 */
 void ppp_set_flags(uint32_t flags);
 
@@ -378,6 +402,29 @@ void ppp_set_flags(uint32_t flags);
     \note               This function will block until the link is established.
 */
 int ppp_connect(void);
+
+/** \brief Bound the PPP negotiation after the device connects.
+    Zero retains the normal ppp_connect() behavior. Discovery and dialing
+    have their own timeouts. Call ppp_shutdown() after a failed negotiation
+    before initializing a new connection.
+*/
+int ppp_connect_timed(uint32_t negotiation_ms);
+
+/** \brief Select PPP over an already running Ethernet interface.
+    Call after ppp_init(), before ppp_connect(). A null or empty service
+    accepts the default service. The name is copied (maximum 255 bytes).
+    Discovery in ppp_connect() has its own nonzero timeout in milliseconds.
+    Serialize setup and shutdown. Keep the interface running through
+    ppp_shutdown(). Select address families with ppp_set_networks().
+    \return 0 on success or -1 on invalid configuration or a busy link.
+*/
+int pppoe_init(netif_t *eth, const char *service, uint32_t timeout_ms);
+
+/** \brief Request cancellation during discovery or an active session.
+    Call from another thread. Wait for ppp_connect() to return and then
+    call ppp_shutdown() to join the worker and retire the link.
+*/
+void pppoe_cancel(void);
 
 /** \brief   Initialize the Dreamcast serial port for a PPP link.
     \ingroup networking_ppp
@@ -430,7 +477,7 @@ int ppp_init(void);
     \ingroup networking_ppp
 
     This function cleans up the PPP library, shutting down any connections and
-    deinitializing any protocols that have bene registered previously.
+    deinitializing any protocols that have been registered previously.
 
     \return             0 on success, <0 on failure.
 */

@@ -13,6 +13,89 @@ For two-console play with local and remote controllers, see [Multiplayer](../../
 3. Use [UDP echo](../../examples/dreamcast/network/udpecho6) for datagram boundaries or [HTTP](../../examples/dreamcast/network/httpd) for a stream. For a stream, advance by the actual count returned from each send or receive. A zero-length receive on a stream with a nonempty request indicates end of input.
 4. Stop accepting work, arrange for blocked workers to exit and join them before tearing down their sockets and interface. Preserve storage still owned by callbacks.
 
+## Choose a link for the same sockets
+
+BBA and LAN use Ethernet directly. For dial-up, SCIF serial or PPP over Ethernet, link
+`-lppp` and include [ppp/ppp.h](../../addons/include/ppp/ppp.h). The same KOS socket,
+UDP, TCP and resolver code runs above each interface. Applications select one default
+interface at a time. Close sockets before changing links.
+
+| Link | Startup with `KOS_INIT_FLAGS(INIT_DEFAULT)` |
+| --- | --- |
+| BBA or LAN with ordinary IP | Use automatic `INIT_NET` as above, or register the chosen adapter with `bba_init()` or `la_init()` and then call `net_init(0)`. |
+| Dial-up modem | Call `ppp_init()`, then `ppp_modem_init(number, blind, &rate)`. Dialing can take up to 60 seconds after dial tone. |
+| Serial peer | Call `ppp_init()`, then `ppp_scif_init(bps)`. Reserve SCIF for PPP. A serial loader cannot share the port. |
+| PPPoE | Register an Ethernet adapter, call `net_init_no_dhcp()`, save the carrier interface and select it with `pppoe_init()` after `ppp_init()`. |
+
+For example, to start a PPPoE session on a BBA from a game thread, include
+`<dc/net/broadband_adapter.h>` and check every step. Keep the adapter registered
+between connection attempts.
+
+```c
+int start_bba_pppoe(const char *user, const char *password) {
+    if(bba_init() < 0 || net_init_no_dhcp() < 0)
+        return -1;
+    netif_t *carrier = net_default_dev;
+    if(ppp_init() < 0)
+        return -1;
+    if(pppoe_init(carrier, NULL, 15000) < 0 ||
+       ppp_set_login(user, password) < 0 ||
+       ppp_connect_timed(30000) < 0) {
+        ppp_shutdown();
+        return -1;
+    }
+    return 0;
+}
+```
+
+For all three PPP links, supply credentials with `ppp_set_login()` when required,
+then call `ppp_connect_timed()`. It starts the socket core if necessary and sets
+the default interface after every requested network protocol opens. A failed call requires cleanup with
+`ppp_shutdown()` before a new attempt. Check shutdown for failure before reusing
+the link. Calling `pppoe_cancel()` from a second thread requests cancellation.
+Wait for the connecting thread to return before cleanup. Keep the carrier alive
+until shutdown joins the PPP worker. A remote PADT closes that session and restores
+the previous default. An ordinary local close attempts to send PADT.
+
+Discovery and PPP negotiation have separate millisecond budgets. The example
+requests the default service and allows 15 seconds for discovery and 30 seconds
+for negotiation. For a named service, replace `NULL` with its name. An already
+running stack keeps its configuration, so start without `INIT_NET` to avoid
+an automatic DHCP request.
+
+### Authentication and address families
+
+The default client accepts PAP, CHAP-MD5 or a peer that requires no login.
+PAP sends credentials in clear text. To require CHAP-MD5 and prevent fallback
+to PAP, set the authentication flag before connecting. The client handles a
+new challenge on an open link. CHAP does not encrypt the traffic or authenticate
+the provider to the game.
+
+IPv4 (IPCP) is the default. For IPv6 alone pass `PPP_NETWORK_IPV6`. For dual
+stack, require both protocols as below. Insert this block after `ppp_init()`
+and before `ppp_connect_timed()`. Supply a distinct, nonzero 64-bit local
+interface identifier in host byte order for each endpoint.
+
+```c
+ppp_set_flags(ppp_get_flags() | PPP_FLAG_AUTH_CHAP);
+if(ppp_set_networks(PPP_NETWORK_IPV4 | PPP_NETWORK_IPV6, interface_id) < 0) {
+    ppp_shutdown();
+    return -1;
+}
+```
+
+Check `ppp_get_networks()` for the open protocols. A rejected required
+protocol fails connection setup. IPv6CP negotiates identifiers and creates
+the link-local address in `net_default_dev->ip6_lladdr`. The peer's link-local
+address is in `ip6_gateway`. For a routed prefix, call
+`net_icmp6_send_rsol(net_default_dev)` after connecting and wait with a game
+deadline for `ip6_addr_count` to become nonzero. The peer must advertise an
+autonomous /64 prefix. IPv6CP itself supplies neither a routed prefix nor DNS.
+
+IPv6 requires a link MTU of at least 1280. PPPoE allows at most 1492 bytes,
+leaving up to 1464 bytes for ordinary IPv4 UDP or 1444 bytes for IPv6 UDP.
+Check `net_default_dev->mtu` and `mtu6` for smaller negotiated limits.
+
 ## Local sockets and packet limits
 
 Normal networking also handles IPv4 loopback (127.0.0.1) and IPv6 loopback (::1). For an application that needs only local sockets, use `INIT_DEFAULT` and call `net_init_loopback()` before creating sockets. Check for a negative result. This skips device detection and DHCP, so use numeric addresses. Switching startup modes during a network lifetime fails with `EBUSY`. Shutdown closes admission for the remainder of that lifetime.
@@ -33,11 +116,11 @@ Keep time-sensitive messages within one link frame. With a 1500-byte MTU, allow 
 
 | Interface | Nonblocking UDP output |
 |---|---|
-| BBA | Checks the link, transmit semaphore and descriptor without sleeping. Uses PIO so the caller never waits for completion of a G2 DMA copy. Blocking sends retain the DMA path. |
+| BBA | Checks the link, transmit semaphore and descriptor without sleeping. Large frames can use one 2 KiB staging buffer and asynchronous G2 DMA. Short frames, IRQ sends and busy-channel fallback use PIO. Blocking sends retain the DMA path. |
 | LAN adapter and W5500 | Each active adapter owns a transmit worker and four frame buffers of 1514 bytes each. Stop closes admission and joins the worker before hardware teardown. Queued frames can be discarded on stop. |
-| Modem and SCIF PPP | The PPP thread drains up to four queued IPv4 packets, one per receive and timer pass. Link phase changes discard queued data. Native IPv6 requires a separate negotiated protocol. |
+| Modem, SCIF PPP and PPPoE | The PPP thread drains up to four queued IP packets, one per receive and timer pass. Each entry keeps its IPv4 or IPv6 protocol number. Link phase changes discard queued data. |
 
-The BBA has four transmit slots. A successful `bba_tx()` hands a frame to the controller. The driver checks completion in order, including when an interrupt was missed. It retries an aborted frame once and raises the FIFO threshold after underruns. With `BBA_TX_WAIT`, the wait for link and descriptor availability times out after five seconds with `BBA_TX_ERROR` and `ETIMEDOUT`. That limit excludes semaphore contention and the G2 copy itself. A timeout leaves outstanding buffers reserved for late completion.
+The BBA has four transmit slots. A successful `bba_tx()` releases the caller’s buffer. The driver submits a staged frame only after DMA completion. Use `bba_get_tx_status()` to distinguish copying, submission, link changes, discards and pending descriptors. The driver checks completion in order, including when an interrupt was missed. It retries an aborted frame once and raises the FIFO threshold after underruns. With `BBA_TX_WAIT`, the wait for link and descriptor availability times out after five seconds with `BBA_TX_ERROR` and `ETIMEDOUT`. That limit excludes semaphore contention and the G2 copy itself. A timeout leaves outstanding buffers reserved for late completion.
 
 After `connect()` returns `EINPROGRESS`, poll for `POLLOUT` and check `SO_ERROR` even when poll reports an error or hangup. Reading the integer clears the pending error. TCP limits connection setup to 30 seconds or a shorter positive send timeout. Close a failed socket and create a new one for the next attempt.
 
@@ -57,6 +140,17 @@ IPv4 broadcast sends require `SO_BROADCAST`. For multicast, bind the receive por
 | IPv6 at `IPPROTO_IPV6` | `struct ipv6_mreq`, interface index zero | `IPV6_JOIN_GROUP`, `IPV6_LEAVE_GROUP` | `IPV6_MULTICAST_HOPS`, `IPV6_MULTICAST_LOOP` |
 
 The default hop count is one and local delivery is enabled. A zero hop count limits delivery to local receivers. The stack allows eight memberships per socket and 32 total. Each broadcast or multicast datagram reaches at most 32 sockets subject to queue space. The network worker sends IGMPv2 and MLDv1 reports on the default device. Actual reception also depends on the adapter's multicast filter and the network. See the [dual-stack socket probe](../../tests/net-host-test/options.c) for complete call sequences.
+
+## BBA shutdown
+
+The BBA uses the [GAPS manager](transfer.md#gaps-bridge-ownership) for the
+RX ring, wrap guard and TX slots. An interface stop preserves these resources
+for restart. Final shutdown closes admission, checks DMA completion and retires
+the controller before giving up ownership. A successful final shutdown on a
+disc or known serial boot permits independent staging. For a [dcload-IP
+launch](transfer.md#resident-dcload), finish console and file operations
+before shutdown. Only the returning loader may reclaim the bridge. Never use
+a failed shutdown as a signal to reuse the memory.
 
 ## Adapter selection
 

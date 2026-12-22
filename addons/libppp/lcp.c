@@ -106,8 +106,9 @@ static int lcp_send_client_cfg(ppp_protocol_t *self, int resend) {
     if(lcp_state.ppp_state->our_flags & PPP_FLAG_WANT_MRU) {
         pkt->data[len++] = LCP_CONFIGURE_MRU;
         pkt->data[len++] = 4;
-        pkt->data[len++] = (uint8_t)(1500 >> 8);
-        pkt->data[len++] = (uint8_t)1500;
+        unsigned mru = (lcp_state.ppp_state->device->flags & PPP_DEVICE_PACKET) ? 1492 : 1500;
+        pkt->data[len++] = (uint8_t)(mru >> 8);
+        pkt->data[len++] = (uint8_t)mru;
     }
 
     /* All other options we care about are their default values, so we shouldn't
@@ -175,7 +176,9 @@ static int lcp_send_echo_reply(ppp_protocol_t *self, const lcp_pkt_t *pkt,
                                size_t len) {
     uint8_t buf[len];
     lcp_pkt_t *lcp = (lcp_pkt_t *)buf;
-    uint32_t *magic = (uint32_t *)(buf + 4);
+    if(len < 8)
+        return -1;
+    uint32_t magic = htonl(lcp_state.ppp_state->our_magic);
 
     (void)self;
 
@@ -184,7 +187,7 @@ static int lcp_send_echo_reply(ppp_protocol_t *self, const lcp_pkt_t *pkt,
 
     /* Update what we have to. */
     lcp->code = LCP_ECHO_REPLY;
-    *magic = lcp_state.ppp_state->our_magic;
+    memcpy(buf + 4, &magic, sizeof(magic));
 
     /* Send it away. */
     return ppp_send(buf, len, PPP_PROTOCOL_LCP);
@@ -197,10 +200,11 @@ static int lcp_handle_configure_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
     uint8_t opt_len;
     uint8_t response[1500], nak[1500];
     uint8_t response_code = LCP_CONFIGURE_ACK;
-    uint8_t response_len = 4, nak_len = 4;
+    size_t response_len = 4, nak_len = 4;
 
     /* Parameters and their default values. */
     uint16_t auth_proto = 0, mru = 1500;
+    uint32_t auth = lcp_state.ppp_state->our_flags & (PPP_FLAG_AUTH_PAP | PPP_FLAG_AUTH_CHAP);
     uint32_t accm = 0xffffffff, magic = 0, flags = 0;
 
     (void)pkt;
@@ -216,9 +220,9 @@ static int lcp_handle_configure_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
             return lcp_send_terminate_ack(self, pkt->id, NULL, 0);
 
         case PPP_STATE_OPENED:
-            /* XXXX: This layer down. */
-            /* Fall through... */
-            __fallthrough;
+            /* Suspend both families while the peer renegotiates LCP. */
+            _ppp_enter_phase(PPP_PHASE_ESTABLISH);
+            break;
 
         case PPP_STATE_STOPPED:
             lcp_send_client_cfg(self, 0);
@@ -258,10 +262,18 @@ static int lcp_handle_configure_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
            instead reject options with invalid lengths outright. We follow the
            lead of these other implementations for sanity's sake, especially
            with the basic options that are defined in the RFC. */
+        /* RFC 2516 carries a two-byte protocol and no async line options. */
+        if((lcp_state.ppp_state->device->flags & PPP_DEVICE_PACKET) &&
+           (pkt->data[ptr] == LCP_CONFIGURE_ACCM ||
+            pkt->data[ptr] == LCP_CONFIGURE_PROTO_COMP ||
+            pkt->data[ptr] == LCP_CONFIGURE_ADDR_CTRL_COMP))
+            goto reject_opt;
         switch(pkt->data[ptr]) {
             case LCP_CONFIGURE_MRU:
                 if(opt_len == 4) {
                     mru = (pkt->data[ptr + 2] << 8) | pkt->data[ptr + 3];
+                    if(mru < 128)
+                        goto reject_opt;
                     DBG("    peer mru: %hu\n", mru);
 
                     /* If the peer is requesting an MRU greater than 1500, just
@@ -299,37 +311,30 @@ static int lcp_handle_configure_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
                 tmp16 = (pkt->data[ptr + 2] << 8) | pkt->data[ptr + 3];
                 DBG("    auth protocol: %04x ", tmp16);
 
-                /* Check if we'll accept this protocol. */
-                if(tmp16 == PPP_PROTOCOL_PAP) {
-                    /* If we've already accepted something else, or the length
-                       is not as we expect it, reject this option. */
-                    if(opt_len != 4) {
-                        DBG("(PAP -- bad length)\n");
-                        goto reject_opt;
-                    }
-                    else if(auth_proto && auth_proto != tmp16) {
-                        DBG("(PAP -- rejecting duplicate)\n");
-                        goto reject_opt;
-                    }
-                    else {
-                        auth_proto = tmp16;
-                        DBG("(PAP)\n");
-                    }
+                if(auth_proto)
+                    goto reject_opt;
+                if(tmp16 == PPP_PROTOCOL_CHAP && opt_len == 5 &&
+                   pkt->data[ptr + 4] == 5 && auth != PPP_FLAG_AUTH_PAP) {
+                    auth_proto = tmp16;
+                    flags |= PPP_FLAG_AUTH_CHAP;
                 }
-                else {
-                    DBG("(Unknown -- NAKing)\n");
-
-                    if(response_code != LCP_CONFIGURE_REJECT)  {
-                        if(nak_len + 4 < 1500) {
-                            response_code = LCP_CONFIGURE_NAK;
-                            nak[nak_len++] = LCP_CONFIGURE_AUTH_PROTO;
-                            nak[nak_len++] = 4;
-                            nak[nak_len++] = (uint8_t)(PPP_PROTOCOL_PAP >> 8);
-                            nak[nak_len++] = (uint8_t)(PPP_PROTOCOL_PAP);
-                        }
-                    }
+                else if(tmp16 == PPP_PROTOCOL_PAP && opt_len == 4 &&
+                        auth != PPP_FLAG_AUTH_CHAP) {
+                    auth_proto = tmp16;
+                    flags |= PPP_FLAG_AUTH_PAP;
                 }
-
+                else if(response_code != LCP_CONFIGURE_REJECT) {
+                    if(nak_len + 5 > sizeof(nak))
+                        return -1;
+                    response_code = LCP_CONFIGURE_NAK;
+                    bool chap = auth != PPP_FLAG_AUTH_PAP;
+                    nak[nak_len++] = LCP_CONFIGURE_AUTH_PROTO;
+                    nak[nak_len++] = chap ? 5 : 4;
+                    nak[nak_len++] = chap ? 0xc2 : 0xc0;
+                    nak[nak_len++] = 0x23;
+                    if(chap)
+                        nak[nak_len++] = 5;
+                }
                 break;
 
             case LCP_CONFIGURE_MAGIC_NUMBER:
@@ -373,7 +378,7 @@ static int lcp_handle_configure_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
                 DBG("    unknown option: %d (len %d)\n", pkt->data[ptr],
                     opt_len);
 reject_opt:
-                if(response_len + opt_len < 1500) {
+                if(response_len + opt_len <= sizeof(response)) {
                     response_code = LCP_CONFIGURE_REJECT;
                     memcpy(response + response_len, &pkt->data[ptr], opt_len);
                     response_len += opt_len;
@@ -387,17 +392,24 @@ reject_opt:
     if(response_code == LCP_CONFIGURE_ACK) {
         int rv = 0;
         ppp_state_t *st = lcp_state.ppp_state;
+        if(!auth_proto && auth)
+            return _ppp_enter_phase(PPP_PHASE_DEAD);
 
         memcpy(response, pkt, len + 4);
         response[0] = LCP_CONFIGURE_ACK;
         rv = ppp_send(response, len + 4, PPP_PROTOCOL_LCP);
+        if(rv < 0)
+            return rv;
 
         /* Save all the accepted configuration options in the ppp state. */
         st->peer_flags = flags;
         st->peer_magic = magic;
         st->out_accm[0] = accm;
         st->auth_proto = auth_proto;
+        if((st->device->flags & PPP_DEVICE_PACKET) && mru > 1492)
+            mru = 1492;
         st->peer_mru = mru;
+        st->netif->mtu = mru < 1496 ? mru : 1496;
 
         if(lcp_state.state == PPP_STATE_ACK_RECEIVED) {
             lcp_state.state = PPP_STATE_OPENED;
@@ -847,7 +859,8 @@ static int lcp_handle_terminate_req(ppp_protocol_t *self, const lcp_pkt_t *pkt,
             lcp_state.resend_pkt = NULL;
             lcp_state.resend_timeout = NULL;
             lcp_state.state = PPP_STATE_STOPPING;
-            __fallthrough;
+            lcp_send_terminate_ack(self, pkt->id, NULL, 0);
+            return _ppp_enter_phase(PPP_PHASE_DEAD);
 
         default:
             return -1;
@@ -948,7 +961,14 @@ static int lcp_input(ppp_protocol_t *self, const uint8_t *buf, size_t len) {
             break;
 
         case LCP_PROTOCOL_REJECT:
-            /* XXXX: Need to inform the protocol that got rejected. */
+            if(len >= 6) {
+                uint16_t proto = (pkt->data[0] << 8) | pkt->data[1];
+                ppp_state_t *st = lcp_state.ppp_state;
+                if((proto == PPP_PROTOCOL_IPV6CP && (st->networks & PPP_NETWORK_IPV6)) ||
+                   (proto == PPP_PROTOCOL_IPCP && (st->networks & PPP_NETWORK_IPV4)) ||
+                   (proto && proto == st->auth_proto))
+                    return _ppp_enter_phase(PPP_PHASE_DEAD);
+            }
             break;
 
         case LCP_ECHO_REQUEST:

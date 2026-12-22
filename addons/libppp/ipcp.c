@@ -158,7 +158,7 @@ static int ipcp_handle_configure_req(ppp_protocol_t *self,
     uint8_t opt_len;
     uint8_t response[1500], nak[1500];
     uint8_t response_code = LCP_CONFIGURE_ACK;
-    uint8_t response_len = 4, nak_len = 4;
+    size_t response_len = 4, nak_len = 4;
 
     /* Parameters and their default values. */
     uint32_t addr = 0;
@@ -176,8 +176,8 @@ static int ipcp_handle_configure_req(ppp_protocol_t *self,
             return ipcp_send_terminate_ack(self, pkt->id, NULL, 0);
 
         case PPP_STATE_OPENED:
-            /* XXXX: This layer down. */
-
+            ipcp_state.ppp_state->opened &= ~PPP_NETWORK_IPV4;
+            __fallthrough;
         case PPP_STATE_STOPPED:
             ipcp_send_client_cfg(self, 0);
             ipcp_state.state = PPP_STATE_REQUEST_SENT;
@@ -298,6 +298,8 @@ reject_opt:
         memcpy(response, pkt, len + 4);
         response[0] = LCP_CONFIGURE_ACK;
         rv = ppp_send(response, len + 4, PPP_PROTOCOL_IPCP);
+        if(rv < 0)
+            return rv;
 
         /* Save all the accepted configuration options in the network
            device structure. */
@@ -316,8 +318,7 @@ reject_opt:
             ipcp_state.resend_pkt = NULL;
             ipcp_state.resend_timeout = NULL;
 
-            /* XXXX: This layer up. */
-            _ppp_enter_phase(PPP_PHASE_NETWORK);
+            _ppp_network_up(PPP_NETWORK_IPV4);
         }
         else {
             ipcp_state.state = PPP_STATE_ACK_SENT;
@@ -400,8 +401,7 @@ static int ipcp_handle_configure_ack(ppp_protocol_t *self,
             ipcp_state.resend_pkt = NULL;
             ipcp_state.resend_timeout = NULL;
             ipcp_state.state = PPP_STATE_OPENED;
-            /* XXXX: This layer up. */
-            _ppp_enter_phase(PPP_PHASE_NETWORK);
+            _ppp_network_up(PPP_NETWORK_IPV4);
 
             return 0;
     }
@@ -552,7 +552,8 @@ static int ipcp_handle_terminate_req(ppp_protocol_t *self,
             ipcp_state.resend_pkt = NULL;
             ipcp_state.resend_timeout = NULL;
             ipcp_state.state = PPP_STATE_STOPPING;
-            __fallthrough;
+            ipcp_send_terminate_ack(self, pkt->id, NULL, 0);
+            return _ppp_enter_phase(PPP_PHASE_DEAD);
 
         default:
             return -1;
@@ -620,6 +621,8 @@ static int ipcp_input(ppp_protocol_t *self, const uint8_t *buf, size_t len) {
 
     (void)self;
 
+    if(ipcp_state.ppp_state->phase != PPP_PHASE_NETWORK)
+        return 0;
     /* Sanity check. */
     if(len < sizeof(ipcp_pkt_t) || len != ntohs(pkt->len)) {
         /* Drop bad packet. Should probably log this at some point. */
@@ -666,8 +669,10 @@ static void ipcp_enter_phase(ppp_protocol_t *self, int oldp, int newp) {
     (void)self;
     (void)oldp;
 
-    /* We only care about when we're entering the network phase. */
-    if(newp == PPP_PHASE_NETWORK) {
+    ipcp_state.resend_pkt = NULL;
+    ipcp_state.resend_timeout = NULL;
+    ipcp_state.state = PPP_STATE_INITIAL;
+    if(newp == PPP_PHASE_NETWORK && (ipcp_state.ppp_state->networks & PPP_NETWORK_IPV4)) {
         ipcp_send_client_cfg(self, 0);
         ipcp_state.state = PPP_STATE_REQUEST_SENT;
     }
@@ -691,7 +696,7 @@ static void ipcp_check_timeouts(ppp_protocol_t *self, uint64_t tm) {
 static int ip_input(ppp_protocol_t *self, const uint8_t *buf, size_t len) {
     (void)self;
 
-    if(ipcp_state.state == PPP_STATE_OPENED)
+    if(ipcp_state.ppp_state->opened & PPP_NETWORK_IPV4)
         return net_ipv4_input(ipcp_state.ppp_state->netif, buf, len, NULL);
 
     /* If we're not open, silently discard the packet. */
@@ -725,6 +730,7 @@ static ppp_protocol_t ip_proto = {
 int _ppp_ipcp_init(ppp_state_t *st) {
     (void)st;
 
+    memset(&ipcp_state, 0, sizeof(ipcp_state));
     ipcp_state.ppp_state = st;
 
     return ppp_add_protocol(&ip_proto) | ppp_add_protocol(&ipcp_proto);

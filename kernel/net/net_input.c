@@ -17,6 +17,10 @@
 
 */
 
+/* Keep discovery and session traffic on the receiving Ethernet adapter.
+   The optional libppp client supplies this symbol only when selected. */
+extern int pppoe_input(netif_t *, const uint8_t *, int) __weak_symbol;
+
 static int net_default_input(netif_t *nif, const uint8_t *data, int len) {
     if(len < (int)sizeof(eth_hdr_t))
         return -1;
@@ -32,6 +36,10 @@ static int net_default_input(netif_t *nif, const uint8_t *data, int len) {
     }
 
     switch(proto) {
+        case 0x8863:
+        case 0x8864:
+            return pppoe_input ? pppoe_input(nif, data, len) : 0;
+
         case 0x0800:
             return net_ipv4_input(nif, data + sizeof(eth_hdr_t),
                                   len - sizeof(eth_hdr_t),

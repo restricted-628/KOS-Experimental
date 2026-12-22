@@ -8,6 +8,19 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Network links
+
+- The BBA can stage large nonblocking frames for asynchronous G2 DMA.
+  `bba_get_tx_status()` reports copy, link and descriptor activity. Checked
+  shutdown can release GAPS for staging on disc or known serial-loader boots.
+  With the dcload-IP 2.0.3 launch ABI, KOS can return through loader startup
+  after checked shutdown. Rebuild and relink applications with the new startup
+  object. Unrecognized resident loaders still prevent a final handoff.
+- PPPoE shares libppp and KOS sockets with modem and serial PPP. Added
+  `net_init_no_dhcp()`, timed PPP negotiation, link cleanup and default
+  interface restoration. All three PPP links support CHAP-MD5 client
+  authentication and explicit IPv6CP or dual-stack negotiation. See [network startup](doc/manual/network.md#choose-a-link-for-the-same-sockets).
+
 ## 2026-12-21 — Dreamcast device drivers
 
 - ISO9660 can keep a directory in caller memory, remount explicitly, read

@@ -75,6 +75,11 @@ static const uint8_t *ppp_modem_rx(ppp_device_t *self, ssize_t *out_len) {
 
     /* Read anything that's waiting. */
     cnt = modem_read_data((unsigned char *)rb, 1024);
+    if(cnt < 0 || (!cnt && !modem_is_connected())) {
+        errno = ENETDOWN;
+        *out_len = -1;
+        return NULL;
+    }
 
     /* If we got anything, return what we got. */
     if(cnt) {
@@ -99,7 +104,7 @@ static ppp_device_t modem_dev = {
     &ppp_modem_rx                       /* rx */
 };
 
-int ppp_modem_init(const char *number, int blind, int *conn_rate) {
+static int dial(const char *number, int blind, int *conn_rate) {
     uint64_t timeout;
 
     /* Initialize the modem. */
@@ -107,7 +112,10 @@ int ppp_modem_init(const char *number, int blind, int *conn_rate) {
         return -1;
 
     /* Set the modem up to connect to a remote machine. */
-    modem_set_mode(MODEM_MODE_REMOTE, MODEM_SPEED_V8_AUTO);
+    if(!modem_set_mode(MODEM_MODE_REMOTE, MODEM_SPEED_V8_AUTO)) {
+        modem_shutdown();
+        return -1;
+    }
 
     /* If we aren't doing blind dialing, wait up to 5 seconds for a dialtone. */
     if(!blind) {
@@ -143,8 +151,15 @@ int ppp_modem_init(const char *number, int blind, int *conn_rate) {
     dbglog(DBG_KDEBUG, "ppp_modem: connected at %lu bps\n",
            modem_get_connection_rate());
 
-    /* We connected to the peer successfully, set our device with libppp. */
-    ppp_set_device(&modem_dev);
-
     return 0;
+}
+
+int ppp_modem_init(const char *number, int blind, int *conn_rate) {
+    /* Reserve the PPP link before touching the modem or placing a call. */
+    if(ppp_set_device(&modem_dev) < 0)
+        return -1;
+    int rc = dial(number, blind, conn_rate);
+    if(rc < 0)
+        ppp_set_device(NULL);
+    return rc;
 }
