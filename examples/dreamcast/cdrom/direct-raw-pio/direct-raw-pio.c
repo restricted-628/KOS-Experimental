@@ -11,6 +11,8 @@
 #include "../../../../kernel/arch/dreamcast/hardware/g1_bus.h"
 #include "../../../../kernel/arch/dreamcast/hardware/cdrom_request.h"
 
+#define BATCH GDROM_DIRECT_PIO_MAX_SECTORS
+
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_CDROM);
 
 _Static_assert(GDROM_DIRECT_SECTOR_MODE1 == 0, "preserve cooked ABI");
@@ -28,16 +30,20 @@ static unsigned error_command;
 static uint64_t fake_time;
 static uint32_t time_step, lock_timeouts[4];
 static uint16_t capacity;
-static _Alignas(32) uint8_t storage[48 * GDROM_DIRECT_RAW_SECTOR_SIZE + 4];
+static _Alignas(32) uint8_t storage[3 * BATCH * GDROM_DIRECT_RAW_SECTOR_SIZE + 4];
 static uint8_t *const buffer = storage + 2; /* Only two-byte aligned. */
 static bool run_async;
 static unsigned callbacks;
 static cdrom_request_t *cancel_target;
 static unsigned cancel_after;
+static const uint8_t *control_packet;
 static bool cdda_test;
 static unsigned cdda_commands;
 static uint8_t toc_bytes[408];
 static bool mode_test, mode_data_out;
+static bool sample_test, timeout_test, subcode_test;
+static unsigned samples, aborts, identify_bytes;
+static uint8_t feature, transfer_mode, diagnostic, last_command;
 static uint8_t mode_bytes[8];
 static semaphore_t entered, release_worker;
 
@@ -83,11 +89,19 @@ static uint8_t payload(size_t offset) { return (uint8_t)(offset * 17 + 3); }
 uint8_t raw_probe_in8(uintptr_t address) {
     if(!testing || !held)
         mmio_error = true;
+    if(address == G1_ATA_ERROR)
+        return diagnostic;
+    if(address == G1_ATA_LBA_LOW && sample_test)
+        return ++samples == 1 ? 0x20 : 0x81;
     if(address == G1_ATA_STATUS_REG && needs_status) {
         irq_mask_t state = irq_disable();
         CHECK((state & 0xf0u) == 0xf0u);
         irq_restore(state);
         needs_status = false;
+    }
+    if(timeout_test && phase == DATA && address == G1_ATA_ALTSTATUS) {
+        fake_time += 1000;
+        return G1_ATA_SR_BSY;
     }
     if(address == G1_ATA_ALTSTATUS || address == G1_ATA_STATUS_REG)
         return G1_ATA_SR_DRDY | ((phase == PACKET || phase == DATA) ? G1_ATA_SR_DRQ : 0);
@@ -109,7 +123,7 @@ uint16_t raw_probe_in16(uintptr_t address) {
         mmio_error = true;
     if(mode_test)
         word = 0; /* A valid mode page with all writable fields zero. */
-    else if(cdda_test)
+    else if(cdda_test || subcode_test)
         word = toc_bytes[consumed] | ((uint16_t)toc_bytes[consumed + 1] << 8);
     else
         word = payload(consumed) | ((uint16_t)payload(consumed + 1) << 8);
@@ -152,14 +166,35 @@ void raw_probe_out8(uintptr_t address, uint8_t value) {
         capacity = (capacity & 0xff00) | value;
     else if(address == G1_ATA_LBA_HIGH)
         capacity = (capacity & 0xff) | ((uint16_t)value << 8);
+    else if(address == G1_ATA_FEATURES)
+        feature = value;
+    else if(address == G1_ATA_SECTOR_COUNT)
+        transfer_mode = value;
     else if(address == G1_ATA_COMMAND_REG) {
+        last_command = value;
+        if(value == G1_ATA_CMD_IDENTIFY) {
+            consumed = 0;
+            response_bytes = command_end = identify_bytes;
+            phase = DATA;
+            return;
+        }
+        if(value == G1_ATA_CMD_NOP || value == G1_ATA_CMD_DIAGNOSTIC
+                || value == G1_ATA_CMD_SET_FEATURES) {
+            if(value == G1_ATA_CMD_NOP && phase == DATA) {
+                ++aborts;
+                external_reads_due = 3;
+                consumed = command_end;
+            }
+            phase = DONE;
+            return;
+        }
         if(value != G1_ATA_CMD_PACKET
                 || (phase != IDLE && !((cdda_test || mode_test) && phase == DONE)))
             mmio_error = true;
         packet_bytes = 0;
         phase = PACKET;
     }
-    else if(address != G1_ATA_FEATURES && address != G1_ATA_LBA_LOW)
+    else
         mmio_error = true;
 }
 
@@ -180,6 +215,19 @@ void raw_probe_out16(uintptr_t address, uint16_t value) {
     packet[packet_bytes++] = (uint8_t)value;
     packet[packet_bytes++] = (uint8_t)(value >> 8);
     if(packet_bytes == 12) {
+        if(subcode_test) {
+            CHECK(packet[0] == 0x40 && packet[1] == 1 && packet[4] == 14);
+            response_bytes = command_end = 14;
+            consumed = 0;
+            phase = DATA;
+            return;
+        }
+        if(control_packet) {
+            CHECK(!memcmp(packet, control_packet, 12) && !capacity);
+            response_bytes = command_end = consumed = 0;
+            phase = DONE;
+            return;
+        }
         if(mode_test) {
             mode_data_out = packet[0] == 0x12;
             if(mode_data_out) {
@@ -188,8 +236,8 @@ void raw_probe_out16(uintptr_t address, uint16_t value) {
                 response_bytes = command_end = sizeof(mode_bytes);
             }
             else {
-                CHECK(packet[0] == 0x11 && !packet[2] && packet[4] == 32
-                      && capacity == 32);
+                CHECK(packet[0] == 0x11 && !packet[2] && packet[4] == capacity
+                      && (capacity == 32 || capacity == 40));
                 response_bytes = command_end = 32;
             }
             consumed = 0;
@@ -213,13 +261,15 @@ void raw_probe_out16(uintptr_t address, uint16_t value) {
             }
             return;
         }
-        size_t start = (locks - 1) * 16;
+        size_t start = (locks - 1) * BATCH;
         size_t count = total_sectors - start;
         uint32_t fad = 150 + start;
-        if(count > 16) count = 16;
+        if(count > BATCH) count = BATCH;
         uint8_t wanted[12] = { 0x30, expected_flags, fad >> 16, fad >> 8, fad,
                               0, 0, 0, 0, 0, count, 0 };
-        CHECK(!memcmp(packet, wanted, 12) && capacity == count * sector_size);
+        size_t bytes = count * sector_size;
+        CHECK(!memcmp(packet, wanted, 12)
+              && capacity == (bytes > UINT16_MAX ? UINT16_MAX - 1u : bytes));
         command_end = locks == error_command || start + count == total_sectors ? response_bytes
             : (start + count) * sector_size;
         phase = command_end > consumed ? DATA : DONE;
@@ -229,7 +279,7 @@ void raw_probe_out16(uintptr_t address, uint16_t value) {
 void raw_probe_out32(uintptr_t address, uint32_t value) {
     if(!held || unowned_dma
             || (address != G1_ATA_PIO_RACCESS_WAIT && address != G1_ATA_PIO_WACCESS_WAIT)
-            || value != G1_ACCESS_PIO_DEFAULT)
+            || (value != G1_ACCESS_PIO_DEFAULT && value != 0x0ff7u))
         mmio_error = true;
 }
 
@@ -259,7 +309,8 @@ int __wrap_g1_bus_lock_timed(uint32_t timeout) {
 int __wrap_g1_bus_unlock(void) {
     if(!testing)
         return __real_g1_bus_unlock();
-    CHECK(held && ((phase == DONE && consumed == command_end && control == 0x08)
+    CHECK(held && ((sample_test && phase == IDLE)
+                  || (phase == DONE && consumed == command_end && control == 0x08)
                   || (cancel_target && phase == IDLE)));
     ++unlocks;
     held = false;
@@ -270,7 +321,7 @@ int __wrap_g1_bus_unlock(void) {
     return 0;
 }
 int __wrap_g1_bus_select_device_timed(uint8_t device, uint32_t timeout, uint8_t *previous) {
-    CHECK(held && device == 0 && timeout && !previous);
+    CHECK(held && device == 0xa0 && timeout && !previous);
     return 0;
 }
 int __wrap_g1_bus_wait_status(uint8_t set, uint8_t clear, uint32_t timeout, uint8_t *status) {
@@ -287,20 +338,20 @@ static void run_read(gdrom_direct_sector_type_t type, size_t sectors, int extra,
         : type == GDROM_DIRECT_SECTOR_MODE1 ? 0x24 : 0x28;
     sector_size = type == GDROM_DIRECT_SECTOR_RAW2352 ? 2352 : 2048;
     total_sectors = sectors;
-    size_t commands = (sectors + 15) / 16;
+    size_t commands = (sectors + BATCH - 1) / BATCH;
     size_t returned_bytes = (size_t)((int)expected + extra);
     if(error_command) {
         commands = error_command;
-        returned_bytes = (size_t)((int)(commands * 16 * sector_size) + extra);
+        returned_bytes = (size_t)((int)(commands * BATCH * sector_size) + extra);
     }
     if(error == ETIMEDOUT) {
         commands = (10000 + step - 1) / step;
-        returned_bytes = commands * 16 * sector_size;
+        returned_bytes = commands * BATCH * sector_size;
     }
     bool bytes_ok = true;
     size_t written_bytes = returned_bytes;
-    if(written_bytes > commands * 16 * sector_size)
-        written_bytes = commands * 16 * sector_size;
+    if(written_bytes > commands * BATCH * sector_size)
+        written_bytes = commands * BATCH * sector_size;
     memset(storage, 0xa5, sizeof(storage));
     memset(&result, 0xa5, sizeof(result));
     response_bytes = returned_bytes;
@@ -356,26 +407,140 @@ static void run_cases(void) {
     run_read(GDROM_DIRECT_SECTOR_MODE2_FORM1, 33, 0, 0, 0);
     run_read(GDROM_DIRECT_SECTOR_RAW2352, 17, 0, 0, 0);
     run_read(GDROM_DIRECT_SECTOR_RAW2352, 32, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, 0, 0, 4000);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, -2, EPROTO, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, 2, EMSGSIZE, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, 0, ETIMEDOUT, 10000);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, 0, ETIMEDOUT, 6000);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, 0, 0, 4000);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, -2, EPROTO, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, 2, EMSGSIZE, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, 0, ETIMEDOUT, 10000);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, 0, ETIMEDOUT, 6000);
     error_command = 2;
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, -2, EPROTO, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 33, 2, EMSGSIZE, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, -2, EPROTO, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 1, 2, EMSGSIZE, 0);
     error_command = 0;
 }
 
+static void check_taskfile(void) {
+    gdrom_direct_result_t result;
+    gdrom_spi_identity_t id;
+    gdrom_spi_diagnostic_t code;
+    uint8_t state;
+    gdrom_spi_read_params_t q = {
+        .type = GDROM_SPI_POINT_FAD, .expected = GDROM_SPI_EXPECT_MODE1,
+        .start = 150, .data_select = GDROM_SPI_SELECT_DATA
+    };
+
+    locks = unlocks = 0;
+    sample_test = true;
+    CHECK(!gdrom_direct_sample_state(&state, 100));
+    CHECK(state == 0x81 && samples == 4);
+    sample_test = false;
+    identify_bytes = 80;
+    CHECK(!gdrom_direct_identify(&id, 100, &result));
+    CHECK(last_command == 0xa1 && result.transferred == 80);
+    CHECK(id.manufacturer_id == payload(0) && id.version_id == payload(2));
+    CHECK((uint8_t)id.manufacturer[0] == payload(16) && !id.manufacturer[16]);
+    CHECK((uint8_t)id.model[15] == payload(47) && !id.model[16]);
+    CHECK((uint8_t)id.firmware[15] == payload(63) && !id.firmware[16]);
+    identify_bytes = 78;
+    id.version_id = 0;
+    CHECK(gdrom_direct_identify(&id, 100, NULL) < 0 && errno == EPROTO);
+    CHECK(!id.version_id);
+    diagnostic = 3;
+    CHECK(!gdrom_direct_diagnose(&code, 100, &result));
+    CHECK(last_command == 0x90 && code == GDROM_SPI_DIAG_BUFFER
+          && result.ata_error == 3 && !result.sense_valid);
+    CHECK(!gdrom_direct_nop(100, NULL) && last_command == 0);
+    CHECK(gdrom_direct_set_transfer_mode(0x10, 100, NULL) < 0 && errno == EINVAL);
+    const uint8_t modes[] = {0, 1, 8, 9, 10, 11, 12, 0x20, 0x21, 0x22};
+    for(unsigned i = 0; i < sizeof(modes); ++i) {
+        CHECK(!gdrom_direct_set_transfer_mode(modes[i], 100, NULL));
+        CHECK(last_command == 0xef && feature == 3 && transfer_mode == modes[i]);
+    }
+    cdrom_cdda_status_t audio;
+    subcode_test = true;
+    memcpy(toc_bytes, (const uint8_t[14]){0, 0x13, 0, 14, 2, 3, 4, 5, 6, 7,
+                                        0, 8, 9, 10}, 14);
+    CHECK(!gdrom_direct_cdda_get_status(&audio, 100, NULL));
+    CHECK(audio.audio_status == 0x13 && audio.adr == 2 && !audio.fad && !audio.track);
+    toc_bytes[4] = 1;
+    CHECK(!gdrom_direct_cdda_get_status(&audio, 100, NULL));
+    CHECK(audio.adr == 1 && audio.fad == 0x08090a && audio.track == 3);
+    subcode_test = false;
+    control_packet = (const uint8_t[12]){0x30, 0x24, 0, 0, 150};
+    CHECK(!gdrom_direct_read_fields_dma(NULL, 0, &q, 100, &result));
+    CHECK(feature == G1_ATA_FEATURE_DMA && !result.dma_transferred && !result.transferred);
+    control_packet = (const uint8_t[12]){0x31, 0x24, 0, 0, 150, 0, 0, 0, 0, 1, 0};
+    q.next = 256;
+    CHECK(!gdrom_direct_read_fields_dma(NULL, 0, &q, 100, NULL));
+    CHECK(feature == G1_ATA_FEATURE_DMA);
+    CHECK(!gdrom_direct_read_fields(NULL, 0, &q, 100, &result));
+    CHECK(feature == 0);
+    control_packet = (const uint8_t[12]){0x11};
+    CHECK(!gdrom_direct_query(GDROM_SPI_PAGE_MODE, 0, NULL, 0, 100, NULL));
+    control_packet = (const uint8_t[12]){0x12};
+    CHECK(!gdrom_direct_set_mode_window(0, NULL, 0, 100, NULL));
+    control_packet = NULL;
+    CHECK(locks == unlocks && !held && !mmio_error);
+    mode_test = true;
+    memset(buffer, 0xff, 40);
+    CHECK(!gdrom_direct_query(GDROM_SPI_PAGE_MODE, 0, buffer, 40, 100, &result));
+    CHECK(result.transferred == 32 && buffer[31] == 0 && buffer[32] == 0xff);
+    mode_test = false;
+
+    /* Timeout after sending the packet. The owner must abort under nIEN. */
+    locks = unlocks = 0;
+    total_sectors = 1;
+    sector_size = response_bytes = 2048;
+    consumed = 0;
+    expected_flags = 0x24;
+    timeout_test = true;
+    CHECK(gdrom_direct_read_sectors(buffer, 150, 1, GDROM_DIRECT_SECTOR_MODE1,
+                                     100, &result) < 0 && errno == ETIMEDOUT);
+    timeout_test = false;
+    CHECK(aborts == 1 && last_command == 0 && !result.recovery_attempted);
+    CHECK(locks == 1 && unlocks == 1 && !held && !mmio_error);
+}
+
+static void check_control_packets(void) {
+    locks = unlocks = 0;
+    CHECK(gdrom_direct_seek_msf(0x00024b, 100, NULL) < 0 && errno == EINVAL);
+    CHECK(gdrom_direct_cdda_play_msf(0x000200, 0, 16, 100, NULL) < 0
+          && errno == EINVAL && !locks);
+    control_packet = (const uint8_t[12]){0x21, 2, 0, 2, 0};
+    CHECK(!gdrom_direct_seek_msf(0x000200, 100, NULL));
+    control_packet = (const uint8_t[12]){0x20, 2, 0, 2, 0, 0, 3, 0, 1, 2, 3};
+    CHECK(!gdrom_direct_cdda_play_msf(0x000200, 0x010203, 3, 100, NULL));
+    control_packet = (const uint8_t[12]){0x16};
+    CHECK(!gdrom_direct_open(100, NULL));
+    CHECK(locks == 3 && unlocks == 3 && !held && !mmio_error);
+    control_packet = NULL;
+}
+
 static void check_cdda_density(void) {
+    cd_toc_t toc = { .first = 1u << 16, .last = 3u << 16 };
+
+    toc.entry[0] = 0x41000096;
+    toc.entry[2] = 0x41ffffff; /* Absent even with CONTROL/ADR present. */
+    for(unsigned flags = 0; flags < 4; ++flags) {
+        toc.entry[1] = 0x41001000u | (flags << 28);
+        CHECK(cdrom_locate_data_track(&toc) == 4096);
+    }
+    toc.entry[1] = 0x21001000;
+    CHECK(cdrom_locate_data_track(&toc) == 150);
+    toc.entry[0] = 0xffffffff;
+    CHECK(!cdrom_locate_data_track(&toc));
+
     cdda_test = true;
     memset(toc_bytes, 0xff, sizeof(toc_bytes));
     memcpy(toc_bytes, (const uint8_t[]){1, 0, 0, 150}, 4);
     memcpy(toc_bytes + 396, (const uint8_t[]){1, 1, 0, 0}, 4);
     memcpy(toc_bytes + 400, (const uint8_t[]){1, 1, 0, 0}, 4);
     memcpy(toc_bytes + 404, (const uint8_t[]){1, 0, 0x10, 0}, 4);
-    for(unsigned track = 1; track <= 2; ++track) {
+    for(unsigned track = 1; track <= 3; ++track) {
         gdrom_direct_result_t result = {0};
+        if(track == 3) {
+            toc_bytes[401] = 3;
+            toc_bytes[8] = 1; /* FFFFFFh FAD with a non-FF control byte. */
+        }
         locks = unlocks = cdda_commands = 0;
         consumed = response_bytes = command_end = 0;
         fake_time = 100; time_step = 0; phase = IDLE; mmio_error = false;
@@ -475,12 +640,12 @@ int main(void) {
         CHECK(blocker != NULL && !sem_wait_timed(&entered, 1000));
         memset(&result, 0xa5, sizeof(result));
         memset(storage, 0xa5, sizeof(storage));
-        total_sectors = 17; sector_size = 2352; expected_flags = 0x10;
-        response_bytes = 17 * 2352; consumed = command_end = 0;
+        total_sectors = BATCH + 1; sector_size = 2352; expected_flags = 0x10;
+        response_bytes = (BATCH + 1) * 2352; consumed = command_end = 0;
         locks = unlocks = callbacks = 0; phase = IDLE; mmio_error = false;
         fake_time = 100; time_step = 0;
         cdrom_request_t *request = gdrom_direct_read_sectors_pio_async(
-            buffer, 150, 17, GDROM_DIRECT_SECTOR_RAW2352, 100,
+            buffer, 150, BATCH + 1, GDROM_DIRECT_SECTOR_RAW2352, 100,
             &result, completed, buffer);
         CHECK(request != NULL);
         if(cancel == 1) CHECK(!cdrom_request_cancel(request));
@@ -490,20 +655,22 @@ int main(void) {
         sem_signal(&release_worker);
         (void)finish(blocker, false);
         cdrom_request_status_t status = finish(request, true);
-        size_t copied = cancel == 1 ? 0 : cancel == 2 ? 16 * 2352 : 17 * 2352;
+        size_t copied = cancel == 1 ? 0 : cancel == 2 ? BATCH * 2352 : (BATCH + 1) * 2352;
         CHECK(status.state == (cancel ? CDROM_REQUEST_CANCELLED : CDROM_REQUEST_COMPLETE));
         CHECK(status.completed_bytes == copied && status.io_completed_bytes == copied
-              && status.remaining_bytes == 17 * 2352 - copied && callbacks == 1);
+              && status.remaining_bytes == (BATCH + 1) * 2352 - copied && callbacks == 1);
         CHECK(!held && !mmio_error && consumed == copied);
         if(cancel == 1) CHECK(!locks && result.transferred == 0xa5a5a5a5u);
         else CHECK(locks == 2 && unlocks == 2 && lock_timeouts[0] == 100
                    && result.transferred == copied);
         bool okay = true;
-        for(size_t i = 0; i < 17 * 2352; ++i)
+        for(size_t i = 0; i < (BATCH + 1) * 2352; ++i)
             if(buffer[i] != (i < copied ? payload(i) : 0xa5)) okay = false;
-        CHECK(okay && storage[0] == 0xa5 && buffer[17 * 2352] == 0xa5);
+        CHECK(okay && storage[0] == 0xa5 && buffer[(BATCH + 1) * 2352] == 0xa5);
         cancel_target = NULL;
     }
+    check_taskfile();
+    check_control_packets();
     check_cdda_density();
     check_mode_data_out();
     check_pio_admission_faults();

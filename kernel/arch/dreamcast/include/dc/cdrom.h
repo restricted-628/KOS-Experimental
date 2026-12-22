@@ -696,9 +696,9 @@ int cdrom_sector_range_eof(cdrom_sector_range_t *range, bool *eof);
 
     The request is clipped at the range end and advances the cursor by the
     number of sectors returned. The destination may be unaligned; KOS uses a
-    bounded aligned workspace when necessary. Physical commands are limited
-    to 16 sectors and yield G1 between chunks. `timeout` is a required nonzero
-    deadline for a nonempty logical read; a zero-sector read does no I/O.
+    bounded aligned workspace when necessary. Aligned direct reads use up to
+    128 sectors per command. BIOS and staged reads use up to 16.
+    `timeout` is a required nonzero deadline for a nonempty logical read; a zero-sector read does no I/O.
 
     \return                Number of sectors read, zero at EOF, or -1.
 */
@@ -709,7 +709,7 @@ ssize_t cdrom_sector_range_read(
 /** \brief Read cooked sectors asynchronously from the current cursor.
 
     The destination must be 32-byte aligned and remain untouched until the
-    returned request is terminal. Large reads use bounded 16-sector DMA
+    returned request is terminal. Large reads use bounded DMA
     commands and requeue between chunks. A successful request advances the
     cursor atomically; cancellation, timeout, or error leaves it unchanged,
     while the request status still identifies any valid completed prefix.
@@ -1356,8 +1356,8 @@ cdrom_request_t *cdrom_bios_cdda_get_status_async(
 /** \brief    Locate the sector of the data track.
     \ingroup  gdrom
 
-    This function will search the toc for the last entry that has a CTRL value
-    of 4, and return its FAD address.
+    Find the last present track with the data bit set in CONTROL. Recording
+    and copy flags do not affect track selection.
 
     \param  toc             The TOC to search through.
     \return                 The FAD of the track, or 0 if none is found.

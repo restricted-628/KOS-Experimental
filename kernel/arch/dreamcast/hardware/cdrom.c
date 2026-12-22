@@ -2039,10 +2039,14 @@ uint32_t cdrom_locate_data_track(cd_toc_t *toc) {
     if(first < 1 || last > 99 || first > last)
         return 0;
 
-    /* Find the last track which as a CTRL of 4 */
+    /* CONTROL bit 2 selects data independently of recording and copy
+       flags. An absent track has a 24-bit FAD of FFFFFFh (CDIF pp. 54-56). */
     for(i = last; i >= first; i--) {
-        if(TOC_CTRL(toc->entry[i - 1]) == 4)
-            return TOC_LBA(toc->entry[i - 1]);
+        uint32_t entry = toc->entry[i - 1];
+        uint32_t fad = TOC_LBA(entry);
+
+        if((TOC_CTRL(entry) & 4u) && fad >= 150u && fad != 0xffffffu)
+            return fad;
     }
 
     return 0;

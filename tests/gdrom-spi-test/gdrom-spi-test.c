@@ -29,6 +29,110 @@ static void expect(const gdrom_spi_packet_t *packet, const uint8_t *vector) {
     abort();
 }
 
+static void test_field_reads(void) {
+    gdrom_spi_packet_t p;
+    gdrom_spi_read_params_t q = {
+        .type = GDROM_SPI_POINT_FAD, .expected = GDROM_SPI_EXPECT_MODE1,
+        .data_select = GDROM_SPI_SELECT_DATA, .start = 150
+    };
+    const uint32_t counts[] = {17, 128, 129, 256, 65535, 65536, 0xffffff - 149};
+
+    assert(!gdrom_spi_build_read(&p, &q));
+    expect(&p, VECTOR(0x30, 0x24, 0, 0, 150));
+    assert(!gdrom_spi_check_dma(&q, 0));
+    assert(gdrom_spi_check_dma(&q, 32) == EINVAL);
+    for(size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); ++i) {
+        q.sectors = counts[i];
+        assert(gdrom_spi_build_read(&p, &q) == 0);
+        expect(&p, VECTOR(0x30, 0x24, 0, 0, 150, 0, 0, 0,
+                          q.sectors >> 16, q.sectors >> 8, q.sectors, 0));
+    }
+    ++q.sectors;
+    assert(gdrom_spi_build_read(&p, &q) == EINVAL);
+    q.sectors = 65536;
+    q.next = 0x123456;
+    assert(gdrom_spi_build_read(&p, &q) == EINVAL);
+    --q.sectors;
+    assert(gdrom_spi_build_read(&p, &q) == 0);
+    expect(&p, VECTOR(0x31, 0x24, 0, 0, 150, 0, 255, 255, 0x12, 0x34, 0x56));
+    q.type = GDROM_SPI_POINT_MSF;
+    q.start = 0x000200;
+    q.expected = GDROM_SPI_EXPECT_MODE2_FORM2;
+    q.data_select = GDROM_SPI_SELECT_HEADER | GDROM_SPI_SELECT_DATA;
+    q.sectors = 17;
+    q.next = 0x010200;
+    assert(gdrom_spi_build_read(&p, &q) == EINVAL);
+    q.data_select |= GDROM_SPI_SELECT_SUBHEADER;
+    assert(gdrom_spi_build_read(&p, &q) == 0);
+    expect(&p, VECTOR(0x31, 0xeb, 0, 2, 0, 0, 0, 17, 1, 2, 0));
+    q.next = 0x00014a;
+    assert(gdrom_spi_build_read(&p, &q) == EINVAL);
+    q.next = 0;
+    q.expected = GDROM_SPI_EXPECT_CDDA;
+    q.data_select = 0;
+    assert(gdrom_spi_build_read(&p, &q) == 0);
+    q.start = 0x00024b;
+    assert(gdrom_spi_build_read(&p, &q) == EINVAL);
+}
+
+static void test_queries(void) {
+    gdrom_spi_packet_t p;
+    gdrom_spi_code_t code;
+    gdrom_spi_read_params_t q = {
+        .type = GDROM_SPI_POINT_FAD, .expected = GDROM_SPI_EXPECT_MODE2_FORM2,
+        .data_select = GDROM_SPI_SELECT_DATA, .start = 150, .sectors = 8
+    };
+    uint8_t scd[24] = {0, 0x11, 0, 24, 2, 0, 0, 0, 0x80};
+    uint8_t mode[] = {0x39, 0, 0, 4};
+
+    assert(!gdrom_spi_check_dma(&q, 2324 * 8));
+    assert(gdrom_spi_check_dma(&q, 2048 * 8) == EINVAL);
+    assert(gdrom_spi_check_dma(&q, SIZE_MAX) == EINVAL);
+    q.expected = GDROM_SPI_EXPECT_MODE2_NON_XA;
+    assert(!gdrom_spi_check_dma(&q, 2336 * 8));
+    q.expected = GDROM_SPI_EXPECT_CDDA;
+    assert(!gdrom_spi_check_dma(&q, 2352 * 8));
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_STATUS, 8, 2));
+    expect(&p, VECTOR(0x10, 0, 8, 0, 2));
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_MODE, 1, 2) == EINVAL);
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_MODE, 18, 255));
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_MODE, 18, 256) == EINVAL);
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_TOC, 0, 65535));
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_TOC, 0, 65536) == EINVAL);
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_MODE, 18, 8));
+    expect(&p, VECTOR(0x11, 0, 18, 0, 8));
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_ERROR, 0, 0));
+    expect(&p, VECTOR(0x13));
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_TOC, 1, 408));
+    expect(&p, VECTOR(0x14, 1, 0, 1, 0x98));
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_SESSION, 99, 6));
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_SESSION, 100, 6) == EINVAL);
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_STATUS, 8, SIZE_MAX) == EINVAL);
+    assert(gdrom_spi_query(&p, GDROM_SPI_PAGE_SUBCODE, 4, 0) == EINVAL);
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_SUBCODE, 0, 100));
+    assert(!gdrom_spi_query(&p, GDROM_SPI_PAGE_SUBCODE, 1, 14));
+    assert(!gdrom_spi_mode_window(&p, 6, mode, 4));
+    expect(&p, VECTOR(0x12, 0, 6, 0, 4));
+    assert(!gdrom_spi_mode_window(&p, 0, NULL, 0));
+    assert(gdrom_spi_mode_window(&p, 10, mode, 1) == EINVAL);
+    mode[0] = 0x40;
+    assert(gdrom_spi_mode_window(&p, 6, mode, 1) == EINVAL);
+    memcpy(scd + 9, "1234567890123", 13);
+    scd[23] = 41;
+    assert(!gdrom_spi_decode_code(scd, 2, &code));
+    assert(code.valid && code.frame == 41 && !strcmp(code.text, "1234567890123"));
+    memset(scd + 9, '0', 13);
+    assert(!gdrom_spi_decode_code(scd, 2, &code) && !code.valid);
+    scd[4] = 3;
+    scd[22] = 73;
+    memcpy(scd + 9, "USABC2300123", 12);
+    assert(!gdrom_spi_decode_code(scd, 3, &code));
+    assert(code.valid && code.frame == 73 && !strcmp(code.text, "USABC2300123"));
+    scd[8] = 0;
+    assert(!gdrom_spi_decode_code(scd, 3, &code) && !code.valid && !code.text[0]);
+    assert(gdrom_spi_decode_code(scd, 2, &code) == EPROTO);
+}
+
 int main(void) {
     gdrom_spi_packet_t p;
     gdrom_spi_error_t error;
@@ -64,6 +168,8 @@ int main(void) {
     memcpy(&toc_response[404],
            (const uint8_t[]){0x41, 0x00, 0x10, 0x00}, 4);
 
+    test_field_reads();
+    test_queries();
     gdrom_spi_test_unit(&p);
     expect(&p, VECTOR(0x00));
 
@@ -141,8 +247,7 @@ int main(void) {
                           GDROM_SPI_EXPECT_MODE1, GDROM_SPI_POINT_FAD,
                           0x96, 0x01000000) == EINVAL);
 
-    /* Public direct-read policy: cooked Mode-1 data at FAD 150, bounded to
-       sixteen sectors per packet. */
+    /* Keep the original cooked vectors at the old batch boundary. */
     assert(gdrom_spi_read(&p, GDROM_SPI_SELECT_DATA,
                           GDROM_SPI_EXPECT_MODE1, GDROM_SPI_POINT_FAD,
                           150, 16) == 0);

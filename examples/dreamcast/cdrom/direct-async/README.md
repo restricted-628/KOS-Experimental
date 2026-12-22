@@ -1,6 +1,6 @@
 # Asynchronous direct GD-ROM DMA validation
 
-This example queues a sixteen-sector read through the direct GD-ROM transport
+This example queues a 128-sector read through the direct GD-ROM transport
 and verifies that it behaves as an ordinary KOS `cdrom_request_t`:
 
 - submission returns a queued or running request;

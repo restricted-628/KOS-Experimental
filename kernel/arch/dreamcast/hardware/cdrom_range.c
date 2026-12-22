@@ -20,7 +20,7 @@
 #include "gdrom_direct_internal.h"
 
 #define CDROM_RANGE_SECTOR_SIZE 2048u
-#define CDROM_RANGE_CHUNK_SECTORS 16u
+#define CDROM_RANGE_STAGING_SECTORS 16u
 #define CDROM_RANGE_MAX_FAD 0x00ffffffu
 
 /* A range is a bounded, sector-oriented cursor layered on the same request
@@ -271,12 +271,11 @@ int cdrom_sector_range_eof(
 static int range_make_segment(
         cdrom_range_async_t *async,
         cdrom_request_dma_segment_t *segment) {
-    /* A logical read is requeued in 32 KiB pieces so a large range never owns
-       G1 for its entire length. The request engine accumulates physical and
-       useful byte counts across these segments. */
+    /* Aligned direct requests need no bounce storage. */
+    size_t limit = async->range->backend == CDROM_REQUEST_BACKEND_DIRECT
+        ? GDROM_DIRECT_DMA_MAX_SECTORS : CDROM_RANGE_STAGING_SECTORS;
     size_t remaining = async->active_sectors - async->delivered_sectors;
-    size_t sectors = remaining > CDROM_RANGE_CHUNK_SECTORS
-        ? CDROM_RANGE_CHUNK_SECTORS : remaining;
+    size_t sectors = remaining > limit ? limit : remaining;
     uint64_t fad = (uint64_t)async->range->start_fad + async->start
         + async->delivered_sectors;
 
@@ -531,7 +530,7 @@ ssize_t cdrom_sector_range_read(
 
     if((uintptr_t)destination & 31u) {
         bounce = aligned_alloc(
-            32, CDROM_RANGE_CHUNK_SECTORS * CDROM_RANGE_SECTOR_SIZE);
+            32, CDROM_RANGE_STAGING_SECTORS * CDROM_RANGE_SECTOR_SIZE);
         if(!bounce) {
             errno = ENOMEM;
             goto fail;
@@ -553,8 +552,10 @@ ssize_t cdrom_sector_range_read(
         }
         left = deadline - now;
         command_timeout = left > UINT32_MAX ? UINT32_MAX : (uint32_t)left;
-        if(chunk > CDROM_RANGE_CHUNK_SECTORS)
-            chunk = CDROM_RANGE_CHUNK_SECTORS;
+        size_t limit = !bounce && range->backend == CDROM_REQUEST_BACKEND_DIRECT
+            ? GDROM_DIRECT_DMA_MAX_SECTORS : CDROM_RANGE_STAGING_SECTORS;
+        if(chunk > limit)
+            chunk = limit;
         fad = range->start_fad + (uint32_t)(start + delivered);
         chunk_buffer = bounce ? (void *)bounce
             : destination + delivered * CDROM_RANGE_SECTOR_SIZE;

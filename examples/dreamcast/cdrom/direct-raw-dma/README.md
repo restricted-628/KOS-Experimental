@@ -3,7 +3,7 @@
 Builds the production direct driver with MMIO, cache-maintenance, IRQ-client,
 queue-submission, and GAPS-lease spies. No real drive or DMA engine is used.
 
-Covers all even raw counts from 2 through 16, both completion-event orders,
+Covers all even raw counts from 2 through 128, both completion-event orders,
 exact packet/transfer/cache/protection ranges, cooked-format preservation,
 short-DMA rejection, odd/invalid request rejection, and memory-boundary checks.
 Deferred executor calls check copied format and byte accounting, cancellation
@@ -18,7 +18,7 @@ Three controls let DMA stop after timeout/cancellation and require ordinary
 error return, cache invalidation, and G1 release without a halt. These simulate
 register state; they do not induce physical DMA faults.
 
-Whole-range synchronous reads cover 17/18/32/33/34-sector boundaries, cached
+Whole-range synchronous reads cover 17, 18, 32, 33, 257 and 258 sectors, cached
 and uncached RAM and PVR destinations, exact FAD/count/address progression,
 per-command cache maintenance, middle/final short transfers, and failure to
 reacquire G1. A driver-local simulated clock verifies decreasing lock budgets
@@ -30,4 +30,4 @@ The test does not emulate payload writes or physical bus timing. Passing it
 does not prove drive support, payload correctness, cache coherency on hardware,
 interrupt races, timeout recovery, or performance. Real-drive comparisons and
 hardware recovery tests remain required. Ranges and staged sessions are still
-cooked-only; generic legacy sector APIs remain BIOS compatibility aliases.
+cooked-only. Use explicit `cdrom_bios_*` calls for BIOS comparisons.

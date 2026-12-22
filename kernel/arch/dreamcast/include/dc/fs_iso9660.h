@@ -174,7 +174,7 @@ int fs_iso9660_get_cache_stats(iso9660_cache_stats_t *stats);
 /** \brief Asynchronously retain an open directory's complete record image.
 
     The descriptor must refer to a directory on `/cd`. Its ISO directory extent
-    is read through the GD-ROM request engine in bounded 32 KiB commands,
+    is read through the GD-ROM request engine in bounded commands,
     then installed in a managed LRU snapshot cache before completion becomes
     visible. Normal path lookup, open, and stat operations automatically use
     resident snapshots and avoid metadata-sector I/O for that directory.

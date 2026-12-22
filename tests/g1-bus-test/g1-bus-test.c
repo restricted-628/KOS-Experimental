@@ -285,14 +285,14 @@ static void test_locking_and_device_selection(void) {
 
     CHECK(g1_bus_select_device_timed(G1_ATA_DEVICE_SLAVE_BIT, 5,
                                      &previous) == 0);
-    CHECK(previous == 0);
+    CHECK(previous == 0xa0);
     CHECK(taskfile[taskfile_index(G1_ATA_DEVICE_SELECT)]
           == G1_ATA_DEVICE_SLAVE_BIT);
 
     dma_status = 1;
     pass_count = 0;
     clear_dma_after_pass = 2;
-    CHECK(g1_bus_select_device_timed(0, 8, &previous) == 0);
+    CHECK(g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM, 8, &previous) == 0);
     CHECK(pass_count == 2);
     CHECK(previous == G1_ATA_DEVICE_SLAVE_BIT);
     clear_dma_after_pass = 0;

@@ -5,6 +5,7 @@ CFLAGS ?= -O2
 include ../Makefile.host-test
 
 HARDWARE_DIR = ../../kernel/arch/dreamcast/hardware
+DC_INCLUDE = ../../kernel/arch/dreamcast/include
 TARGET = gdrom-spi-test
 SOURCES = gdrom-spi-test.c $(HARDWARE_DIR)/gdrom_spi.c
 
@@ -12,8 +13,8 @@ SOURCES = gdrom-spi-test.c $(HARDWARE_DIR)/gdrom_spi.c
 
 all: test
 
-$(TARGET): $(SOURCES) $(HARDWARE_DIR)/gdrom_spi.h
-	$(CC) $(CFLAGS) -I$(HARDWARE_DIR) $(SOURCES) -o $@
+$(TARGET): $(SOURCES) $(HARDWARE_DIR)/gdrom_spi.h $(DC_INCLUDE)/dc/gdrom_spi.h
+	$(CC) $(CFLAGS) -I$(HARDWARE_DIR) -idirafter $(DC_INCLUDE) $(SOURCES) -o $@
 
 test: $(TARGET)
 	./$(TARGET)

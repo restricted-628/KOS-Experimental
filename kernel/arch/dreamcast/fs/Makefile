@@ -13,3 +13,5 @@ OBJS  = fs_iso9660.o fs_vmu.o fs_dcload.o vmufs.o vmufs_validate.o \
 SUBDIRS =
 
 include $(KOS_BASE)/Makefile.prefab
+
+fs_iso9660.o: ../include/dc/gdrom_direct.h

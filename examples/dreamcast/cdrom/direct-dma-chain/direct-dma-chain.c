@@ -9,6 +9,8 @@
 #include <string.h>
 #include "../../../../kernel/arch/dreamcast/hardware/cdrom_request.h"
 
+#define BATCH GDROM_DIRECT_DMA_MAX_SECTORS
+
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_CDROM);
 
 static unsigned checks, failures, calls, callbacks, allocs, frees, live;
@@ -21,8 +23,8 @@ static size_t total_sectors, sector_size;
 static gdrom_direct_sector_type_t wanted_type;
 static void *tracked[4];
 static semaphore_t entered, release_worker;
-static _Alignas(32) uint8_t storage[64 * 2352 + 64];
-static _Alignas(32) uint8_t storage_b[64 * 2352 + 64];
+static _Alignas(32) uint8_t storage[3 * BATCH * 2352 + 64];
+static _Alignas(32) uint8_t storage_b[3 * BATCH * 2352 + 64];
 static uint8_t *const buffer = storage + 32;
 static uint8_t *const buffer_b = storage_b + 32;
 
@@ -66,7 +68,7 @@ int __wrap_gdrom_direct_read_sectors_dma_request(
         && (uintptr_t)destination < (uintptr_t)buffer_b + total_sectors * sector_size
         ? buffer_b : buffer;
     cdrom_request_status_t status;
-    if(expected > 16) expected = 16;
+    if(expected > BATCH) expected = BATCH;
     if(manual_segments) expected = 2;
     CHECK(type == wanted_type && sectors == expected && timeout > 0);
     CHECK(destination == base + start * sector_size && !((uintptr_t)destination & 31));
@@ -131,20 +133,20 @@ static void run_read(gdrom_direct_sector_type_t type, size_t sectors,
         buffer, 150, sectors, type, 100, &trace, completed, buffer);
     cdrom_request_status_t status = finish(request, true);
     size_t expected_bytes = sectors * sector_size;
-    unsigned expected_calls = (sectors + 15) / 16;
+    unsigned expected_calls = (sectors + BATCH - 1) / BATCH;
     cdrom_request_state_t state = CDROM_REQUEST_COMPLETE;
     if(fail_at) {
         expected_calls = fail_at;
-        expected_bytes = ((fail_at - 1) * 16 + 8) * sector_size;
+        expected_bytes = ((fail_at - 1) * BATCH + BATCH / 2) * sector_size;
         state = CDROM_REQUEST_ERROR;
     }
     else if(cancel_at) {
-        expected_calls = cancel_at; expected_bytes = cancel_at * 16 * sector_size;
+        expected_calls = cancel_at; expected_bytes = cancel_at * BATCH * sector_size;
         state = CDROM_REQUEST_CANCELLED;
     }
     else if(step) {
         expected_calls = (100 + step - 1) / step;
-        expected_bytes = expected_calls * 16 * sector_size;
+        expected_bytes = expected_calls * BATCH * sector_size;
         state = CDROM_REQUEST_TIMED_OUT;
     }
     CHECK(status.state == state && calls == expected_calls);
@@ -152,7 +154,7 @@ static void run_read(gdrom_direct_sector_type_t type, size_t sectors,
           && status.remaining_bytes == sectors * sector_size - expected_bytes);
     CHECK(allocs == 1 && frees == 1 && !live && callbacks == 1);
     for(unsigned i = 0; i < calls; ++i) CHECK(budgets[i] == 100 - i * step);
-    CHECK(trace.transferred <= 16 * sector_size && trace.transferred == trace.dma_transferred);
+    CHECK(trace.transferred <= BATCH * sector_size && trace.transferred == trace.dma_transferred);
     verify_buffer(buffer, expected_bytes);
 }
 
@@ -201,26 +203,26 @@ int main(void) {
     cdrom_request_t *r, *blocker;
     cdrom_request_status_t status;
     sem_init(&entered, 0); sem_init(&release_worker, 0);
-    prepare(GDROM_DIRECT_SECTOR_RAW2352, 18);
+    prepare(GDROM_DIRECT_SECTOR_RAW2352, BATCH + 2);
     /* Shutdown admission still releases the newly allocated chain state. */
     cdrom_request_system_shutdown();
-    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 150, 18, wanted_type,
+    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 150, BATCH + 2, wanted_type,
           100, NULL, NULL, NULL) && errno == ENODEV);
     CHECK(allocs == 1 && frees == 1 && !live && !calls);
     CHECK(!cdrom_request_system_init());
-    run_read(GDROM_DIRECT_SECTOR_MODE1, 17, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_MODE2_FORM1, 33, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 18, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 32, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 34, 0, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 34, 2, 0, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 34, 0, 1, 0);
-    run_read(GDROM_DIRECT_SECTOR_RAW2352, 34, 0, 0, 60);
+    run_read(GDROM_DIRECT_SECTOR_MODE1, BATCH + 1, 0, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_MODE2_FORM1, 2 * BATCH + 1, 0, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, BATCH + 2, 0, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH, 0, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 2, 0, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 2, 2, 0, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 2, 0, 1, 0);
+    run_read(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 2, 0, 0, 60);
 
-    prepare(GDROM_DIRECT_SECTOR_RAW2352, 34);
+    prepare(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH + 2);
     blocker = block_queue();
     memset(&trace, 0xa5, sizeof(trace));
-    r = gdrom_direct_read_sectors_dma_async(buffer, 150, 34, wanted_type,
+    r = gdrom_direct_read_sectors_dma_async(buffer, 150, 2 * BATCH + 2, wanted_type,
         100, &trace, completed, buffer);
     CHECK(r && !cdrom_request_cancel(r));
     sem_signal(&release_worker);
@@ -230,9 +232,9 @@ int main(void) {
           && allocs == 1 && frees == 1 && callbacks == 1);
     CHECK(trace.transferred == 0xa5a5a5a5u);
 
-    prepare(GDROM_DIRECT_SECTOR_RAW2352, 18);
+    prepare(GDROM_DIRECT_SECTOR_RAW2352, BATCH + 2);
     blocker = block_queue();
-    r = gdrom_direct_read_sectors_dma_async(buffer, 150, 18, wanted_type,
+    r = gdrom_direct_read_sectors_dma_async(buffer, 150, BATCH + 2, wanted_type,
         100, NULL, NULL, NULL);
     ticks += 1000; /* Initial queue residence is outside the operation budget. */
     sem_signal(&release_worker);
@@ -240,12 +242,12 @@ int main(void) {
     CHECK(finish(r, false).state == CDROM_REQUEST_COMPLETE);
     CHECK(budgets[0] == 100 && calls == 2 && allocs == frees && !live);
 
-    prepare(GDROM_DIRECT_SECTOR_RAW2352, 32);
+    prepare(GDROM_DIRECT_SECTOR_RAW2352, 2 * BATCH);
     fairness = true;
     blocker = block_queue();
-    r = gdrom_direct_read_sectors_dma_async(buffer, 150, 32, wanted_type,
+    r = gdrom_direct_read_sectors_dma_async(buffer, 150, 2 * BATCH, wanted_type,
         100, NULL, NULL, NULL);
-    cdrom_request_t *second = gdrom_direct_read_sectors_dma_async(buffer_b, 150, 32,
+    cdrom_request_t *second = gdrom_direct_read_sectors_dma_async(buffer_b, 150, 2 * BATCH,
         wanted_type, 100, NULL, NULL, NULL);
     sem_signal(&release_worker);
     finish(blocker, false);
@@ -254,20 +256,20 @@ int main(void) {
     CHECK(calls == 4 && sequence[0] == 1 && sequence[1] == 2
           && sequence[2] == 1 && sequence[3] == 2);
     CHECK(allocs == 2 && frees == 2 && !live);
-    verify_buffer(buffer, 32 * 2352); verify_buffer(buffer_b, 32 * 2352);
+    verify_buffer(buffer, 2 * BATCH * 2352); verify_buffer(buffer_b, 2 * BATCH * 2352);
 
-    prepare(GDROM_DIRECT_SECTOR_RAW2352, 18);
+    prepare(GDROM_DIRECT_SECTOR_RAW2352, BATCH + 2);
     fail_alloc = true;
-    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 150, 18, wanted_type,
+    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 150, BATCH + 2, wanted_type,
           100, NULL, NULL, NULL) && errno == ENOMEM);
     CHECK(!live && !calls);
     fail_alloc = false;
     CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 150, 33, wanted_type,
           100, NULL, NULL, NULL) && errno == EINVAL);
-    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 0xfffff0, 18, wanted_type,
+    CHECK(!gdrom_direct_read_sectors_dma_async(buffer, 0xfffff0, BATCH + 2, wanted_type,
           100, NULL, NULL, NULL) && errno == EINVAL);
     CHECK(!gdrom_direct_read_sectors_dma_async((void *)(0x8c000000u + HW_MEMSIZE - 4096),
-          150, 18, wanted_type, 100, NULL, NULL, NULL) && errno == EFAULT);
+          150, BATCH + 2, wanted_type, 100, NULL, NULL, NULL) && errno == EFAULT);
     CHECK(!allocs && !calls);
 
     /* A segment's wire count and byte accounting must agree with its format. */
@@ -280,10 +282,10 @@ int main(void) {
                                                0, 2352, true));
     CHECK(!cdrom_request_submit_direct_dma_chain(&segment, wanted_type, 2352, 2352,
           2352, 100, NULL, NULL, NULL, NULL, NULL, NULL) && errno == EINVAL);
-    CHECK(!cdrom_request_dma_segment_init_sized(&segment, buffer, 150, 18, 2352,
-                                               0, 18 * 2352, true));
-    CHECK(!cdrom_request_submit_direct_dma_chain(&segment, wanted_type, 18 * 2352,
-          18 * 2352, 18 * 2352, 100, NULL, NULL, NULL, NULL, NULL, NULL) && errno == EINVAL);
+    CHECK(!cdrom_request_dma_segment_init_sized(&segment, buffer, 150, BATCH + 2, 2352,
+                                               0, (BATCH + 2) * 2352, true));
+    CHECK(!cdrom_request_submit_direct_dma_chain(&segment, wanted_type, (BATCH + 2) * 2352,
+          (BATCH + 2) * 2352, (BATCH + 2) * 2352, 100, NULL, NULL, NULL, NULL, NULL, NULL) && errno == EINVAL);
     CHECK(!calls);
     prepare(GDROM_DIRECT_SECTOR_RAW2352, 4);
     manual_segments = true;

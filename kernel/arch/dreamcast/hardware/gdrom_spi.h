@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <dc/gdrom_spi.h>
 
 #define GDROM_SPI_PACKET_SIZE 12u
 #define GDROM_SPI_MAX_U24     0x00ffffffu
@@ -38,34 +39,12 @@ typedef enum gdrom_spi_opcode {
     GDROM_SPI_GET_SCD   = 0x40
 } gdrom_spi_opcode_t;
 
-typedef enum gdrom_spi_point_type {
-    GDROM_SPI_POINT_FAD = 1,
-    GDROM_SPI_POINT_MSF = 2
-} gdrom_spi_point_type_t;
-
 typedef enum gdrom_spi_seek_type {
     GDROM_SPI_SEEK_FAD   = 1,
     GDROM_SPI_SEEK_MSF   = 2,
     GDROM_SPI_SEEK_STOP  = 3,
     GDROM_SPI_SEEK_PAUSE = 4
 } gdrom_spi_seek_type_t;
-
-typedef enum gdrom_spi_expected_type {
-    GDROM_SPI_EXPECT_ANY          = 0,
-    GDROM_SPI_EXPECT_CDDA         = 1,
-    GDROM_SPI_EXPECT_MODE1        = 2,
-    GDROM_SPI_EXPECT_MODE2        = 3,
-    GDROM_SPI_EXPECT_MODE2_FORM1  = 4,
-    GDROM_SPI_EXPECT_MODE2_FORM2  = 5,
-    GDROM_SPI_EXPECT_MODE2_NON_XA = 6
-} gdrom_spi_expected_type_t;
-
-typedef enum gdrom_spi_data_select {
-    GDROM_SPI_SELECT_OTHER     = 0x1,
-    GDROM_SPI_SELECT_DATA      = 0x2,
-    GDROM_SPI_SELECT_SUBHEADER = 0x4,
-    GDROM_SPI_SELECT_HEADER    = 0x8
-} gdrom_spi_data_select_t;
 
 typedef enum gdrom_spi_subcode_format {
     GDROM_SPI_SUBCODE_RAW  = 0,
@@ -155,10 +134,19 @@ int gdrom_spi_read(gdrom_spi_packet_t *packet, uint8_t data_select,
 int gdrom_spi_read2(gdrom_spi_packet_t *packet, uint8_t data_select,
                     gdrom_spi_expected_type_t expected,
                     gdrom_spi_point_type_t type, uint32_t start,
-                    uint16_t sectors, uint32_t next);
+                    uint32_t sectors, uint32_t next);
+int gdrom_spi_build_read(gdrom_spi_packet_t *packet,
+                         const gdrom_spi_read_params_t *params);
 int gdrom_spi_get_subcode(gdrom_spi_packet_t *packet,
                           gdrom_spi_subcode_format_t format,
                           uint16_t allocation);
+int gdrom_spi_query(gdrom_spi_packet_t *packet, gdrom_spi_page_t page,
+                    uint8_t selector, size_t bytes);
+int gdrom_spi_mode_window(gdrom_spi_packet_t *packet, uint8_t start,
+                          const uint8_t *data, size_t bytes);
+int gdrom_spi_decode_code(const uint8_t data[24], uint8_t format,
+                          gdrom_spi_code_t *code);
+int gdrom_spi_check_dma(const gdrom_spi_read_params_t *params, size_t bytes);
 int gdrom_spi_decode_status(const uint8_t *response, size_t response_size,
                             gdrom_spi_status_t *status);
 int gdrom_spi_decode_error(const uint8_t *response, size_t response_size,

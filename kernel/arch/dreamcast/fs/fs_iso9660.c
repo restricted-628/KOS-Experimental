@@ -279,11 +279,15 @@ typedef struct {
 
 /* List of cache blocks (ordered least recently used to most recently) */
 #define NUM_CACHE_BLOCKS 16
-/* Bound each physical command to 32 KiB, roughly 18 ms at 1.8 MiB/s.
-   This is the throughput/responsiveness tuning point and should be adjusted
-   only after measurements on real GD-ROM hardware. */
-#define ISO_ASYNC_CHUNK_SECTORS 16
-#define ISO_ASYNC_BOUNCE_SIZE (ISO_ASYNC_CHUNK_SECTORS * 2048)
+/* Only staged transfers need to fit the shared 32 KiB workspace. */
+#define ISO_STAGING_SECTORS 16
+#define ISO_ASYNC_BOUNCE_SIZE (ISO_STAGING_SECTORS * 2048)
+
+static size_t iso_command_sectors(void) {
+    return iso_backend == FS_ISO9660_BACKEND_DIRECT
+        ? GDROM_DIRECT_DMA_MAX_SECTORS : ISO_STAGING_SECTORS;
+}
+
 static cache_block_t *icache[NUM_CACHE_BLOCKS];     /* inode cache */
 static cache_block_t *dcache[NUM_CACHE_BLOCKS];     /* data cache */
 
@@ -342,7 +346,7 @@ static int iso_direct_error_result(
     }
 }
 
-/* Keep synchronous direct reads bounded to the same 32 KiB command size used
+/* Keep synchronous direct reads bounded to the same command size used
    by asynchronous ISO chains. Each direct command releases shared G1
    ownership before the next one, so other GD-ROM or ATA work can run. */
 static int iso_backend_read_sectors(void *buffer, uint32_t fad,
@@ -1815,8 +1819,8 @@ static int iso_directory_prefetch_make_segment(
         errno = EINVAL;
         return -1;
     }
-    if(sectors > ISO_ASYNC_CHUNK_SECTORS)
-        sectors = ISO_ASYNC_CHUNK_SECTORS;
+    if(sectors > iso_command_sectors())
+        sectors = iso_command_sectors();
 
     /* This DMA populates driver-owned metadata. Keep caller-visible payload
        accounting at zero and expose progress only through the physical-I/O
@@ -2081,8 +2085,8 @@ static int iso_async_read_make_segment(
         return -1;
     }
 
-    if(sector_count > ISO_ASYNC_CHUNK_SECTORS)
-        sector_count = ISO_ASYNC_CHUNK_SECTORS;
+    if(sector_count > iso_command_sectors())
+        sector_count = iso_command_sectors();
 
     data_bytes = sector_count * 2048;
     if(data_bytes > remaining_data)
@@ -2317,8 +2321,8 @@ static int iso_async_byte_make_segment(
     }
     else if(!((uintptr_t)destination & 31) && remaining >= 2048) {
         sector_count = remaining / 2048;
-        if(sector_count > ISO_ASYNC_CHUNK_SECTORS)
-            sector_count = ISO_ASYNC_CHUNK_SECTORS;
+        if(sector_count > iso_command_sectors())
+            sector_count = iso_command_sectors();
         data_bytes = sector_count * 2048;
         data_offset = 0;
         dma_buffer = destination;

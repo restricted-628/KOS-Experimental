@@ -8,6 +8,22 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Direct GD-ROM SPI
+
+- Preserve drive CHECK details on short DMA reads and select DMA even for
+  zero-sector packets. Honor the TOC data bit alongside other track flags
+  and skip absent track addresses.
+- Added drive identification, self-test, transfer-mode selection, idle
+  register sampling and bounded PIO abort. Select the GD master with the
+  specified Drive/Head bits on direct access and retail bus release.
+- Added partial response and mode operations, catalog and ISRC decoding,
+  and single-packet field reads over DMA. Zero-length packets skip Holly.
+- Added manual lid-open requests, MSF seek and playback, and single-command
+  PIO sector-field reads with optional explicit CD_READ2 pre-read addresses.
+- Raised ordinary direct PIO and RAM/VRAM DMA batches from 16 to 128 sectors.
+  Aligned ISO and range reads follow the new batch size. GAPS, wave RAM,
+  bounce buffers and BIOS paths retain their separate bounds.
+
 ## 2026-12-21 — Broadband Adapter
 
 - Track all four transmit descriptors, bound the link and descriptor wait,

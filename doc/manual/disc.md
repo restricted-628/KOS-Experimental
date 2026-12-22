@@ -91,7 +91,10 @@ filesystem mount and BIOS-reference/reuse examples call the named BIOS
 versions, so their selected transport is not changed by these defaults.
 
 Both `/cd` backends select the high-density TOC for a recognized `CD_GDROM`
-and the low-density TOC for CDs. Direct SPI uses the final media probe.
+and the low-density TOC for CDs. Both use the last present data track.
+CONTROL bit 2 identifies data even when recording or copy flags are set.
+An entry with a 24-bit FAD of 0xFFFFFF is absent.
+Direct SPI uses the final media probe.
 BIOS uses its own status after reinitialization and defaults to the CD area
 if status is unavailable. A failed TOC read does not retry the other area.
 Track-number CDDA remains low-density only. Explicit TOC queries retain
@@ -150,12 +153,84 @@ mode change. Callers must still serialize mode changes against outstanding
 BIOS reads/streams, including requests waiting in the queue; command-level G1
 ownership does not make global sector-mode changes safe for queued reads.
 
+### Direct SPI packet controls
+
+Use `<dc/gdrom_direct.h>` for packet-level operations. Ordinary direct reads
+accept ranges larger than a command. KOS batches PIO and RAM/VRAM DMA in
+groups of up to 128 sectors (256 KiB cooked). This scheduling choice gives
+other G1 clients a turn. If latency matters, issue smaller requests.
+In PIO, the 16-bit byte count describes one data phase. A single command
+can have multiple phases.
+
+For a specific sector layout or pre-read location, `gdrom_direct_read_fields`
+submits one PIO command and holds G1 until completion or recovery. Set
+`gdrom_spi_read_params_t` with a FAD or binary MSF point, expected format,
+field mask and count. A zero `next` selects `CD_READ` (24-bit count). A nonzero
+`next` selects `CD_READ2` (16-bit count) and tells the drive where to pre-read.
+Keep both points inside the program area. Use contiguous fields or
+`GDROM_SPI_SELECT_OTHER` for all 2352 bytes. CD-DA always returns 2352 bytes.
+Check `result.transferred` before interpreting variable-length data.
+
+`gdrom_direct_seek_msf` and `gdrom_direct_cdda_play_msf` accept binary
+`0xMMSSFF` points. Before calling `gdrom_direct_open`, stop outstanding
+work and unmount the disc. A top-loading drive can stay busy until the
+user opens the lid. Reinitialize after changing discs.
+
+For one DMA command use `gdrom_direct_read_fields_dma` with the same
+parameters and the **exact** byte count. Both the address and length must be
+32-byte aligned. A count of zero still selects DMA in the drive Features
+register. The host polls for command completion without starting Holly.
+On a short transfer check the saved sense for a drive error before retrying.
+For unknown track layouts use PIO first. The low-level calls
+hold G1 for the whole command and do not impose the 128-sector scheduler
+limit. The buffer, hardware and drive still constrain individual transfers.
+
+Flycast 2.7 stopped on an internal assertion when tested with a zero-sector
+DMA `CD_READ`. Skip empty reads in applications targeting that emulator.
+The field API preserves the zero-count command defined in CDIF section 7.3.
+The ordinary batched read APIs require a positive sector count.
+
+| SPI packet | Direct API or behavior |
+| --- | --- |
+| TEST_UNIT | `gdrom_direct_test_unit` checks readiness. A probe also interprets media changes. |
+| REQ_STAT | `gdrom_direct_get_status` includes the retry maximum, cleared on read. `gdrom_direct_sample_state` samples only the state and disc-format register twice while idle. |
+| REQ_MODE, SET_MODE | `gdrom_direct_get_mode` and `gdrom_direct_set_mode` manage speed, standby, continuous reading, ECC and retry settings. `gdrom_direct_set_mode_window` writes a validated slice. |
+| REQ_ERROR | Inspect the failed operation's saved sense before issuing another command. `gdrom_direct_get_error` consumes pending sense. Compare `(asc << 8) \| ascq` with `GDROM_SPI_ASC_*` alongside the sense key. |
+| GET_TOC, REQ_SES | `gdrom_direct_read_toc` selects either density. `gdrom_direct_get_session` accepts 0 for the summary or 1–99 for a session. |
+| CD_OPEN | `gdrom_direct_open` requests opening. Closing a retail lid is manual. |
+| CD_PLAY, CD_SEEK, CD_SCAN | `gdrom_direct_cdda_*` handles playback ranges, repeat, resume, stop, pause and scanning. `gdrom_direct_seek` uses FAD. MSF uses binary minutes, seconds and frames. |
+| CD_READ, CD_READ2 | Field reads use PIO or DMA. Staged sessions use CD_READ2 with a sequential hint. |
+| GET_SCD | `gdrom_direct_get_subcode` returns raw P–W (100 bytes), processed Q (14), catalog (24) or ISRC (24). `gdrom_direct_get_code` checks availability and returns the current code. |
+
+`gdrom_direct_query` requests a response window. Its allocation is an upper
+bound. Check `result.transferred` before using the returned data. Status and
+mode windows start at even offsets. Audio completion and error reports can
+disappear after one query. Save them when observed. Only Q frames with ADR 1
+carry position data. A moved pickup may temporarily have no valid ISRC.
+
+### Task-file commands
+
+These commands select the GD master under the same G1 lock as disc I/O.
+Use a nonzero millisecond timeout. Quiesce other users before drive diagnostics,
+mode changes or reset. Keep the default settings for ordinary disc reads.
+
+| Operation | Behavior |
+| --- | --- |
+| `gdrom_direct_identify` | Reads the 80-byte drive record using PIO and terminates the three ASCII fields for C callers. |
+| `gdrom_direct_diagnose` | Check the returned diagnostic code even when the command succeeds. Only `GDROM_SPI_DIAG_OK` means the drive passed. |
+| `gdrom_direct_nop` | Issues an idle NOP. Only the active PIO owner can use NOP to abort on cancellation or timeout. A busy drive after abort enters bounded reset recovery. |
+| `gdrom_direct_reinitialize` | Issues SPI soft reset and probes the drive. Legacy ATA SRST is unused. |
+| `gdrom_direct_set_transfer_mode` | Selects default PIO, flow-controlled PIO 0–4 or multiword DMA 0–2. The direct driver remembers the DMA choice and programs Holly before the transfer. Single-word and pseudo-DMA are unsupported. |
+| Packet command | The transport sends the 12-byte command body and handles status, PIO data phases or DMA retirement. |
+
+### Ordinary direct reads
+
 The direct path has an explicit per-call format contract for cooked/raw sectors.
 Queued reads capture their format rather than depend on a later mode change.
 The synchronous `gdrom_direct_read_sectors` PIO entry point now also accepts
 `GDROM_DIRECT_SECTOR_RAW2352`: complete 2352-byte sectors without subchannel
 data, into a two-byte-aligned destination. Large PIO reads are split into
-commands of at most sixteen sectors, including odd raw tails, with one
+commands of at most 128 sectors, including odd raw tails, with one
 absolute deadline and G1 release between commands. Format selection
 is explicit per call, independent of the BIOS mode. Short transfers fail with
 `EPROTO`; excess data is drained without overrunning the destination and fails
@@ -188,7 +263,7 @@ G1 is released between commands, so other disc operations may interleave.
 The result's `transferred` field is cumulative (including partial failures),
 while the remaining fields describe the last attempted command. No later
 command is issued after failure. Normal queued RAM/PVR reads can
-span multiple commands: each is limited to sixteen sectors and requeued at
+span multiple commands. Each transfers up to 128 sectors and requeues at
 the tail afterward. One chain deadline starts at first execution and includes
 time spent waiting between segments. Initial queue residence is not charged.
 The complete destination and FAD span are checked at admission. One small
@@ -425,7 +500,7 @@ physical upper-bank GD-ROM DMA correctness on a modified console.
 - Arithmetic uses subtraction-based bounds checks so address and length sums
   cannot wrap.
 - Zero-length transfers are rejected before hardware access.
-- Each ordinary read command transfers at most sixteen sectors, bounding
+- Each ordinary RAM or VRAM read command transfers at most 128 sectors, bounding
   continuous G1 ownership. `gdrom_direct_read_sectors_dma` splits larger
   RAM/VRAM ranges internally, releasing G1 between commands under one absolute
   deadline that includes G1 waits and time between commands.
@@ -595,7 +670,7 @@ serialized: it does not overlap GD/G1 and G2 access anywhere in bridge SRAM.
 A missing or already-owned bridge is a SKIP, not a passing DMA test.
 
 Ordinary synchronous and queued RAM/VRAM reads accept larger ranges and split
-them into commands of at most sixteen sectors. The lease-based GAPS APIs remain
+them into commands of at most 128 sectors. The lease-based GAPS APIs remain
 single-command reads, limited to sixteen sectors and the lease's available byte
 span. Raw 2352-byte DMA reads require even sector counts. See the
 [DMA invariants](#direct-gd-rom-dma-invariants) for deadlines and retirement.

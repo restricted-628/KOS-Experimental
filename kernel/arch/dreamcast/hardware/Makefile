@@ -47,6 +47,10 @@ endif
 
 include $(KOS_BASE)/Makefile.prefab
 
+# Queue admission and physical commands must agree on the batch size.
+cdrom_request.o cdrom_range.o gdrom_direct.o: ../include/dc/gdrom_direct.h
+gdrom_direct.o gdrom_spi.o: gdrom_spi.h ../include/dc/gdrom_spi.h
+
 gdrom_direct.o: gdrom_aica_load.inc gdrom_aica_reservation.inc gdrom_aica_async.inc \
 	gdrom_aica_poll.h gdrom_dma_destination.h \
 	../sound/snd_mem_reservation.h

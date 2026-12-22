@@ -140,7 +140,7 @@ cdrom_request_t *gdrom_direct_aica_stream_transfer_async(
     uint32_t offset;
     size_t bytes;
 
-    if(!session || !sectors || sectors > GDROM_DIRECT_DMA_MAX_SECTORS) {
+    if(!session || !sectors || sectors > GDROM_DIRECT_AICA_MAX_SECTORS) {
         errno = EINVAL;
         return NULL;
     }

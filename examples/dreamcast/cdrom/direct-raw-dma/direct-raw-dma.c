@@ -15,6 +15,8 @@
 #include "../../../../kernel/arch/dreamcast/hardware/gaps_internal.h"
 #include "../../../../kernel/arch/dreamcast/hardware/gdrom_direct_internal.h"
 
+#define BATCH GDROM_DIRECT_DMA_MAX_SECTORS
+
 KOS_INIT_FLAGS(INIT_DEFAULT & ~INIT_CDROM);
 
 static unsigned checks, failures, locks, unlocks, invalidations, submissions;
@@ -29,6 +31,8 @@ static uintptr_t wanted_address;
 static uint32_t wanted_bus_address;
 static size_t wanted_bytes, progress_bytes, lease_size;
 static int transfer_delta;
+static bool inject_check, fetching_sense;
+static unsigned sense_words;
 static bool reverse_events, fail_claim;
 static g1_bus_dma_irq_handler_t dma_handler, command_handler;
 static void *dma_data, *command_data;
@@ -73,6 +77,20 @@ uint8_t dma_probe_in8(uintptr_t reg) {
             external_reads_due = 4;
         }
     }
+    if(inject_check && done) {
+        if(reg == G1_ATA_ERROR)
+            return 0x30;
+        if(reg == G1_ATA_ALTSTATUS || reg == G1_ATA_STATUS_REG)
+            return G1_ATA_SR_DRDY | G1_ATA_SR_ERR;
+    }
+    if(fetching_sense && !packet_phase && sense_words < 5) {
+        if(reg == G1_ATA_ALTSTATUS || reg == G1_ATA_STATUS_REG)
+            return G1_ATA_SR_DRDY | G1_ATA_SR_DRQ;
+        if(reg == G1_ATA_IRQ_REASON)
+            return G1_ATA_IR_IO;
+        if(reg == G1_ATA_LBA_MID || reg == G1_ATA_LBA_HIGH)
+            return reg == G1_ATA_LBA_MID ? 10 : 0;
+    }
     if(reg == G1_ATA_ALTSTATUS || reg == G1_ATA_STATUS_REG)
         return G1_ATA_SR_DRDY | (packet_phase ? G1_ATA_SR_DRQ : 0);
     if(reg == G1_ATA_IRQ_REASON)
@@ -81,9 +99,10 @@ uint8_t dma_probe_in8(uintptr_t reg) {
     return 0;
 }
 uint16_t dma_probe_in16(uintptr_t reg) {
-    (void)reg;
-    CHECK(false); /* No PIO payload fallback. */
-    return 0;
+    /* Only REQ_ERROR can use PIO after the injected short DMA. */
+    static const uint16_t sense[] = {0x00f0, 3, 0, 0x9700, 0x0011};
+    CHECK(held && reg == G1_ATA_DATA && fetching_sense && sense_words < 5);
+    return sense_words < 5 ? sense[sense_words++] : 0;
 }
 uint32_t dma_probe_in32(uintptr_t reg) {
     CHECK(held);
@@ -130,6 +149,12 @@ void dma_probe_out8(uintptr_t reg, uint8_t value) {
             command_line = sticky_terminal = sticky_after_reset;
             packet_phase = false;
         }
+        else if(inject_check && done) {
+            CHECK(value == G1_ATA_CMD_PACKET && !feature && !enabled && control == 0x0a);
+            inject_check = false;
+            fetching_sense = packet_phase = true;
+            packet_bytes = 0;
+        }
         else {
             CHECK(value == G1_ATA_CMD_PACKET && feature == G1_ATA_FEATURE_DMA);
             CHECK(stream_probe || (enabled == 1 && length == wanted_bytes));
@@ -137,9 +162,10 @@ void dma_probe_out8(uintptr_t reg, uint8_t value) {
             command_line = true;
         }
     }
+    else if(reg == G1_ATA_LBA_MID)
+        CHECK(value == (inject_check && done ? 10 : 0));
     else
-        CHECK((reg == G1_ATA_LBA_LOW || reg == G1_ATA_LBA_MID
-                || reg == G1_ATA_LBA_HIGH) && !value);
+        CHECK(reg == G1_ATA_LBA_HIGH && !value);
 }
 void dma_probe_out16(uintptr_t reg, uint16_t value) {
     CHECK(held && reg == G1_ATA_DATA && packet_phase && packet_bytes < 12);
@@ -150,6 +176,8 @@ void dma_probe_out16(uintptr_t reg, uint16_t value) {
     packet[packet_bytes++] = (uint8_t)(value >> 8);
     if(packet_bytes == 12)
         packet_phase = false;
+    if(packet_bytes == 12 && fetching_sense)
+        CHECK(!memcmp(packet, (uint8_t[12]){0x13, 0, 0, 0, 10}, 12));
     if(packet_bytes == 12 && chaining) {
         CHECK(locks > 0 && locks <= 8);
         if(locks <= 8) {
@@ -212,9 +240,9 @@ int __wrap_g1_bus_lock_timed(uint32_t timeout) {
     if(!testing) return __real_g1_bus_lock_timed(timeout);
     CHECK(!held && timeout);
     if(chaining) {
-        size_t completed = locks * 16;
+        size_t completed = locks * BATCH;
         size_t chunk = total_sectors - completed;
-        if(chunk > 16) chunk = 16;
+        if(chunk > BATCH) chunk = BATCH;
         CHECK(locks < 8 && completed < total_sectors);
         if(locks < 8) budgets[locks] = timeout;
         if(locks) {
@@ -251,7 +279,7 @@ void __wrap_thd_schedule(bool front) {
     else __real_thd_schedule(front);
 }
 int __wrap_g1_bus_select_device_timed(uint8_t device, uint32_t timeout, uint8_t *previous) {
-    CHECK(held && !device && timeout && !previous);
+    CHECK(held && device == 0xa0 && timeout && !previous);
     return 0;
 }
 int __wrap_g1_bus_wait_status(uint8_t set, uint8_t clear, uint32_t timeout, uint8_t *status) {
@@ -366,6 +394,8 @@ static void prepare(uintptr_t dest, size_t bytes) {
     packet_phase = done = masked = cancelled = fail_claim = reverse_events = false;
     transfer_delta = 0; progress_bytes = 0; execute = NULL;
     lease_size = GAPS_SRAM_SIZE;
+    inject_check = fetching_sense = false;
+    sense_words = 0;
     chaining = false;
     stuck_dma = fault_latched = watchdog_disabled = stream_probe = false;
     stop_succeeds = cancel_on_start = unowned_dma = false;
@@ -469,11 +499,11 @@ static void chain_case(uintptr_t dest, size_t sectors,
                        uint32_t step, uint32_t timeout, unsigned lock_failure) {
     gdrom_direct_result_t result;
     size_t size = type == GDROM_DIRECT_SECTOR_RAW2352 ? 2352 : 2048;
-    unsigned commands = (sectors + 15) / 16;
+    unsigned commands = (sectors + BATCH - 1) / BATCH;
     unsigned expected_starts = commands;
     int expected_error = 0;
 
-    prepare(dest, 16 * size);
+    prepare(dest, BATCH * size);
     chaining = true;
     total_sectors = sectors;
     wire_size = size;
@@ -494,9 +524,9 @@ static void chain_case(uintptr_t dest, size_t sectors,
     CHECK(starts == expected_starts && unlocks == starts && !held);
     CHECK(locks == starts + (lock_failure ? 1 : 0));
     CHECK(!submissions && !claims);
-    size_t expected_bytes = expected_error ? expected_starts * 16 * size : sectors * size;
+    size_t expected_bytes = expected_error ? expected_starts * BATCH * size : sectors * size;
     if(fail_at) {
-        size_t completed_sectors = fail_at * 16;
+        size_t completed_sectors = fail_at * BATCH;
         if(completed_sectors > sectors) completed_sectors = sectors;
         expected_bytes = completed_sectors * size - 32;
     }
@@ -508,19 +538,59 @@ static void chain_case(uintptr_t dest, size_t sectors,
     else
         CHECK(result.dma_transferred == 0 && result.phase == 0);
     for(unsigned i = 0; i < starts; ++i) {
-        size_t chunk = sectors - i * 16;
-        if(chunk > 16) chunk = 16;
-        CHECK(fads[i] == 150 + i * 16 && counts[i] == chunk);
-        CHECK(destinations[i] == dest + i * 16 * size);
+        size_t chunk = sectors - i * BATCH;
+        if(chunk > BATCH) chunk = BATCH;
+        CHECK(fads[i] == 150 + i * BATCH && counts[i] == chunk);
+        CHECK(destinations[i] == dest + i * BATCH * size);
         CHECK(budgets[i] == timeout - i * (step + lock_step));
     }
+}
+
+static void short_check(bool staged) {
+    gdrom_direct_result_t result;
+
+    prepare(0x8c200000, 4096);
+    inject_check = true;
+    transfer_delta = -32;
+    if(staged) {
+        stream_probe = true;
+        gdrom_direct_stream_t *stream = gdrom_direct_stream_begin(request,
+            &event, 150, 2, GDROM_DIRECT_SECTOR_MODE1, 1000, &result);
+        CHECK(stream != NULL);
+        if(!stream) return;
+        CHECK(gdrom_direct_stream_transfer(stream, request, request,
+            (void *)wanted_address, 4096, 1000, &result) < 0 && errno == EIO);
+        CHECK(!gdrom_direct_stream_end(stream, &result));
+    }
+    else {
+        CHECK(gdrom_direct_read_sectors_dma((void *)wanted_address, 150, 2,
+            GDROM_DIRECT_SECTOR_MODE1, 1000, &result) < 0 && errno == EIO);
+    }
+    CHECK(result.dma_transferred == 4064 && result.ata_error == 0x30);
+    CHECK(result.sense_valid && result.sense.key == 3 && result.sense.asc == 0x11
+          && result.command_specific_information == 151);
+    CHECK(locks == 1 && unlocks == 1 && !resets && sense_words == 5);
 }
 
 int main(void) {
     gdrom_direct_result_t result;
     testing = true;
     sem_init(&event, 0);
-    for(unsigned n = 2; n <= 16; n += 2) {
+    short_check(false);
+    short_check(true);
+    gdrom_spi_read_params_t fields = {
+        .type = GDROM_SPI_POINT_MSF, .expected = GDROM_SPI_EXPECT_MODE2_FORM2,
+        .data_select = GDROM_SPI_SELECT_DATA, .start = 0x000200,
+        .sectors = 8, .next = 0x000300
+    };
+    prepare(0x8c200000, 8 * 2324);
+    CHECK(gdrom_direct_read_fields_dma((void *)wanted_address, 8 * 2048,
+          &fields, 1000, NULL) < 0 && errno == EINVAL && !locks);
+    CHECK(!gdrom_direct_read_fields_dma((void *)wanted_address, wanted_bytes,
+                                        &fields, 1000, &result));
+    CHECK(!memcmp(packet, (const uint8_t[12]){0x31, 0x2b, 0, 2, 0, 0, 0, 8, 0, 3, 0}, 12));
+    CHECK(result.transferred == 8 * 2324 && locks == 1 && unlocks == 1);
+    for(unsigned n = 2; n <= BATCH; n += 2) {
         prepare(0x8c200000, n * 2352);
         reverse_events = (n & 2) != 0;
         CHECK(!gdrom_direct_read_sectors_dma((void *)wanted_address, 150, n,
@@ -676,11 +746,11 @@ int main(void) {
     chain_case(0x8c200000, 33, GDROM_DIRECT_SECTOR_MODE2_FORM1, 0, 10, 1000, 0);
     chain_case(0xac200000, 18, GDROM_DIRECT_SECTOR_RAW2352, 0, 10, 1000, 0);
     chain_case(0x8c200000, 32, GDROM_DIRECT_SECTOR_RAW2352, 0, 10, 1000, 0);
-    chain_case(0xa4000000, 34, GDROM_DIRECT_SECTOR_RAW2352, 0, 10, 1000, 0);
-    chain_case(0x8c200000, 34, GDROM_DIRECT_SECTOR_RAW2352, 2, 10, 1000, 0);
-    chain_case(0x8c200000, 34, GDROM_DIRECT_SECTOR_RAW2352, 3, 10, 1000, 0);
-    chain_case(0x8c200000, 33, GDROM_DIRECT_SECTOR_MODE1, 0, 60, 100, 0);
-    chain_case(0x8c200000, 33, GDROM_DIRECT_SECTOR_MODE1, 0, 10, 1000, 2);
+    chain_case(0xa4000000, 2 * BATCH + 2, GDROM_DIRECT_SECTOR_RAW2352, 0, 10, 1000, 0);
+    chain_case(0x8c200000, 2 * BATCH + 2, GDROM_DIRECT_SECTOR_RAW2352, 2, 10, 1000, 0);
+    chain_case(0x8c200000, 2 * BATCH + 2, GDROM_DIRECT_SECTOR_RAW2352, 3, 10, 1000, 0);
+    chain_case(0x8c200000, 2 * BATCH + 1, GDROM_DIRECT_SECTOR_MODE1, 0, 60, 100, 0);
+    chain_case(0x8c200000, 2 * BATCH + 1, GDROM_DIRECT_SECTOR_MODE1, 0, 10, 1000, 2);
     prepare(0x8c200000, 0);
     /* First segment fits, but the complete range does not. No partial I/O. */
     CHECK(gdrom_direct_read_sectors_dma((void *)(0x8c000000u + HW_MEMSIZE - 32768),

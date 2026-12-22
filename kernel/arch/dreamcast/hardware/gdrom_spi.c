@@ -59,7 +59,8 @@ static int req_window(gdrom_spi_packet_t *packet, gdrom_spi_opcode_t opcode,
 static bool valid_read_fields(uint8_t data_select,
                               gdrom_spi_expected_type_t expected,
                               gdrom_spi_point_type_t type, uint32_t start) {
-    return data_select <= 0x0fu && expected <= GDROM_SPI_EXPECT_MODE2_NON_XA
+    return data_select <= 0x0fu
+        && (unsigned)expected <= GDROM_SPI_EXPECT_MODE2_NON_XA
         && valid_point(type, start);
 }
 
@@ -173,9 +174,9 @@ int gdrom_spi_read(gdrom_spi_packet_t *packet, uint8_t data_select,
 int gdrom_spi_read2(gdrom_spi_packet_t *packet, uint8_t data_select,
                     gdrom_spi_expected_type_t expected,
                     gdrom_spi_point_type_t type, uint32_t start,
-                    uint16_t sectors, uint32_t next) {
+                    uint32_t sectors, uint32_t next) {
     if(!valid_read_fields(data_select, expected, type, start)
-            || !valid_point(type, next))
+            || sectors > UINT16_MAX || !valid_point(type, next))
         return EINVAL;
 
     packet_init(packet, GDROM_SPI_CD_READ2);
@@ -184,6 +185,46 @@ int gdrom_spi_read2(gdrom_spi_packet_t *packet, uint8_t data_select,
     put_u16be(&packet->bytes[6], sectors);
     put_u24be(&packet->bytes[8], next);
     return 0;
+}
+
+static uint32_t point_fad(gdrom_spi_point_type_t type, uint32_t point) {
+    if(type == GDROM_SPI_POINT_FAD)
+        return point;
+    return ((point >> 16) * 60u + ((point >> 8) & 255u)) * 75u
+        + (point & 255u);
+}
+
+int gdrom_spi_build_read(gdrom_spi_packet_t *packet,
+                         const gdrom_spi_read_params_t *params) {
+    uint32_t fad;
+
+    if(!params
+            || !valid_read_fields(params->data_select, params->expected,
+                                  params->type, params->start))
+        return EINVAL;
+
+    fad = point_fad(params->type, params->start);
+    if(fad < 150u || params->sectors > GDROM_SPI_MAX_U24 - fad + 1u)
+        return EINVAL;
+
+    /* CD-DA ignores the mask. XA cannot skip the subheader between
+       the header and data. OTHER always requests the complete sector. */
+    if((!params->data_select && params->expected != GDROM_SPI_EXPECT_CDDA)
+            || (params->data_select == (GDROM_SPI_SELECT_HEADER
+                                        | GDROM_SPI_SELECT_DATA)
+                && params->expected >= GDROM_SPI_EXPECT_MODE2
+                && params->expected <= GDROM_SPI_EXPECT_MODE2_FORM2))
+        return EINVAL;
+
+    if(!params->next)
+        return gdrom_spi_read(packet, params->data_select, params->expected,
+                              params->type, params->start, params->sectors);
+    if(!valid_point(params->type, params->next)
+            || point_fad(params->type, params->next) < 150u)
+        return EINVAL;
+    return gdrom_spi_read2(packet, params->data_select, params->expected,
+                           params->type, params->start, params->sectors,
+                           params->next);
 }
 
 int gdrom_spi_get_subcode(gdrom_spi_packet_t *packet,
@@ -195,6 +236,103 @@ int gdrom_spi_get_subcode(gdrom_spi_packet_t *packet,
     packet_init(packet, GDROM_SPI_GET_SCD);
     packet->bytes[1] = (uint8_t)format;
     put_u16be(&packet->bytes[3], allocation);
+    return 0;
+}
+
+/* Validate the exact Holly span after the packet fields have been checked.
+   Header-only and mixed-format lengths come from the caller's track layout. */
+int gdrom_spi_check_dma(const gdrom_spi_read_params_t *params, size_t bytes) {
+    uint32_t count = params->sectors;
+    size_t stride = 0;
+
+    if(!count)
+        return bytes ? EINVAL : 0;
+    if(!bytes || (bytes & 31u) || bytes > 0x01ffffe0u
+            || bytes < count || (bytes - 1u) / 2352u >= count)
+        return EINVAL;
+    if((params->data_select & GDROM_SPI_SELECT_OTHER)
+            || params->expected == GDROM_SPI_EXPECT_CDDA)
+        stride = 2352;
+    else if(params->data_select == GDROM_SPI_SELECT_DATA) {
+        switch(params->expected) {
+            case GDROM_SPI_EXPECT_MODE1:
+            case GDROM_SPI_EXPECT_MODE2_FORM1: stride = 2048; break;
+            case GDROM_SPI_EXPECT_MODE2_FORM2: stride = 2324; break;
+            case GDROM_SPI_EXPECT_MODE2:
+            case GDROM_SPI_EXPECT_MODE2_NON_XA: stride = 2336; break;
+            default: break;
+        }
+    }
+    if(stride && (bytes % stride || bytes / stride != count))
+        return EINVAL;
+    return 0;
+}
+
+int gdrom_spi_query(gdrom_spi_packet_t *packet, gdrom_spi_page_t page,
+                    uint8_t selector, size_t bytes) {
+    switch(page) {
+        case GDROM_SPI_PAGE_STATUS:
+            if(selector >= GDROM_SPI_STATUS_SIZE || bytes > UINT8_MAX)
+                return EINVAL;
+            return gdrom_spi_req_stat(packet, selector, (uint8_t)bytes);
+        case GDROM_SPI_PAGE_MODE:
+            if(selector >= GDROM_SPI_MODE_SIZE || bytes > UINT8_MAX)
+                return EINVAL;
+            return gdrom_spi_req_mode(packet, selector, (uint8_t)bytes);
+        case GDROM_SPI_PAGE_ERROR:
+            if(selector || bytes > UINT8_MAX)
+                return EINVAL;
+            gdrom_spi_req_error(packet, (uint8_t)bytes);
+            return 0;
+        case GDROM_SPI_PAGE_TOC:
+            if(selector > 1 || bytes > UINT16_MAX)
+                return EINVAL;
+            gdrom_spi_get_toc(packet, selector != 0, (uint16_t)bytes);
+            return 0;
+        case GDROM_SPI_PAGE_SESSION:
+            if(bytes > UINT8_MAX)
+                return EINVAL;
+            return gdrom_spi_req_session(packet, selector, (uint8_t)bytes);
+        case GDROM_SPI_PAGE_SUBCODE:
+            if(selector > GDROM_SPI_SUBCODE_ISRC || bytes > UINT16_MAX)
+                return EINVAL;
+            return gdrom_spi_get_subcode(packet, (gdrom_spi_subcode_format_t)selector,
+                                         (uint16_t)bytes);
+        default:
+            return EINVAL;
+    }
+}
+
+int gdrom_spi_mode_window(gdrom_spi_packet_t *packet, uint8_t start,
+                          const uint8_t *data, size_t bytes) {
+    static const uint8_t masks[] = {0, 0, 7, 0, 255, 255, 0x39, 0, 0, 255};
+
+    if(start > sizeof(masks) || bytes > sizeof(masks) - start
+            || (bytes && !data))
+        return EINVAL;
+    for(size_t i = 0; i < bytes; ++i)
+        if(data[i] & ~masks[start + i])
+            return EINVAL;
+    return gdrom_spi_set_mode(packet, start, (uint8_t)bytes);
+}
+
+int gdrom_spi_decode_code(const uint8_t data[24], uint8_t format,
+                          gdrom_spi_code_t *code) {
+    bool catalog = format == GDROM_SPI_SUBCODE_UPC;
+
+    if(!catalog && format != GDROM_SPI_SUBCODE_ISRC)
+        return EINVAL;
+    if(data[2] || data[3] != 24 || data[4] != format)
+        return EPROTO;
+    memset(code, 0, sizeof(*code));
+    code->audio_status = data[1];
+    if(!(data[8] & 0x80u))
+        return 0;
+    if(catalog && !memcmp(data + 9, "0000000000000", 13))
+        return 0;
+    code->valid = 1;
+    code->frame = data[catalog ? 23 : 22];
+    memcpy(code->text, data + 9, catalog ? 13 : 12);
     return 0;
 }
 

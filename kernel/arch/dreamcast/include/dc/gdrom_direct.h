@@ -16,6 +16,7 @@ __BEGIN_DECLS
 
 #include <dc/cdrom.h>
 #include <dc/gaps.h>
+#include <dc/gdrom_spi.h>
 
 /** \brief Byte size of one cooked data sector returned by direct reads. */
 #define GDROM_DIRECT_SECTOR_SIZE     2048u
@@ -24,10 +25,13 @@ __BEGIN_DECLS
 #define GDROM_DIRECT_RAW_SECTOR_SIZE 2352u
 
 /** \brief Maximum sectors in each command of a direct PIO read. */
-#define GDROM_DIRECT_PIO_MAX_SECTORS 16u
+#define GDROM_DIRECT_PIO_MAX_SECTORS 128u
 
-/** \brief Maximum sectors accepted by one bounded direct DMA diagnostic. */
-#define GDROM_DIRECT_DMA_MAX_SECTORS 16u
+/** \brief Scheduling quantum for ordinary direct DMA commands, in sectors. */
+#define GDROM_DIRECT_DMA_MAX_SECTORS 128u
+
+/** \brief Smaller quantum for IRQ-excluded, polled wave RAM transfers. */
+#define GDROM_DIRECT_AICA_MAX_SECTORS 16u
 
 /** \file    dc/gdrom_direct.h
     \brief   Experimental direct GD-ROM diagnostic access.
@@ -153,7 +157,7 @@ typedef struct gdrom_direct_status {
     uint8_t track;
     uint8_t index;
     uint32_t fad;
-    uint8_t max_read_retries;
+    uint8_t max_read_retries; /**< \brief Retry maximum, cleared by the drive on read. */
 } gdrom_direct_status_t;
 
 /** \brief Typed ten-byte response from the SPI REQ_ERROR command. */
@@ -217,6 +221,66 @@ typedef struct gdrom_direct_dma_diagnostic {
     bool final_read_succeeded;    /**< \brief DMA worked after both tests. */
 } gdrom_direct_dma_diagnostic_t;
 
+/** \brief Read the drive identity via the ATA-level A1h command. */
+int gdrom_direct_identify(gdrom_spi_identity_t *identity, uint32_t timeout,
+                          gdrom_direct_result_t *result);
+
+/** \brief Run drive self-test with streams stopped and G1 peripherals idle.
+
+    A successful transport returns zero even for a reported drive fault.
+    Check *code for GDROM_SPI_DIAG_OK. This is separate from DMA diagnostics.
+*/
+int gdrom_direct_diagnose(gdrom_spi_diagnostic_t *code, uint32_t timeout,
+                          gdrom_direct_result_t *result);
+
+/** \brief Issue ATA NOP while owning an idle G1 bus.
+
+    Never interrupts another client's operation. Cancel queued I/O via its
+    request handle. Use the trace for the final status and Error register.
+*/
+int gdrom_direct_nop(uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Select a direct drive PIO or multiword DMA mode under G1 ownership.
+
+    DMA defaults to mode 2. Slower selections use conservative Holly timings.
+    Reapply the desired PIO mode after a drive reset or backend change.
+*/
+int gdrom_direct_set_transfer_mode(gdrom_spi_transfer_mode_t mode,
+                                   uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Sample Sector Number twice while idle, without issuing REQ_STAT.
+
+    Only valid after drive initialization. Returns the packed disc format
+    (high nibble) and drive state (low nibble). The retry counter is untouched.
+*/
+int gdrom_direct_sample_state(uint8_t *state, uint32_t timeout);
+
+/** \brief Request a bounded SPI response or a zero-byte allocation.
+
+    For status and mode, selector is an even byte offset. For TOC it is the
+    density (0 or 1), for session the session number (0..99), for subcode
+    the format (0..3), and for error zero. REQ_ERROR consumes pending sense.
+    On success result->transferred is the actual length if a trace was supplied.
+*/
+int gdrom_direct_query(gdrom_spi_page_t page, uint8_t selector,
+                       void *buffer, size_t bytes, uint32_t timeout,
+                       gdrom_direct_result_t *result);
+
+/** \brief Write a SET_MODE slice in wire order at an even byte offset.
+
+    Only writable fields 2..9 and zero reserved bits are accepted. Use
+    gdrom_direct_set_mode() for the normal read-before-write operation.
+*/
+int gdrom_direct_set_mode_window(uint8_t start, const void *buffer, size_t bytes,
+                                 uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Get a media catalog (CD_SUB_MEDIA_CATALOG) or track ISRC code.
+
+    Unavailable codes have valid = 0 and an empty string.
+*/
+int gdrom_direct_get_code(cd_sub_type_t which, gdrom_spi_code_t *code,
+                          uint32_t timeout, gdrom_direct_result_t *result);
+
 /** \brief Issue the direct, non-data TEST_UNIT packet.
 
     A CHECK response is reported as EIO and preserved in result. This can be
@@ -229,6 +293,40 @@ typedef struct gdrom_direct_dma_diagnostic {
     \retval -1          Failure, with errno set.
 */
 int gdrom_direct_test_unit(uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Request CD_OPEN on a quiescent drive.
+
+    Stop streams and unmount the disc first. On top-loading drives the user
+    must open the lid manually. The drive may remain busy until then. Use a
+    nonzero timeout in milliseconds and reinitialize after changing media.
+    Returns zero on completion or -1 with errno set. The trace is optional.
+*/
+int gdrom_direct_open(uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Submit one SPI field read using PIO under one G1 acquisition.
+
+    For ordinary batched reads use gdrom_direct_read_sectors(). Here the caller
+    supplies the sector selection and optional CD_READ2 hint. Provide a writable
+    buffer of capacity bytes, a nonzero timeout in milliseconds and a required
+    result. A zero sector count requires zero capacity and sends no data.
+    On success consult result->transferred for the actual byte count.
+    Excess bytes are drained and reported as EMSGSIZE. Returns 0 or -1 with
+    errno set. The caller must bound the command to the medium and deadline.
+*/
+int gdrom_direct_read_fields(void *buffer, size_t capacity,
+                             const gdrom_spi_read_params_t *params,
+                             uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Issue one field-selected CD_READ or CD_READ2 to RAM or VRAM.
+
+    Supply the exact byte count for the track and selection, with the same
+    32-byte alignment and ownership rules as gdrom_direct_read_sectors_dma().
+    Use PIO for unknown lengths. A zero-sector command uses no Holly DMA.
+    Skip empty reads on Flycast 2.7, which can abort on a zero-sector CD_READ.
+*/
+int gdrom_direct_read_fields_dma(void *buffer, size_t bytes,
+                                 const gdrom_spi_read_params_t *params,
+                                 uint32_t timeout, gdrom_direct_result_t *result);
 
 /** \brief Read and decode the current direct-drive error details.
 
@@ -322,6 +420,10 @@ cdrom_request_t *gdrom_direct_set_mode_async(
 */
 int gdrom_direct_seek(uint32_t fad, uint32_t timeout,
                       gdrom_direct_result_t *result);
+
+/** \brief Seek as in gdrom_direct_seek() using binary 0xMMSSFF, from 00:02:00. */
+int gdrom_direct_seek_msf(uint32_t msf, uint32_t timeout,
+                          gdrom_direct_result_t *result);
 
 /** \brief Queue a pickup seek through the direct SPI transport.
 
@@ -430,8 +532,9 @@ int gdrom_direct_get_subcode(
 /** \brief Read typed CDDA playback state through direct SPI.
 
     This is the direct counterpart to \ref cdrom_cdda_get_status and fills the
-    same transport-independent KOS structure from the 14-byte Q-channel
-    response.
+    same KOS structure from the 14-byte Q-channel response. When ADR is
+    not 1, audio status and control remain available and position fields
+    are zero.
 */
 int gdrom_direct_cdda_get_status(
     cdrom_cdda_status_t *status, uint32_t timeout,
@@ -460,6 +563,13 @@ cdrom_request_t *gdrom_direct_cdda_get_status_async(
 int gdrom_direct_cdda_play(
     uint32_t start, uint32_t end, uint32_t loops, int mode,
     uint32_t timeout, gdrom_direct_result_t *result);
+
+/** \brief Play as in gdrom_direct_cdda_play() using binary 0xMMSSFF.
+
+    Start at or after 00:02:00. An end of zero plays to lead-out.
+*/
+int gdrom_direct_cdda_play_msf(uint32_t start, uint32_t end, uint32_t loops,
+                               uint32_t timeout, gdrom_direct_result_t *result);
 
 /** \brief Queue direct CDDA playback with the common KOS request lifecycle.
 
@@ -561,11 +671,11 @@ cdrom_sector_range_t *gdrom_direct_sector_range_open(
     it does not include subchannel data or reinterpret audio sample bytes.
     This selection is per call, independent of the BIOS sector-mode setting.
 
-    Larger reads are split into commands of at most sixteen sectors. This
-    bounds continuous G1 ownership and keeps each command within the 16-bit
-    PIO byte-count limit. The whole read shares one deadline; bounded transport
-    recovery can take additional time after a failure. G1 is released between
-    commands, so this is not an atomic operation against other disc users or
+    Reads use up to GDROM_DIRECT_PIO_MAX_SECTORS per command. The drive
+    can supply several 16-bit byte counts in successive data phases. The
+    whole read shares one deadline. Bounded transport recovery can take
+    additional time after a failure. G1 is released between commands,
+    so this is not an atomic operation against other disc users or
     media/control changes. No allocation, DMA, or BIOS fallback is performed.
 
     The complete FAD span and destination arithmetic are validated before any
@@ -644,8 +754,8 @@ cdrom_request_t *gdrom_direct_read_sectors_pio_async(
     is per call and does not inherit the BIOS sector mode. Odd raw counts may
     instead be read explicitly with \ref gdrom_direct_read_sectors.
 
-    Larger reads use commands of at most sixteen sectors, releasing G1 between
-    commands. The entire read shares one absolute deadline, including G1 waits
+    Larger reads use up to GDROM_DIRECT_DMA_MAX_SECTORS per command. G1 is
+    released between commands. One absolute deadline includes G1 waits
     and time between commands; bounded recovery may take additional time.
     The full destination and FAD span are validated before I/O. This does not
     allocate a request or staging buffer and is not atomic against other disc
@@ -830,10 +940,10 @@ int gdrom_direct_aica_discard(gdrom_direct_aica_reservation_t reservation);
 /** \brief Queue a cooked or raw read through the direct GD-DMA transport.
 
     This is the asynchronous form of the experimental direct DMA operation.
-    Reads larger than sixteen sectors are split into bounded DMA commands and
-    requeued at the tail between commands, releasing G1 for other users. The
-    timeout covers the chain from its first execution, including intervening
-    queue time; initial queue residence is not charged to it. Bounded recovery
+    Reads larger than GDROM_DIRECT_DMA_MAX_SECTORS are split into bounded
+    DMA commands and requeued at the tail between commands, releasing G1
+    for other users. The timeout starts at first execution and includes
+    intervening queue waits. Bounded recovery
     can take additional time after a transport failure.
     It returns a normal \ref cdrom_request_t and therefore uses the common KOS
     request queue, progress, cancellation, timeout, wait, callback, and destroy
@@ -952,7 +1062,7 @@ cdrom_stream_session_t *gdrom_direct_stream_session_start(
 
     \param  buffer       Destination aligned to 32 bytes in system RAM.
     \param  fad          First absolute frame address; must be at least 150.
-    \param  sectors      Required count from 1 through 16.
+    \param  sectors      Required count from 1 through GDROM_DIRECT_DMA_MAX_SECTORS.
     \param  sector_type  Mode-1/Mode-2 Form-1, or RAW2352 with an even count.
     \param  timeout      Required nonzero timeout for each diagnostic phase.
     \param  diagnostic   Complete result record; must not be `NULL`.

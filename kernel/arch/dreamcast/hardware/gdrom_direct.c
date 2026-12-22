@@ -176,8 +176,11 @@ _Static_assert(sizeof(cd_toc_t) == GDROM_SPI_TOC_SIZE,
 static int wait_next_phase(uint64_t deadline, uint8_t *status_out,
                            gdrom_direct_result_t *result,
                            gdrom_direct_cancel_t cancel, void *cancel_data);
-static int set_dma_mode2(uint64_t deadline,
-                         gdrom_direct_result_t *result);
+/* These selections are read and changed only while holding G1. */
+static uint8_t dma_mode = GDROM_SPI_MWDMA2;
+static uint32_t pio_wait = G1_ACCESS_PIO_DEFAULT;
+static int set_drive_mode(uint8_t mode, uint64_t deadline,
+                          gdrom_direct_result_t *result);
 static int capture_check_sense_locked(
     gdrom_direct_result_t *result,
     gdrom_direct_result_t *error_transport);
@@ -399,7 +402,7 @@ static int settle_or_recover_command(bool *command_active,
 
     *command_active = false;
     if(restore_dma_mode
-            && set_dma_mode2(timer_ms_gettime64()
+            && set_drive_mode(dma_mode, timer_ms_gettime64()
                              + GDROM_COMMAND_RECOVERY_MS, result) < 0)
         return -1;
     if(result)
@@ -407,16 +410,14 @@ static int settle_or_recover_command(bool *command_active,
     return 0;
 }
 
-static int set_dma_mode2(uint64_t deadline,
-                         gdrom_direct_result_t *result) {
+static int set_drive_mode(uint8_t mode, uint64_t deadline,
+                          gdrom_direct_result_t *result) {
     uint8_t status;
 
-    /* CDIF SET FEATURES: feature 03h, transfer-mode byte 22h (WDMA2), then
-       command EFh. The zeroed address registers avoid carrying stale packet
-       state into implementations that validate the whole task file. */
+    /* CDIF SET FEATURES: feature 03h, transfer-mode byte, then
+       command EFh. Sector Number is a read-only SPI state register. */
     G1_OUT8(G1_ATA_FEATURES, G1_ATA_FEATURE_XFER_MODE);
-    G1_OUT8(G1_ATA_SECTOR_COUNT, G1_ATA_XFER_WDMA(2));
-    G1_OUT8(G1_ATA_LBA_LOW, 0);
+    G1_OUT8(G1_ATA_SECTOR_COUNT, mode);
     G1_OUT8(G1_ATA_LBA_MID, 0);
     G1_OUT8(G1_ATA_LBA_HIGH, 0);
     G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_SET_FEATURES);
@@ -472,10 +473,10 @@ static int wait_packet_ready(uint64_t deadline,
             result->ata_status = status;
 
         if(!(status & G1_ATA_SR_BSY)) {
-            if(status & G1_ATA_SR_DRQ)
-                return 0;
             if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF))
                 return fail_with_errno(result, EIO);
+            if(status & G1_ATA_SR_DRQ)
+                return 0;
         }
 
         if(cancel && cancel(cancel_data))
@@ -553,11 +554,229 @@ static void write_pio_group(const uint8_t *buffer, size_t size,
     }
 }
 
+/* Task-file commands have no packet-out phase, SPI interrupt reason or
+   REQ_ERROR response. In particular, 90h returns all eight diagnostic bits. */
+#define GDROM_SAMPLE_STATE 0x100u
+
+static int taskfile_command(unsigned command, uint8_t mode, uint8_t *data,
+                            uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_direct_result_t local;
+    gdrom_direct_result_t *trace = result ? result : &local;
+    uint64_t deadline = timer_ms_gettime64() + timeout;
+    uint32_t remaining;
+    uint8_t status;
+    int saved;
+    int rv = -1;
+    bool active = false;
+    bool masked = false;
+
+    memset(trace, 0, sizeof(*trace));
+    trace->phase = GDROM_DIRECT_PHASE_WAIT_IDLE;
+    if(!timeout) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(g1_bus_lock_timed(timeout) < 0)
+        return -1;
+    if(g1_bus_dma_in_progress()) {
+        g1_bus_mark_faulted();
+        errno = EBUSY;
+        return -1;
+    }
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
+    if(deadline_timeout(deadline, &remaining) < 0
+            || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM, remaining, NULL) < 0
+            || deadline_timeout(deadline, &remaining) < 0
+            || g1_bus_wait_status(0, G1_ATA_SR_BSY | G1_ATA_SR_DRQ,
+                                  remaining, &status) < 0)
+        goto out;
+
+    /* A local sentinel, never sent to the drive. No read-to-clear REQ_STAT. */
+    if(command == GDROM_SAMPLE_STATE) {
+        do {
+            uint8_t first = G1_IN8(G1_ATA_LBA_LOW);
+            uint8_t second = G1_IN8(G1_ATA_LBA_LOW);
+            if(first == second) {
+                *data = first;
+                rv = 0;
+                goto out;
+            }
+            thd_pass();
+        } while(deadline_timeout(deadline, &remaining) == 0);
+        goto out;
+    }
+
+    if(enter_polled_command() < 0) {
+        g1_bus_mark_faulted();
+        return -1;
+    }
+    masked = true;
+    active = true;
+    if(command == G1_ATA_CMD_SET_FEATURES) {
+        /* Slowest programmed PIO cycle until the mode is known. A rejected
+           selection must not leave the next access faster than the drive. */
+        if(mode < GDROM_SPI_MWDMA0) {
+            pio_wait = 0x0ff7u;
+            G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+            G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
+        }
+        if(set_drive_mode(mode, deadline, trace) < 0)
+            goto out;
+        active = false;
+        if(mode >= GDROM_SPI_MWDMA0)
+            dma_mode = mode;
+        else if(mode == GDROM_SPI_PIO3 || mode == GDROM_SPI_PIO4)
+            pio_wait = G1_ACCESS_PIO_DEFAULT;
+    }
+    else {
+        G1_OUT8(G1_ATA_COMMAND_REG, command);
+        ata_400ns_delay();
+        for(;;) {
+            if(wait_next_phase(deadline, &status, trace, NULL, NULL) < 0)
+                goto out;
+            status = G1_IN8(G1_ATA_STATUS_REG);
+            trace->ata_status = status;
+            if(status & G1_ATA_SR_BSY) {
+                if(deadline_timeout(deadline, &remaining) < 0)
+                    goto out;
+                continue;
+            }
+            if(command == G1_ATA_CMD_DIAGNOSTIC || (status & G1_ATA_SR_ERR))
+                trace->ata_error = G1_IN8(G1_ATA_ERROR);
+            if((status & G1_ATA_SR_DF)
+                    || ((status & G1_ATA_SR_ERR) && command != G1_ATA_CMD_DIAGNOSTIC)) {
+                errno = EIO;
+                goto out;
+            }
+            if(!(status & G1_ATA_SR_DRQ))
+                break;
+            if(command != G1_ATA_CMD_IDENTIFY || trace->transferred >= 80) {
+                errno = EPROTO;
+                goto out;
+            }
+            /* Table 3.5 defines 0x50 bytes. Do not interpret the reset
+               cylinder signature as a packet byte count or read 512 bytes. */
+            trace->phase = GDROM_DIRECT_PHASE_DATA_IN;
+            do {
+                uint16_t word = G1_IN16(G1_ATA_DATA);
+                data[trace->transferred++] = (uint8_t)word;
+                data[trace->transferred++] = (uint8_t)(word >> 8);
+                status = G1_IN8(G1_ATA_ALTSTATUS);
+            } while(trace->transferred < 80
+                    && (status & (G1_ATA_SR_BSY | G1_ATA_SR_DRQ
+                                  | G1_ATA_SR_DF | G1_ATA_SR_ERR)) == G1_ATA_SR_DRQ);
+            ata_400ns_delay();
+        }
+        active = false;
+    }
+    trace->phase = GDROM_DIRECT_PHASE_COMPLETE;
+    if(command == G1_ATA_CMD_IDENTIFY && trace->transferred != 80) {
+        errno = EPROTO;
+        goto out;
+    }
+    rv = 0;
+
+out:
+    saved = errno;
+    if(active && settle_or_recover_command(&active, false, trace) < 0) {
+        g1_bus_mark_faulted();
+        errno = saved;
+        return -1;
+    }
+    if(masked)
+        G1_OUT8(G1_ATA_CTL, GDROM_CTL_INTERRUPTS_ON);
+    g1_bus_unlock();
+    if(rv < 0)
+        errno = saved;
+    return rv;
+}
+
+int gdrom_direct_sample_state(uint8_t *state, uint32_t timeout) {
+    if(!state) {
+        errno = EINVAL;
+        return -1;
+    }
+    return taskfile_command(GDROM_SAMPLE_STATE, 0, state, timeout, NULL);
+}
+
+int gdrom_direct_identify(gdrom_spi_identity_t *identity, uint32_t timeout,
+                          gdrom_direct_result_t *result) {
+    uint8_t data[80];
+
+    if(!identity) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(taskfile_command(G1_ATA_CMD_IDENTIFY, 0, data, timeout, result) < 0)
+        return -1;
+    *identity = (gdrom_spi_identity_t) {
+        .manufacturer_id = data[0], .model_id = data[1], .version_id = data[2]
+    };
+    memcpy(identity->manufacturer, data + 16, 16);
+    memcpy(identity->model, data + 32, 16);
+    memcpy(identity->firmware, data + 48, 16);
+    return 0;
+}
+
+int gdrom_direct_diagnose(gdrom_spi_diagnostic_t *code, uint32_t timeout,
+                          gdrom_direct_result_t *result) {
+    gdrom_direct_result_t local;
+    gdrom_direct_result_t *trace = result ? result : &local;
+
+    if(!code) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(taskfile_command(G1_ATA_CMD_DIAGNOSTIC, 0, NULL, timeout, trace) < 0)
+        return -1;
+    *code = (gdrom_spi_diagnostic_t)trace->ata_error;
+    return 0;
+}
+
+int gdrom_direct_nop(uint32_t timeout, gdrom_direct_result_t *result) {
+    return taskfile_command(G1_ATA_CMD_NOP, 0, NULL, timeout, result);
+}
+
+int gdrom_direct_set_transfer_mode(gdrom_spi_transfer_mode_t mode,
+                                   uint32_t timeout, gdrom_direct_result_t *result) {
+    if(mode != GDROM_SPI_PIO_DEFAULT && mode != GDROM_SPI_PIO_DEFAULT_ALT
+            && !(mode >= GDROM_SPI_PIO0 && mode <= GDROM_SPI_PIO4)
+            && !(mode >= GDROM_SPI_MWDMA0 && mode <= GDROM_SPI_MWDMA2)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return taskfile_command(G1_ATA_CMD_SET_FEATURES, mode, NULL, timeout, result);
+}
+
+/* Only the current PIO owner may abort a command. nIEN remains asserted.
+   An operation completing at the same time as NOP can signal twice. If
+   either phase remains busy, use the ordinary bounded reset path. */
+static void abort_polled_packet(void) {
+    uint8_t status = G1_IN8(G1_ATA_ALTSTATUS);
+    uint64_t deadline;
+
+    if(!(status & (G1_ATA_SR_BSY | G1_ATA_SR_DRQ)))
+        return;
+    G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_NOP);
+    ata_400ns_delay();
+    deadline = timer_ms_gettime64() + 10;
+    while(G1_IN8(G1_ATA_ALTSTATUS) & G1_ATA_SR_BSY) {
+        if(timer_ms_gettime64() >= deadline)
+            return;
+        thd_pass();
+    }
+    /* settle_or_recover_command samples and acknowledges again. */
+    (void)G1_IN8(G1_ATA_STATUS_REG);
+    ata_400ns_delay();
+}
+
 static int packet_pio_data_in_deadline(
         const gdrom_spi_packet_t *packet, void *buffer, size_t capacity,
         uint32_t timeout, gdrom_direct_result_t *result, bool bus_owned,
         bool diagnose_check, gdrom_direct_result_t *error_transport,
-        gdrom_direct_cancel_t cancel, void *cancel_data, uint64_t deadline) {
+        gdrom_direct_cancel_t cancel, void *cancel_data, uint64_t deadline,
+        bool zero_dma) {
     uint64_t now;
     uint8_t *output = buffer;
     uint8_t status;
@@ -570,8 +789,14 @@ static int packet_pio_data_in_deadline(
     bool bus_faulted = false;
     int saved_errno = 0;
     int rv = -1;
+    size_t phase_bytes;
 
-    if(!packet || (!buffer && capacity) || !timeout || capacity > UINT16_MAX) {
+    /* Byte Count describes a PIO phase, not the whole CD_READ payload.
+       Never truncate a multiple of 64 KiB to a zero-byte request. */
+    phase_bytes = capacity > UINT16_MAX ? UINT16_MAX - 1u : capacity;
+    if(!packet || (!buffer && capacity) || !timeout
+            || (capacity > UINT16_MAX && packet->bytes[0] != GDROM_SPI_CD_READ
+                && packet->bytes[0] != GDROM_SPI_CD_READ2)) {
         errno = EINVAL;
         return -1;
     }
@@ -599,14 +824,15 @@ static int packet_pio_data_in_deadline(
         goto out;
     }
 
-    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
-    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
 
     /* All BIOS-backed GD-ROM and ATA operations use this same ownership gate.
        With G1 idle, select the master and suppress polled-command interrupts. */
     now = timer_ms_gettime64();
     timeout = now < deadline ? (uint32_t)(deadline - now) : 0;
-    if(!timeout || g1_bus_select_device_timed(0, timeout, NULL) < 0) {
+    if(!timeout || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM,
+                                               timeout, NULL) < 0) {
         if(!timeout)
             errno = ETIMEDOUT;
         goto out;
@@ -628,10 +854,11 @@ static int packet_pio_data_in_deadline(
     }
     interrupts_disabled = true;
 
-    G1_OUT8(G1_ATA_FEATURES, 0); /* PIO transfer. */
-    G1_OUT8(G1_ATA_LBA_LOW, 0);
-    G1_OUT8(G1_ATA_LBA_MID, (uint8_t)capacity);
-    G1_OUT8(G1_ATA_LBA_HIGH, (uint8_t)(capacity >> 8));
+    /* CDIF 7.3: a zero-length DMA packet has normal command completion
+       but no DMARQ. Poll that status without ever arming Holly. */
+    G1_OUT8(G1_ATA_FEATURES, zero_dma ? G1_ATA_FEATURE_DMA : 0);
+    G1_OUT8(G1_ATA_LBA_MID, (uint8_t)phase_bytes);
+    G1_OUT8(G1_ATA_LBA_HIGH, (uint8_t)(phase_bytes >> 8));
     G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_PACKET);
     command_active = true;
     ata_400ns_delay();
@@ -666,6 +893,18 @@ static int packet_pio_data_in_deadline(
 
         if(!(status & G1_ATA_SR_DRQ))
             break;
+        if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) {
+            fail_with_errno(result, EIO);
+            goto out;
+        }
+        if(cancel && cancel(cancel_data)) {
+            errno = ECANCELED;
+            goto out;
+        }
+        if(timer_ms_gettime64() >= deadline) {
+            errno = ETIMEDOUT;
+            goto out;
+        }
 
         status = G1_IN8(G1_ATA_STATUS_REG); /* Acknowledge this data INTRQ. */
         reason = G1_IN8(G1_ATA_IRQ_REASON);
@@ -679,12 +918,16 @@ static int packet_pio_data_in_deadline(
             result->device_byte_count = byte_count;
         }
 
-        if((reason & GDROM_REASON_MASK) != GDROM_REASON_DATA_IN
+        if(zero_dma || (reason & GDROM_REASON_MASK) != GDROM_REASON_DATA_IN
                 || !byte_count) {
             fail_with_errno(result, EPROTO);
             goto out;
         }
 
+        if(byte_count > SIZE_MAX - transferred) {
+            fail_with_errno(result, EOVERFLOW);
+            goto out;
+        }
         read_pio_group(output, capacity, transferred, byte_count);
         if(byte_count > capacity - (transferred < capacity
                                      ? transferred : capacity))
@@ -725,6 +968,8 @@ static int packet_pio_data_in_deadline(
 out:
     if(rv < 0)
         saved_errno = errno;
+    if(command_active && (saved_errno == ECANCELED || saved_errno == ETIMEDOUT))
+        abort_polled_packet();
     if(command_active
             && settle_or_recover_command(&command_active, false,
                                          result) < 0) {
@@ -749,7 +994,7 @@ static int packet_pio_data_in_ex(
         bool diagnose_check, gdrom_direct_result_t *error_transport,
         gdrom_direct_cancel_t cancel, void *cancel_data) {
     return packet_pio_data_in_deadline(packet, buffer, capacity, timeout,
-        result, bus_owned, diagnose_check, error_transport, cancel, cancel_data, 0);
+        result, bus_owned, diagnose_check, error_transport, cancel, cancel_data, 0, false);
 }
 
 static int packet_pio_data_in(const gdrom_spi_packet_t *packet,
@@ -802,12 +1047,13 @@ static int packet_pio_data_out_ex(
         goto out;
     }
 
-    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
-    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
 
     now = timer_ms_gettime64();
     timeout = now < deadline ? (uint32_t)(deadline - now) : 0;
-    if(!timeout || g1_bus_select_device_timed(0, timeout, NULL) < 0) {
+    if(!timeout || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM,
+                                               timeout, NULL) < 0) {
         if(!timeout)
             errno = ETIMEDOUT;
         goto out;
@@ -830,7 +1076,6 @@ static int packet_pio_data_out_ex(
     interrupts_disabled = true;
 
     G1_OUT8(G1_ATA_FEATURES, 0);
-    G1_OUT8(G1_ATA_LBA_LOW, 0);
     G1_OUT8(G1_ATA_LBA_MID, (uint8_t)size);
     G1_OUT8(G1_ATA_LBA_HIGH, (uint8_t)(size >> 8));
     G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_PACKET);
@@ -867,6 +1112,18 @@ static int packet_pio_data_out_ex(
 
         if(!(status & G1_ATA_SR_DRQ))
             break;
+        if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) {
+            fail_with_errno(result, EIO);
+            goto out;
+        }
+        if(cancel && cancel(cancel_data)) {
+            errno = ECANCELED;
+            goto out;
+        }
+        if(timer_ms_gettime64() >= deadline) {
+            errno = ETIMEDOUT;
+            goto out;
+        }
 
         status = G1_IN8(G1_ATA_STATUS_REG);
         reason = G1_IN8(G1_ATA_IRQ_REASON);
@@ -925,6 +1182,8 @@ static int packet_pio_data_out_ex(
 out:
     if(rv < 0)
         saved_errno = errno;
+    if(command_active && (saved_errno == ECANCELED || saved_errno == ETIMEDOUT))
+        abort_polled_packet();
     if(command_active
             && settle_or_recover_command(&command_active, false,
                                          result) < 0) {
@@ -960,6 +1219,118 @@ static int test_unit_internal(uint32_t timeout,
 
 int gdrom_direct_test_unit(uint32_t timeout, gdrom_direct_result_t *result) {
     return test_unit_internal(timeout, result, NULL, false, NULL, NULL);
+}
+
+static int send_control_packet(const gdrom_spi_packet_t *packet,
+                               uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_direct_result_t local;
+
+    return packet_pio_data_in_ex(packet, NULL, 0, timeout,
+                                 result ? result : &local, false, true,
+                                 NULL, NULL, NULL);
+}
+
+int gdrom_direct_open(uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+
+    gdrom_spi_open(&packet);
+    return send_control_packet(&packet, timeout, result);
+}
+
+int gdrom_direct_seek_msf(uint32_t msf, uint32_t timeout,
+                          gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+
+    if(msf < 0x000200u || gdrom_spi_seek(&packet, GDROM_SPI_SEEK_MSF, msf)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return send_control_packet(&packet, timeout, result);
+}
+
+int gdrom_direct_cdda_play_msf(uint32_t start, uint32_t end, uint32_t loops,
+                               uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+
+    if(start < 0x000200u || (end && end < start) || loops > 15u
+            || gdrom_spi_play(&packet, GDROM_SPI_POINT_MSF, start, end,
+                              (uint8_t)loops)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return send_control_packet(&packet, timeout, result);
+}
+
+int gdrom_direct_read_fields(void *buffer, size_t capacity,
+                             const gdrom_spi_read_params_t *params,
+                             uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+
+    if(!result || gdrom_spi_build_read(&packet, params) != 0
+            || (!!capacity != !!params->sectors)
+            || (capacity && (!buffer || capacity - 1u > UINTPTR_MAX - (uintptr_t)buffer))) {
+        errno = EINVAL;
+        return -1;
+    }
+    return packet_pio_data_in_ex(&packet, buffer, capacity, timeout, result,
+                                 false, true, NULL, NULL, NULL);
+}
+
+int gdrom_direct_query(gdrom_spi_page_t page, uint8_t selector,
+                       void *buffer, size_t bytes, uint32_t timeout,
+                       gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+    gdrom_direct_result_t local;
+    gdrom_direct_result_t *trace = result ? result : &local;
+
+    if(gdrom_spi_query(&packet, page, selector, bytes)
+            || (bytes && (!buffer || bytes - 1u > UINTPTR_MAX - (uintptr_t)buffer))) {
+        errno = EINVAL;
+        return -1;
+    }
+    /* Allocation Length is a ceiling. Fixed-size typed APIs check lengths. */
+    return packet_pio_data_in_ex(&packet, buffer, bytes, timeout, trace, false,
+                                 page != GDROM_SPI_PAGE_ERROR, NULL, NULL, NULL);
+}
+
+int gdrom_direct_set_mode_window(uint8_t start, const void *buffer, size_t bytes,
+                                 uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+    gdrom_direct_result_t local;
+    gdrom_direct_result_t *trace = result ? result : &local;
+    uint8_t data[GDROM_SPI_MODE_WRITABLE_START + GDROM_SPI_MODE_WRITABLE_SIZE];
+
+    if(bytes > sizeof(data)
+            || (bytes && (!buffer || bytes - 1u > UINTPTR_MAX - (uintptr_t)buffer))) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(bytes)
+        memcpy(data, buffer, bytes);
+    if(gdrom_spi_mode_window(&packet, start, data, bytes)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return packet_pio_data_out_ex(&packet, data, bytes, timeout, trace,
+                                  false, true, NULL, NULL, NULL);
+}
+
+int gdrom_direct_get_code(cd_sub_type_t which, gdrom_spi_code_t *code,
+                          uint32_t timeout, gdrom_direct_result_t *result) {
+    uint8_t response[24];
+
+    if(!code || (which != CD_SUB_MEDIA_CATALOG && which != CD_SUB_TRACK_ISRC)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(gdrom_direct_get_subcode(response, sizeof(response), which, timeout,
+                                result) < 0)
+        return -1;
+    if(gdrom_spi_decode_code(response, which, code)) {
+        errno = EPROTO;
+        return -1;
+    }
+    return 0;
 }
 
 static int get_error_internal(gdrom_direct_error_t *error, uint32_t timeout,
@@ -1190,6 +1561,7 @@ static int set_mode_internal(
         void *cancel_data) {
     gdrom_spi_packet_t packet;
     gdrom_spi_mode_t current;
+    gdrom_direct_result_t local;
     uint8_t data[GDROM_SPI_MODE_WRITABLE_SIZE];
     uint64_t deadline;
     uint32_t remaining;
@@ -1201,6 +1573,9 @@ static int set_mode_internal(
         return -1;
     }
 
+    /* Preserve CHECK handling on SET_MODE even without a caller trace. */
+    if(!result)
+        result = &local;
     deadline = timer_ms_gettime64() + timeout;
     if(g1_bus_lock_timed(timeout) < 0)
         return -1;
@@ -1448,10 +1823,10 @@ static int reinitialize_internal(
         goto out;
     }
 
-    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
-    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
     if(deadline_timeout(deadline, &remaining) < 0
-            || g1_bus_select_device_timed(0, remaining, NULL) < 0)
+            || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM, remaining, NULL) < 0)
         goto out;
 
     if(enter_polled_command() < 0) {
@@ -1627,7 +2002,15 @@ static int cdda_status_internal(
                             timeout, result, cancel, cancel_data) < 0)
         return -1;
 
-    cdrom_decode_cdda_status_internal(subcode, status);
+    /* Only ADR 1 carries a position. Preserve the one-shot audio status
+       even when the current Q frame contains a catalog number or ISRC. */
+    if((subcode[4] & 0x0fu) == 1)
+        cdrom_decode_cdda_status_internal(subcode, status);
+    else
+        *status = (cdrom_cdda_status_t) {
+            .audio_status = (cd_sub_audio_t)subcode[1],
+            .control = subcode[4] >> 4, .adr = subcode[4] & 0x0fu
+        };
     return 0;
 }
 
@@ -1691,8 +2074,9 @@ static int cdda_play_internal(
            ordinary CDDA playback into the unsupported GD program area. */
         if(first < 1u || last > 99u || first > last
                 || start < first || end > last
-                || toc.entry[start - 1u] == 0xffffffffu
-                || (end < last && toc.entry[end] == 0xffffffffu)) {
+                || TOC_LBA(toc.entry[start - 1u]) == GDROM_SPI_MAX_U24
+                || TOC_LBA(toc.entry[end - 1u]) == GDROM_SPI_MAX_U24
+                || (end < last && TOC_LBA(toc.entry[end]) == GDROM_SPI_MAX_U24)) {
             errno = ENOENT;
             goto out_tracks;
         }
@@ -1911,7 +2295,7 @@ static int read_sectors_pio_internal(void *buffer, uint32_t fad, size_t sectors,
         rv = packet_pio_data_in_deadline(&packet,
             (uint8_t *)buffer + prior_bytes, expected_bytes, timeout,
             observed, false, true, NULL,
-            request ? direct_request_cancelled : NULL, request, deadline);
+            request ? direct_request_cancelled : NULL, request, deadline, false);
         transferred = observed->transferred;
         if(request) {
             int saved_errno = errno;
@@ -2065,9 +2449,9 @@ static int wait_direct_dma_events(gdrom_direct_dma_operation_t *operation,
     }
 }
 
-static int read_sectors_dma_deadline(
-        void *buffer, uint32_t fad, size_t sectors,
-        gdrom_direct_sector_type_t sector_type, uint32_t timeout,
+static int read_packet_dma_deadline(
+        void *buffer, const gdrom_spi_packet_t *packet,
+        uint32_t expected_bytes, uint32_t timeout,
         gdrom_direct_result_t *result,
         gdrom_direct_dma_test_mode_t test_mode, semaphore_t *external_event,
         gdrom_direct_cancel_t cancel, gdrom_direct_progress_t progress,
@@ -2075,14 +2459,11 @@ static int read_sectors_dma_deadline(
         uint64_t deadline) {
     gdrom_direct_dma_operation_t operation;
     semaphore_t local_event;
-    gdrom_spi_packet_t packet;
     gdrom_direct_result_t local_result;
     gdrom_direct_result_t *observed = result ? result : &local_result;
-    gdrom_spi_expected_type_t expected_type;
     g1_bus_dma_client_t dma_client = G1_BUS_DMA_CLIENT_INVALID;
     uintptr_t buffer_address = (uintptr_t)buffer;
     uint32_t physical_address;
-    uint32_t expected_bytes = (uint32_t)dma_read_bytes(sectors, sector_type);
     uint32_t remaining;
     uint8_t status;
     uint8_t reason;
@@ -2102,9 +2483,7 @@ static int read_sectors_dma_deadline(
        on which errno happens to reach a sense-decoding path today. */
     memset(observed, 0, sizeof(*observed));
 
-    if(!buffer || (buffer_address & 31u) || fad < 150u
-            || fad > GDROM_SPI_MAX_U24 || !expected_bytes || !timeout
-            || sectors - 1u > GDROM_SPI_MAX_U24 - fad) {
+    if(!buffer || (buffer_address & 31u) || !expected_bytes || !timeout) {
         errno = EINVAL;
         return -1;
     }
@@ -2123,18 +2502,6 @@ static int read_sectors_dma_deadline(
                     &physical_address);
     if(destination == GDROM_DMA_DESTINATION_INVALID) {
         errno = EFAULT;
-        return -1;
-    }
-
-    expected_type = sector_type == GDROM_DIRECT_SECTOR_MODE1
-        ? GDROM_SPI_EXPECT_MODE1 : GDROM_SPI_EXPECT_MODE2_FORM1;
-    if(sector_type == GDROM_DIRECT_SECTOR_RAW2352)
-        expected_type = GDROM_SPI_EXPECT_ANY;
-    if(gdrom_spi_read(&packet, sector_type == GDROM_DIRECT_SECTOR_RAW2352
-                      ? GDROM_SPI_SELECT_OTHER : GDROM_SPI_SELECT_DATA,
-                      expected_type, GDROM_SPI_POINT_FAD,
-                      fad, (uint32_t)sectors) != 0) {
-        errno = EINVAL;
         return -1;
     }
 
@@ -2169,12 +2536,12 @@ static int read_sectors_dma_deadline(
         goto out_unlock;
     }
 
-    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
-    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
 
     observed->phase = GDROM_DIRECT_PHASE_WAIT_IDLE;
     if(deadline_timeout(deadline, &remaining) < 0
-            || g1_bus_select_device_timed(0, remaining, NULL) < 0
+            || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM, remaining, NULL) < 0
             || deadline_timeout(deadline, &remaining) < 0
             || g1_bus_wait_status(0, G1_ATA_SR_BSY | G1_ATA_SR_DRQ,
                                   remaining, &status) < 0)
@@ -2191,7 +2558,7 @@ static int read_sectors_dma_deadline(
     /* Holly's 1001 timing and the drive's Set Features mode are independent.
        Program both so direct DMA does not depend on a BIOS side effect. */
     command_active = true;
-    if(set_dma_mode2(deadline, observed) < 0)
+    if(set_drive_mode(dma_mode, deadline, observed) < 0)
         goto out_stop_dma;
     command_active = false;
 
@@ -2218,7 +2585,8 @@ static int read_sectors_dma_deadline(
                      ? excluded_dma_protection_value(physical_address)
                      : dma_protection_value(physical_address, expected_bytes));
     }
-    G1_OUT32(G1_ATA_DMA_RACCESS_WAIT, G1_ACCESS_WDMA_MODE2);
+    G1_OUT32(G1_ATA_DMA_RACCESS_WAIT,
+             dma_mode == GDROM_SPI_MWDMA2 ? G1_ACCESS_WDMA_MODE2 : 0xffffu);
     if(!aica) {
         G1_OUT32(G1_ATA_DMA_ADDRESS, physical_address);
         G1_OUT32(G1_ATA_DMA_LENGTH, expected_bytes);
@@ -2229,7 +2597,6 @@ static int read_sectors_dma_deadline(
     G1_OUT8(G1_ATA_CTL, aica ? GDROM_CTL_INTERRUPTS_OFF
                             : GDROM_CTL_INTERRUPTS_ON);
     G1_OUT8(G1_ATA_FEATURES, G1_ATA_FEATURE_DMA);
-    G1_OUT8(G1_ATA_LBA_LOW, 0);
     G1_OUT8(G1_ATA_LBA_MID, 0);
     G1_OUT8(G1_ATA_LBA_HIGH, 0);
     G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_PACKET);
@@ -2256,7 +2623,7 @@ static int read_sectors_dma_deadline(
     if(!aica)
         rearm_command_irq(&operation);
 
-    write_packet(&packet);
+    write_packet(packet);
     ata_400ns_delay();
 
     if(cancel && cancel(hook_data)) {
@@ -2324,11 +2691,8 @@ check_dma_result:
     }
     if(progress)
         progress(observed->dma_transferred, hook_data);
-    if(observed->dma_transferred != expected_bytes) {
-        errno = EPROTO;
-        goto out_stop_dma;
-    }
-
+    /* A drive CHECK can explain a short transfer. Read terminal status
+       before classifying the byte count as a protocol error. */
     if(acknowledge_command_irq(&status) < 0)
         goto out_stop_dma;
     reason = G1_IN8(G1_ATA_IRQ_REASON);
@@ -2346,7 +2710,8 @@ check_dma_result:
         errno = EIO;
         goto out_stop_dma;
     }
-    if((reason & GDROM_REASON_MASK) != GDROM_REASON_STATUS) {
+    if((reason & GDROM_REASON_MASK) != GDROM_REASON_STATUS
+            || observed->dma_transferred != expected_bytes) {
         errno = EPROTO;
         goto out_stop_dma;
     }
@@ -2401,7 +2766,11 @@ out_deactivate:
 out_restore_ctl:
     if(!bus_faulted) {
         G1_OUT8(G1_ATA_CTL, GDROM_CTL_INTERRUPTS_ON);
-        if(rv < 0 && saved_errno == EIO
+        /* A late CHECK may first appear while stopping a timed-out DMA.
+           SET FEATURES failures and reset status have no packet sense. */
+        if(rv < 0 && !observed->recovery_attempted
+                && (observed->phase == GDROM_DIRECT_PHASE_WAIT_PACKET
+                    || observed->phase == GDROM_DIRECT_PHASE_WAIT_DMA)
                 && (observed->ata_status & G1_ATA_SR_ERR)) {
             (void)capture_check_sense_locked(observed, NULL);
             if(g1_bus_is_faulted())
@@ -2417,6 +2786,63 @@ out:
     if(rv < 0)
         errno = saved_errno ? saved_errno : errno;
     return rv;
+}
+
+static int read_sectors_dma_deadline(
+        void *buffer, uint32_t fad, size_t sectors,
+        gdrom_direct_sector_type_t sector_type, uint32_t timeout,
+        gdrom_direct_result_t *result,
+        gdrom_direct_dma_test_mode_t test_mode, semaphore_t *external_event,
+        gdrom_direct_cancel_t cancel, gdrom_direct_progress_t progress,
+        void *hook_data, gdrom_dma_destination_t special_destination,
+        uint64_t deadline) {
+    gdrom_spi_packet_t packet;
+    gdrom_spi_expected_type_t expected_type;
+    size_t bytes = dma_read_bytes(sectors, sector_type);
+
+    if(!bytes || fad < 150u || fad > GDROM_SPI_MAX_U24
+            || sectors - 1u > GDROM_SPI_MAX_U24 - fad) {
+        if(result)
+            memset(result, 0, sizeof(*result));
+        errno = EINVAL;
+        return -1;
+    }
+    expected_type = sector_type == GDROM_DIRECT_SECTOR_MODE1
+        ? GDROM_SPI_EXPECT_MODE1 : GDROM_SPI_EXPECT_MODE2_FORM1;
+    if(sector_type == GDROM_DIRECT_SECTOR_RAW2352)
+        expected_type = GDROM_SPI_EXPECT_ANY;
+    if(gdrom_spi_read(&packet, sector_type == GDROM_DIRECT_SECTOR_RAW2352
+                      ? GDROM_SPI_SELECT_OTHER : GDROM_SPI_SELECT_DATA,
+                      expected_type, GDROM_SPI_POINT_FAD,
+                      fad, (uint32_t)sectors) != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return read_packet_dma_deadline(buffer, &packet, bytes, timeout, result,
+        test_mode, external_event, cancel, progress, hook_data,
+        special_destination, deadline);
+}
+
+int gdrom_direct_read_fields_dma(void *buffer, size_t bytes,
+                                 const gdrom_spi_read_params_t *params,
+                                 uint32_t timeout, gdrom_direct_result_t *result) {
+    gdrom_spi_packet_t packet;
+
+    if(gdrom_spi_build_read(&packet, params) || gdrom_spi_check_dma(params, bytes)) {
+        errno = EINVAL;
+        return -1;
+    }
+    /* GDLEN=0 encodes 32 MiB. A zero count needs only packet completion. */
+    if(!bytes) {
+        gdrom_direct_result_t local;
+
+        return packet_pio_data_in_deadline(&packet, NULL, 0, timeout,
+            result ? result : &local, false, true, NULL, NULL, NULL, 0, true);
+    }
+    return read_packet_dma_deadline(buffer, &packet, bytes, timeout, result,
+        GDROM_DIRECT_DMA_TEST_NONE, NULL, NULL, NULL, NULL,
+        GDROM_DMA_DESTINATION_INVALID, 0);
 }
 
 static int read_sectors_dma_internal(
@@ -2441,14 +2867,16 @@ static int read_sectors_dma_range(
     size_t sector_size = sector_type == GDROM_DIRECT_SECTOR_RAW2352
         ? GDROM_DIRECT_RAW_SECTOR_SIZE : GDROM_DIRECT_SECTOR_SIZE;
     size_t completed = 0;
+    size_t limit = destination == GDROM_DMA_DESTINATION_AICA
+        ? GDROM_DIRECT_AICA_MAX_SECTORS : GDROM_DIRECT_DMA_MAX_SECTORS;
     uint64_t deadline = timer_ms_gettime64() + timeout;
     while(completed < sectors) {
         size_t chunk = sectors - completed;
         size_t prior_bytes = completed * sector_size;
         int rv;
 
-        if(chunk > GDROM_DIRECT_DMA_MAX_SECTORS)
-            chunk = GDROM_DIRECT_DMA_MAX_SECTORS;
+        if(chunk > limit)
+            chunk = limit;
         /* Preserve the absolute deadline across preemption and G1 reacquisition.
            The bounded transport owns cache/IRQ/recovery for each command. */
         rv = read_sectors_dma_deadline((void *)(buffer + prior_bytes),
@@ -2570,6 +2998,7 @@ int gdrom_direct_read_sectors_dma_gaps(
     int rv;
 
     if(fad < 150u || fad > GDROM_SPI_MAX_U24 || !bytes || !timeout
+            || bytes > GAPS_SRAM_SIZE
             || sectors - 1u > GDROM_SPI_MAX_U24 - fad) {
         errno = EINVAL;
         return -1;
@@ -2917,8 +3346,9 @@ gdrom_direct_stream_t *gdrom_direct_stream_begin(
     expected = sector_type == GDROM_DIRECT_SECTOR_MODE1
         ? GDROM_SPI_EXPECT_MODE1 : GDROM_SPI_EXPECT_MODE2_FORM1;
     if(gdrom_spi_read2(&packet, GDROM_SPI_SELECT_DATA, expected,
-                       GDROM_SPI_POINT_FAD, fad, (uint16_t)sectors,
-                       fad + (uint32_t)sectors) != 0) {
+                       GDROM_SPI_POINT_FAD, fad, (uint32_t)sectors,
+                       sectors > GDROM_SPI_MAX_U24 - fad
+                       ? fad : fad + (uint32_t)sectors) != 0) {
         errno = EINVAL;
         return NULL;
     }
@@ -2948,10 +3378,10 @@ gdrom_direct_stream_t *gdrom_direct_stream_begin(
         goto fail_release;
     }
 
-    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
-    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, G1_ACCESS_PIO_DEFAULT);
+    G1_OUT32(G1_ATA_PIO_RACCESS_WAIT, pio_wait);
+    G1_OUT32(G1_ATA_PIO_WACCESS_WAIT, pio_wait);
     if(deadline_timeout(deadline, &remaining) < 0
-            || g1_bus_select_device_timed(0, remaining, NULL) < 0
+            || g1_bus_select_device_timed(G1_ATA_DEVICE_GDROM, remaining, NULL) < 0
             || deadline_timeout(deadline, &remaining) < 0
             || g1_bus_wait_status(0, G1_ATA_SR_BSY | G1_ATA_SR_DRQ,
                                   remaining, &status) < 0)
@@ -2964,7 +3394,7 @@ gdrom_direct_stream_t *gdrom_direct_stream_begin(
     G1_OUT8(G1_ATA_CTL, GDROM_CTL_INTERRUPTS_OFF);
 
     stream->command_active = true;
-    if(set_dma_mode2(deadline, observed) < 0)
+    if(set_drive_mode(dma_mode, deadline, observed) < 0)
         goto fail_release;
     stream->command_active = false;
 
@@ -2978,10 +3408,10 @@ gdrom_direct_stream_t *gdrom_direct_stream_begin(
         goto fail_release;
     stream->command_client = true;
 
-    G1_OUT32(G1_ATA_DMA_RACCESS_WAIT, G1_ACCESS_WDMA_MODE2);
+    G1_OUT32(G1_ATA_DMA_RACCESS_WAIT,
+             dma_mode == GDROM_SPI_MWDMA2 ? G1_ACCESS_WDMA_MODE2 : 0xffffu);
     G1_OUT8(G1_ATA_CTL, GDROM_CTL_INTERRUPTS_ON);
     G1_OUT8(G1_ATA_FEATURES, G1_ATA_FEATURE_DMA);
-    G1_OUT8(G1_ATA_LBA_LOW, 0);
     G1_OUT8(G1_ATA_LBA_MID, 0);
     G1_OUT8(G1_ATA_LBA_HIGH, 0);
     G1_OUT8(G1_ATA_COMMAND_REG, G1_ATA_CMD_PACKET);
@@ -3062,8 +3492,9 @@ static int direct_stream_terminal_status(
     if(status & G1_ATA_SR_ERR)
         result->ata_error = G1_IN8(G1_ATA_ERROR);
     if(status & (G1_ATA_SR_ERR | G1_ATA_SR_DF)) {
+        if(status & G1_ATA_SR_ERR)
+            (void)capture_check_sense_locked(result, NULL);
         errno = EIO;
-        (void)capture_check_sense_locked(result, NULL);
         return -1;
     }
     if((reason & GDROM_REASON_MASK) != GDROM_REASON_STATUS) {
@@ -3071,6 +3502,22 @@ static int direct_stream_terminal_status(
         return -1;
     }
     return 0;
+}
+
+/* Only after Holly (and any wave RAM writes) have drained. A short
+   transfer can expose CHECK before the command IRQ handler runs. */
+static int direct_stream_short(gdrom_direct_stream_t *stream,
+        cdrom_request_t *owner, cdrom_request_t *transfer, uint64_t deadline,
+        gdrom_direct_result_t *result) {
+    uint8_t status = G1_IN8(G1_ATA_ALTSTATUS);
+
+    if((stream->operation.command_event
+            || (!(status & G1_ATA_SR_BSY) && (status & G1_ATA_SR_ERR)))
+            && direct_stream_terminal_status(stream, owner, transfer,
+                                              deadline, result) < 0)
+        return -1;
+    errno = EPROTO;
+    return -1;
 }
 
 static int direct_stream_advance(
@@ -3106,7 +3553,7 @@ int gdrom_direct_stream_transfer_aica(
     uint32_t physical = address & MEM_AREA_CACHE_MASK;
     uint64_t deadline = timer_ms_gettime64() + timeout;
 
-    if(!bytes || bytes > GDROM_DIRECT_DMA_MAX_SECTORS * GDROM_DIRECT_SECTOR_SIZE
+    if(!bytes || bytes > GDROM_DIRECT_AICA_MAX_SECTORS * GDROM_DIRECT_SECTOR_SIZE
             || bytes % GDROM_DIRECT_SECTOR_SIZE
             || bytes > stream->total_bytes - stream->transferred_bytes
             || (address & 31u) || address != (MEM_AREA_P2_BASE | physical)
@@ -3137,10 +3584,8 @@ int gdrom_direct_stream_transfer_aica(
     direct_request_progress(result->transferred, transfer);
     if(rv < 0)
         return -1;
-    if(result->transferred != bytes) {
-        errno = EPROTO;
-        return -1;
-    }
+    if(result->transferred != bytes)
+        return direct_stream_short(stream, owner, transfer, deadline, result);
     if(direct_request_cancelled(owner) || direct_request_cancelled(transfer)) {
         errno = ECANCELED;
         return -1;
@@ -3232,10 +3677,8 @@ int gdrom_direct_stream_transfer(
         errno = EIO;
         return -1;
     }
-    if(observed->dma_transferred != bytes) {
-        errno = EPROTO;
-        return -1;
-    }
+    if(observed->dma_transferred != bytes)
+        return direct_stream_short(stream, owner, transfer, deadline, observed);
 
     return direct_stream_advance(stream, owner, transfer, bytes, deadline, observed);
 
@@ -3440,6 +3883,7 @@ cdrom_request_t *gdrom_direct_read_sectors_dma_gaps_async(
     size_t bytes = dma_read_bytes(sectors, sector_type);
 
     if(fad < 150u || fad > GDROM_SPI_MAX_U24 || !bytes || !timeout
+            || bytes > GAPS_SRAM_SIZE
             || sectors - 1u > GDROM_SPI_MAX_U24 - fad) {
         errno = EINVAL;
         return NULL;

@@ -58,6 +58,7 @@
 #define G1_ATA_SR_DRDY          0x40u
 #define G1_ATA_SR_BSY           0x80u
 
+#define G1_ATA_DEVICE_GDROM     0xA0u /* SPI master, reserved bits 7 and 5 set */
 #define G1_ATA_DEVICE_SLAVE_BIT 0x10u
 
 /* Interrupt-reason bits returned while a packet command is active. */
@@ -65,6 +66,8 @@
 #define G1_ATA_IR_IO            0x02u
 
 /* ATA commands used to establish the GD-ROM packet transport. */
+#define G1_ATA_CMD_NOP          0x00u
+#define G1_ATA_CMD_DIAGNOSTIC   0x90u
 #define G1_ATA_CMD_SOFT_RESET   0x08u
 #define G1_ATA_CMD_PACKET       0xA0u
 #define G1_ATA_CMD_IDENTIFY     0xA1u

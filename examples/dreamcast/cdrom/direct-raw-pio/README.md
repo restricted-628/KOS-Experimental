@@ -8,7 +8,8 @@ input validation, and release of G1. It also checks that DMA rejects odd raw
 counts and that cooked ranges and staged sessions reject the raw format.
 
 Large cooked/raw reads check FAD, buffer offsets, and command lengths across
-16-sector boundaries, including 17/32/33-sector requests and odd raw tails.
+128-sector boundaries, including multi-phase commands and odd raw tails.
+Simulated control packets cover MSF seek and playback and manual lid opening.
 A simulated clock checks decreasing lock budgets and expiration between
 commands, without sleeping. Partial transfers retain aggregate byte counts;
 short/oversized final commands and timeout leave the destination guards intact.
