@@ -20,7 +20,7 @@
 #include <dc/net/broadband_adapter.h>
 #include <dc/asic.h>
 #include <dc/g2bus.h>
-#include <dc/gaps.h>
+#include "../gaps_internal.h"
 #include <dc/flashrom.h>
 #include <dc/memory.h>
 #include <kos/cache.h>
@@ -151,6 +151,10 @@ static void bba_dma_record(void) {
 
 /* Is the link stabilized? */
 static bool link_stable;
+static bba_tx_status_t tx_stats;
+static _Alignas(32) uint8_t tx_stage[TX_BUFFER_LEN];
+static unsigned tx_copy_len;
+static uint32_t tx_copy_link;
 static asic_evt_claim_t bba_irq_claim = ASIC_EVT_CLAIM_INVALID;
 
 /* Receive callback */
@@ -243,7 +247,6 @@ static int bba_acquire_sram(void) {
                                  &tx_lease) < 0
             || gaps_sram_get_info(rx_lease, &rx_info) < 0
             || gaps_sram_get_info(tx_lease, &tx_info) < 0) {
-        bba_release_sram();
         return -1;
     }
 
@@ -403,7 +406,6 @@ static int bba_hw_init(void) {
 fail:
     g2_write_32(NIC(RT_RXCONFIG), 0);
     g2_write_8(NIC(RT_CHIPCMD), 0);
-    bba_release_sram();
     return -1;
 }
 
@@ -432,41 +434,37 @@ static void rx_reset(void) {
     }
 }
 
+/* Final shutdown only, after bba_if_stop() has retired software and G2.
+   A retry after a failed bridge release must not touch the NIC again. */
 static int bba_hw_shutdown(void) {
-    if(bba_hw_retained || gaps_owner != GAPS_OWNER_INVALID) {
-        errno = EBUSY;
+    if(gaps_owner == GAPS_OWNER_INVALID)
+        return 0;
+    if(gaps_network_retire(gaps_owner) < 0)
         return -1;
-    }
-    g2_dma_status_t dma_status;
-
-    irq_mask_t state = irq_disable();
-    atomic_store(&bba_stopping, true);
-    if(tx_users) {
-        irq_restore(state);
-        errno = EBUSY;
-        return -1; /* Keep all resources; caller may retry after TX drains. */
-    }
-    irq_restore(state);
-    /* Disable receiver */
-    g2_write_32(NIC(RT_RXCONFIG), 0);
-    g2_write_8(NIC(RT_CHIPCMD), 0);
-    g2_write_16(NIC(RT_INTRMASK), 0);
-
-    if(bba_irq_claim != ASIC_EVT_CLAIM_INVALID) {
-        if(asic_evt_release(bba_irq_claim) < 0)
+    if(bba_hw_retained) {
+        g2_write_16(NIC(RT_INTRMASK), 0);
+        g2_write_32(NIC(RT_RXCONFIG), 0);
+        g2_write_8(NIC(RT_CHIPCMD), 0);
+        if(rtl_reset() < 0) {
+            errno = ETIMEDOUT;
             return -1;
-        bba_irq_claim = ASIC_EVT_CLAIM_INVALID;
+        }
+        if(g2_read_16(NIC(RT_INTRMASK)) ||
+           (g2_read_8(NIC(RT_CHIPCMD)) &
+            (RT_CMD_RX_ENABLE | RT_CMD_TX_ENABLE | RT_CMD_RESET))) {
+            errno = EIO;
+            return -1;
+        }
+        g2_write_16(NIC(RT_INTRSTATUS), 0xffff);
+        if(bba_irq_claim != ASIC_EVT_CLAIM_INVALID) {
+            if(asic_evt_release(bba_irq_claim) < 0)
+                return -1;
+            bba_irq_claim = ASIC_EVT_CLAIM_INVALID;
+        }
+        rtl.tx_pending = 0;
+        link_stable = false;
+        bba_hw_retained = false;
     }
-
-    /* The SRAM lease must outlive any engine still referencing it. */
-    if(g2_dma_get_status(G2_DMA_CHAN_BBA, &dma_status) < 0)
-        return -1;
-    if((dma_status.state == G2_DMA_STATE_RUNNING
-            || dma_status.state == G2_DMA_STATE_SUSPENDED)
-            && g2_dma_cancel(G2_DMA_CHAN_BBA) < 0 && errno != EALREADY)
-        return -1;
-    atomic_store(&dma_used, 0);
-    next_len = 0;
     return bba_release_sram();
 }
 
@@ -684,6 +682,7 @@ static void bba_tx_reap(void) {
                would change its byte count and clear the status bits. */
             if(!rtl.tx_retried && link_stable) {
                 rtl.tx_retried = true;
+                ++tx_stats.abort_retries;
                 g2_write_32(NIC(RT_TXCONFIG), TX_CONFIG | TX_CLEAR_ABORT);
             }
             break;
@@ -695,8 +694,11 @@ static void bba_tx_reap(void) {
 
         /* TUN can be the final result even if the chip sent the frame.
            Increase the FIFO margin on future sends without duplicating it. */
-        if((status & RT_TX_UNDERRUN) && rtl.tx_threshold < TX_THRESHOLD_MAX)
-            rtl.tx_threshold += 2;
+        if(status & RT_TX_UNDERRUN) {
+            ++tx_stats.underruns;
+            if(rtl.tx_threshold < TX_THRESHOLD_MAX)
+                rtl.tx_threshold += 2;
+        }
         --rtl.tx_pending;
         rtl.tx_retried = false;
     }
@@ -708,7 +710,7 @@ static int bba_can_tx(void *d) {
 
     if(atomic_load(&bba_stopping))
         return 1;
-    if(!link_stable)
+    if(!link_stable || tx_copy_len)
         return 0;
 
     /* Also poll for completions when an interrupt was lost or coalesced. */
@@ -780,6 +782,68 @@ static bool bba_tx_dma(const uint8_t *pkt, int len) {
     return true;
 }
 
+int bba_get_tx_status(bba_tx_status_t *status) {
+    if(!status) {
+        errno = EINVAL;
+        return -1;
+    }
+    irq_disable_scoped();
+    *status = tx_stats;
+    status->pending = rtl.tx_pending;
+    status->copying = tx_copy_len != 0;
+    status->link_up = link_stable;
+    return 0;
+}
+
+/* Caller excludes interrupts. Only publish once all GAPS bytes are ready. */
+static void bba_tx_publish(unsigned len) {
+    g2_write_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx),
+                ((uint32_t)rtl.tx_threshold << 16) | (uint32_t)len);
+    rtl.tx_long = len > 1792;
+    ++rtl.tx_pending;
+    rtl.cur_tx = (rtl.cur_tx + 1) % TX_NB_BUFFERS;
+
+    ++tx_stats.submitted;
+}
+
+static void bba_tx_complete(void *data) {
+    (void)data;
+    irq_disable_scoped();
+    if(!atomic_load(&bba_stopping) && link_stable &&
+       tx_copy_link == tx_stats.link_changes)
+        bba_tx_publish(tx_copy_len);
+    else
+        ++tx_stats.discarded;
+    tx_copy_len = 0;
+    dma_used = 0;
+    bba_rx();
+}
+
+/* The TX semaphore serializes staging. While the DMA owns tx_stage,
+   bba_can_tx() also excludes subsequent blocking and polled callers. */
+static bool bba_tx_stage(unsigned len, uint32_t link) {
+    unsigned bytes = (len + 31u) & ~31u;
+    memset(tx_stage + len, 0, bytes - len);
+    irq_disable_scoped();
+    if(dma_used || atomic_load(&bba_stopping) ||
+       !link_stable || link != tx_stats.link_changes)
+        return false;
+
+    dma_used = 1;
+    tx_copy_len = len;
+    tx_copy_link = link;
+    if(g2_dma_transfer(tx_stage, (void *)(uintptr_t)txdesc[rtl.cur_tx], bytes,
+                       0, bba_tx_complete, NULL, G2_DMA_TO_G2, 0,
+                       G2_DMA_CHAN_BBA, 0) < 0) {
+        tx_copy_len = 0;
+        dma_used = 0;
+        return false;
+    }
+    ++tx_stats.async_copies;
+    bba_dma_record();
+    return true;
+}
+
 /* Transmit a single packet */
 static int bba_rtx(const uint8_t *pkt, int len, int wait) {
     if(wait == BBA_TX_WAIT) {
@@ -798,8 +862,15 @@ static int bba_rtx(const uint8_t *pkt, int len, int wait) {
         return BBA_TX_ERROR;
     }
 
-    /* Copy the packet out to RTL memory */
-    assert(__is_aligned((uintptr_t)pkt, 32));
+    uint32_t link = tx_stats.link_changes;
+    bool stage = wait == BBA_TX_NOWAIT && !irq_inside_int()
+        && len >= DMA_THRESHOLD && !dma_used;
+    if(stage || !__is_aligned((uintptr_t)pkt, 32)) {
+        memcpy(tx_stage, pkt, len);
+        pkt = tx_stage;
+        if(stage && bba_tx_stage(len, link))
+            return BBA_TX_OK;
+    }
 
     /* Large frames go out via G2 DMA when the channel is free. Interrupt
        context and nonblocking sends must not wait for DMA completion. */
@@ -817,16 +888,11 @@ static int bba_rtx(const uint8_t *pkt, int len, int wait) {
     /* Stop or link loss can race the copy. Publish the descriptor and
        update both ring cursors together with respect to the TX interrupt. */
     irq_disable_scoped();
-    if(atomic_load(&bba_stopping) || !link_stable) {
+    if(atomic_load(&bba_stopping) || !link_stable || link != tx_stats.link_changes) {
         errno = ENETDOWN;
         return BBA_TX_ERROR;
     }
-    g2_write_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx),
-                ((uint32_t)rtl.tx_threshold << 16) | (uint32_t)len);
-    rtl.tx_long = len > 1792;
-    ++rtl.tx_pending;
-    rtl.cur_tx = (rtl.cur_tx + 1) % TX_NB_BUFFERS;
-
+    bba_tx_publish(len);
     return BBA_TX_OK;
 }
 
@@ -968,11 +1034,10 @@ static void bba_link_change(void) {
     if(bba_global_closed() || (bba_stage != BBA_STARTING
             && (bba_stage != BBA_RUNNING || atomic_load(&bba_stopping))))
         return;
-    // This should really be a bit more complete, but this
-    // should be sufficient.
-
-    // Is our link there?
-    if(g2_read_16(NIC(RT_MII_BMSR)) & RT_MII_LINK) {
+    bool up = (g2_read_16(NIC(RT_MII_BMSR)) & RT_MII_LINK) != 0;
+    if(up != link_stable)
+        ++tx_stats.link_changes;
+    if(up) {
         // We must have just finished an auto-negotiation.
         if(!irq_inside_int())
             dbglog(DBG_INFO, "bba: link stable\n");
@@ -1099,7 +1164,6 @@ static int bba_if_init(netif_t *self) {
         goto fail;
     if(bba_rxbuf_alloc() < 0) {
         /* A failed initialization may still own hardware; retain its handles. */
-        bba_hw_shutdown();
         goto fail;
     }
     memcpy(bba_if.mac_addr, rtl.mac, 6);
@@ -1120,8 +1184,6 @@ static int bba_if_shutdown(netif_t *self) {
     if(!(bba_if.flags & NETIF_INITIALIZED))
         return 0;
 
-    if(bba_hw_shutdown() < 0)
-        return -1;
     bba_rxbuf_free();
 
     bba_if.flags &= ~(NETIF_INITIALIZED | NETIF_RUNNING);
@@ -1209,8 +1271,16 @@ fail:
     return -1;
 }
 
+extern int dcload_net_retire(netif_t *dev) __weak_symbol;
+
+static int bba_tx_drained(void *unused) {
+    (void)unused;
+    irq_disable_scoped();
+    bba_tx_reap();
+    return !rtl.tx_pending;
+}
+
 static int bba_if_stop(netif_t *self) {
-    (void)self;
     g2_dma_status_t status;
     if(!arch_net_shutdown_can_wait()) {
         errno = EPERM;
@@ -1227,6 +1297,17 @@ static int bba_if_stop(netif_t *self) {
         return -1;
     }
     bba_lifecycle_busy = true;
+    if(bba_global_closed() && gaps_owner && dcload_net_retire) {
+        irq_restore(sr);
+        int sent = dcload_net_retire(self);
+        /* Give the one-way notice a bounded chance to leave the FIFO.
+           Checked reset still retires descriptors if the link went away. */
+        if(sent > 0)
+            thd_poll(bba_tx_drained, NULL, TX_WAIT_MS);
+        sr = irq_disable();
+        if(sent < 0)
+            goto refuse;
+    }
     bba_stage = BBA_STOPPING;
     atomic_store(&bba_stopping, true);
     /* Stop never cancels DMA or treats a released lease as callback return. */
@@ -1279,11 +1360,17 @@ int bba_shutdown_preflight(void) {
     irq_restore(sr);
     if(bba_if_stop(&bba_if) < 0)
         return -1;
-    if(bba_hw_retained || gaps_owner != GAPS_OWNER_INVALID) {
+    sr = irq_disable();
+    if(bba_lifecycle_busy) {
+        irq_restore(sr);
         errno = EBUSY;
         return -1;
     }
-    return 0;
+    bba_lifecycle_busy = true;
+    irq_restore(sr);
+    int rc = bba_hw_shutdown();
+    bba_lifecycle_busy = false;
+    return rc;
 }
 
 static int bba_if_tx(netif_t *self, const uint8_t *data, int len, int blocking) {

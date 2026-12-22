@@ -257,6 +257,17 @@ custom behavior. Early invalid/self-stop refusal can precede admission closure.
 These are software guarantees; physical retirement and loader restoration remain
 separate unresolved gates. The wider driver/NetBSD-port hold is unchanged.
 
+**Checked BBA release, 2026-12-21.** The owner's request to finish BBA/GAPS
+supersedes blanket retention after clean software retirement. Keep the
+restartable stop separate from final release. GAPS owns admission and bridge
+registers. Require a drained copy channel, no live G1/G2 claim, verified NIC
+stop/reset, IRQ release and bridge disable readback. Preserve ownership on
+failure, including partial initialization. For the verified dcload-IP 2.0.3
+launch ABI, allow return through the saved restart entry after checked BBA
+release. Once takeover begins, keep native network calls and staging fenced.
+An unidentified loader or mismatched return state still blocks release.
+Physical return and hardware timing remain unqualified. See [GAPS ownership](doc/manual/transfer.md#gaps-bridge-ownership).
+
 ## D12 — Evidence, privacy and maintained context
 
 **Accepted:** Hardware tests may be deferred, but never reported as passed.

@@ -982,6 +982,13 @@ int net_unreg_device(netif_t *device);
 */
 int net_init(uint32_t ip);
 
+/** \brief Start network devices and sockets without requesting a DHCP lease.
+    Call instead of net_init() at startup, e.g. before PPPoE discovery.
+    An already running stack keeps its current configuration.
+    \return 0 on success or -1 on failure.
+*/
+int net_init_no_dhcp(void);
+
 /** \brief Start local IPv4 and IPv6 sockets without device detection or DHCP.
     \ingroup networking_drivers
 

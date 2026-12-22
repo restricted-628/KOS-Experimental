@@ -214,7 +214,7 @@ int net_dev_init(void) {
 }
 
 /* Init */
-static int net_start(uint32_t ip, bool local) {
+static int net_start(uint32_t ip, bool local, bool request_address) {
     int rv = 0;
 
     irq_mask_t sr = irq_disable();
@@ -269,7 +269,7 @@ static int net_start(uint32_t ip, bool local) {
     if(!local)
         net_dhcp_init();
 
-    if(!local && net_default_dev) {
+    if(request_address && net_default_dev) {
         /* Did we get a requested IP address? this normally happens over dcload-ip. */
         if(ip) {
             rv = net_dhcp_request(ip);
@@ -299,11 +299,15 @@ fail:
 }
 
 int net_init(uint32_t ip) {
-    return net_start(ip, false);
+    return net_start(ip, false, true);
+}
+
+int net_init_no_dhcp(void) {
+    return net_start(0, false, false);
 }
 
 int net_init_loopback(void) {
-    return net_start(0, true);
+    return net_start(0, true, false);
 }
 
 /* Quiescence is retryable and retains protocol consumers and hardware. */

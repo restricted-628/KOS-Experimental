@@ -4,14 +4,16 @@ from pathlib import Path
 import re
 root = Path(__file__).resolve().parents[2]
 units = {
+    'loader': ('kernel/arch/dreamcast/hardware/dcload_syscalls_net.c', ['dcload_net_retire']),
     'driver': ('kernel/arch/dreamcast/hardware/network/broadband_adapter.c', [
         'bba_global_closed', 'bba_dma_record', 'rx_reset', 'rx_finish_enq',
-        'bba_rx', 'bba_rx_event', 'bba_dma_cb', 'bba_tx_reap', 'bba_can_tx', 'bba_rtx',
+        'bba_rx', 'bba_rx_event', 'bba_dma_cb', 'bba_tx_reap', 'bba_can_tx', 'bba_get_tx_status', 'bba_tx_publish',
+        'bba_tx_complete', 'bba_tx_stage', 'bba_rtx',
         'bba_link_change', 'bba_irq_finish', 'bba_irq_hnd', 'bba_rx_process', 'bba_rx_worker', 'bba_start_link_ready',
-        'bba_shutdown_context_check', 'bba_if_start', 'bba_if_stop',
+        'bba_hw_shutdown', 'bba_shutdown_context_check', 'bba_if_start', 'bba_tx_drained', 'bba_if_stop',
         'bba_shutdown_preflight', 'bba_if_init', 'bba_if_shutdown', 'bba_tx', 'bba_if_rx_poll', 'bba_init', 'bba_shutdown']),
     'network': ('kernel/net/net_core.c', ['net_shutdown_admission_closed',
-        'net_start', 'net_init', 'net_init_loopback', 'net_quiesce_checked', 'net_shutdown_checked', 'net_shutdown']),
+        'net_start', 'net_init', 'net_init_no_dhcp', 'net_init_loopback', 'net_quiesce_checked', 'net_shutdown_checked', 'net_shutdown']),
     'platform': ('kernel/arch/dreamcast/kernel/init.c', [
         'arch_net_shutdown_can_wait', 'arch_shutdown_wait', 'arch_net_shutdown_wait',
         'arch_wave_shutdown_wait', 'arch_shutdown_require_main_thread',
@@ -28,6 +30,10 @@ units = {
 for unit, (path, names) in units.items():
     text = (root/path).read_text()
     bodies = []
+    if unit == 'driver':
+        hdr = (root/'kernel/arch/dreamcast/include/dc/net/broadband_adapter.h').read_text()
+        bodies.append(hdr[hdr.index('typedef struct bba_tx_status'):hdr.index('} bba_tx_status_t;')+len('} bba_tx_status_t;')])
+        bodies.append(text[text.index('static bba_tx_status_t tx_stats;'):text.index('static uint32_t tx_copy_link;')+len('static uint32_t tx_copy_link;')])
     for name in names:
         hit = re.search(r'^(?:static )?(?:int|void|bool)\s+(?:__weak_symbol\s+)?'+name+r'\([^;]*?\) \{', text, re.M)
         if not hit:

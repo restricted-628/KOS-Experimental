@@ -332,10 +332,30 @@ void bba_set_rx_callback(eth_rx_callback_t cb);
 #define BBA_TX_WAIT     1   /**< \brief Wait, if needed on transfer. */
 /** @} */
 
+/** \brief BBA transmit counters since startup, modulo 2^32. */
+typedef struct bba_tx_status {
+    uint32_t async_copies;    /**< Frames admitted to asynchronous G2 DMA. */
+    uint32_t discarded;       /**< Staged frames lost to link change or stop. */
+    uint32_t submitted;       /**< Frames submitted to the controller. */
+    uint32_t underruns;       /**< Retired descriptors reporting underrun. */
+    uint32_t abort_retries;   /**< Controller retry requests. */
+    uint32_t link_changes;    /**< Observed link transitions. */
+    uint8_t pending;          /**< Unreaped controller descriptors. */
+    uint8_t copying;          /**< An asynchronous copy owns the next slot. */
+    uint8_t link_up;          /**< Driver has observed a stable link. */
+} bba_tx_status_t;
+
+/** \brief Snapshot driver state without polling the device.
+    \return 0 on success or -1 with EINVAL for a null output.
+*/
+int bba_get_tx_status(bba_tx_status_t *status);
+
 /** \brief   Transmit a single packet.
 
     This function transmits a single packet on the bba, waiting for the link to
-    become stable, if requested.
+    become stable, if requested. An accepted packet can be reused immediately.
+    Large nonblocking sends may finish copying asynchronously. Acceptance does
+    not guarantee transmission. A stop or link change can discard a staged frame.
 
     \param  pkt             The packet to transmit.
     \param  len             The length of the packet, in bytes.

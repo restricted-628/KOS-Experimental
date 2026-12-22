@@ -15,6 +15,18 @@
 #include <errno.h>
 #ifndef __NAOMI__
 #include "gaps_internal.h"
+
+/* dcload-IP 2.0.3 go.s and dcload-crt0.s. Check the launch ABI, not just
+   the common dcload magic. Never follow an arbitrary saved stack pointer. */
+bool dcload_ip_restart_valid(void) {
+    extern uint32_t _arch_old_stack, _arch_old_vbr;
+    const volatile uint32_t *entry = (const volatile uint32_t *)0x8c004000;
+
+    return _arch_old_stack == 0x8c00f3fc && _arch_old_vbr == 0x8c00f400
+        && *(const volatile uint32_t *)_arch_old_stack == 0xac004000
+        && entry[0] == 0x0009a00e /* bra 0x8c004020, nop */
+        && entry[1] == 0xdeadbeef && entry[2] == 0x8c0040ae;
+}
 #endif
 
 /* This is the address where the function pointer for the dcload syscall is fetched from */

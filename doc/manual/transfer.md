@@ -212,11 +212,14 @@ ownership. Release refuses outstanding leases. A failed shutdown retains its
 remaining leases/token; handle the error and retry after the cause is resolved.
 Do not treat a failed shutdown as permission to initialize a different driver.
 
-The BBA shutdown path closes TX admission and refuses release while existing
-TX callers (including semaphore waiters) remain. Transfer cancellation and
-lease release errors are propagated rather than discarded. This is resource
-lifetime protection, not a complete dynamic driver manager; lifecycle calls
-must still be serialized by their caller.
+The BBA's restartable stop closes TX and RX admission, checks callers, DMA
+sequences and callbacks, then joins its worker. It retains the NIC and leases.
+Final shutdown also blocks new bridge transfers and allocations, masks NIC
+interrupts, disables RX/TX and waits for the controller reset to clear. The
+driver checks command and interrupt-mask readback before releasing its IRQ
+claim and leases. GAPS verifies PCI bus mastering and the bridge gate are off
+before clearing the owner. Serialize lifecycle calls and retry a failed
+checked shutdown only after its cause has cleared.
 
 ### Resident dcload
 
@@ -231,11 +234,22 @@ rejected with `EBUSY`, except the existing workspace/host-info setup calls.
 Supported console/file services must use KOS's network transport. That socket
 backend does not implement `DCLOAD_GDBPACKET`; do not infer full GDB support.
 
-Releasing KOS ownership does not detach or reinitialize the resident loader.
-Its protection returns, so an IP-loader-booted application cannot enter staging
-just by stopping networking. There is no force-steal or automatic hot-swap API.
-Use disc or known serial-loader boot for standalone staging until an explicit
-loader-detach/recovery protocol is implemented.
+For a normal return to dcload-IP, rebuild the kernel and relink the program
+with its startup object. KOS recognizes the dcload-IP 2.0.3 launch layout by
+the loader entry, syscall vector, saved stack, return address and VBR. Finish
+all console and file calls before final shutdown. A busy transport can refuse
+shutdown. When the connected console socket still uses the active BBA, KOS
+sends a best-effort `DC00` exit notice before stopping TX. UDP delivery is
+unconfirmed, especially if the link or default interface changed.
+
+After checked NIC and bridge retirement, the role stays `GAPS_ROLE_LOADER`.
+Both staging and a second takeover remain blocked. KOS skips the native EXIT
+syscall and returns to loader startup, which initializes the adapter afresh.
+Native file, console and debugger calls cannot resume in the departing
+program. After takeover, `arch_exec()` starts the replacement image with the
+loader console disabled so it cannot use stale adapter state. Unknown loaders and mismatched return state still block final
+release with `EBUSY`. Legacy exit can enter the diagnostic wait. Use disc or
+known serial-loader boot for standalone staging.
 
 ### Validation boundaries
 

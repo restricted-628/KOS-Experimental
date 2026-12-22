@@ -77,6 +77,9 @@ static struct {
 
 extern int dcload_type;
 static bool initted = false;
+static bool retiring;
+static unsigned users;
+static netif_t *console_if;
 static bool escape = false;
 static int retval = 0;
 static mutex_t mutex;
@@ -433,7 +436,7 @@ static int dcload_net_rewinddir(uint32_t hnd) {
     return rv;
 }
 
-static int dcload_syscall_net(dcload_cmd_t cmd, void *p1, void *p2, void *p3) {
+static int dcload_dispatch(dcload_cmd_t cmd, void *p1, void *p2, void *p3) {
     switch(cmd) {
         case DCLOAD_OPEN:
             return dcload_net_open((const char *)p1, (uint32_t)p2, (uint32_t)p3);
@@ -480,7 +483,52 @@ static int dcload_syscall_net(dcload_cmd_t cmd, void *p1, void *p2, void *p3) {
     }
 }
 
+static int dcload_syscall_net(dcload_cmd_t cmd, void *p1, void *p2, void *p3) {
+    irq_mask_t sr = irq_disable();
+    if(retiring || !initted) {
+        irq_restore(sr);
+        errno = EBUSY;
+        return -1;
+    }
+    ++users;
+    irq_restore(sr);
+    int rc = dcload_dispatch(cmd, p1, p2, p3);
+    sr = irq_disable();
+    --users;
+    irq_restore(sr);
+    return rc;
+}
+
+/* Called under the driver's lifecycle reservation, before closing TX.
+   dc-tool's DC00 is a one-way notice. Never wait for a reply, reroute
+   through another default interface or retry via the old native NIC. */
+int dcload_net_retire(netif_t *dev) {
+    irq_mask_t sr = irq_disable();
+    if(!initted || console_if != dev) {
+        irq_restore(sr);
+        return 0;
+    }
+    retiring = true;
+    if(users) {
+        irq_restore(sr);
+        errno = EBUSY;
+        return -1;
+    }
+    dcload_syscall_set(NULL);
+    irq_restore(sr);
+
+    const command_t notice = { .id = "DC00" };
+    bool sent = net_default_dev == dev && (dev->flags & NETIF_RUNNING)
+        && send(dcls_socket, &notice, sizeof(notice), MSG_DONTWAIT) == sizeof(notice);
+    dcload_syscall_net_shutdown();
+    return sent;
+}
+
 int dcload_syscall_net_init(void) {
+    if(retiring) {
+        errno = EBUSY;
+        return -1;
+    }
     struct sockaddr_in addr;
     uint8_t ipaddr[4], mac[6];
     uint32_t ip, port;
@@ -528,6 +576,7 @@ int dcload_syscall_net_init(void) {
     if(mutex_init(&mutex, MUTEX_TYPE_NORMAL))
         goto error;
 
+    console_if = net_default_dev;
     initted = true;
     dcload_syscall_set(dcload_syscall_net);
 

@@ -25,9 +25,12 @@ static bool inside_irq;
 static unsigned int failures;
 static unsigned int checks;
 static unsigned int writes;
-static bool loader_present;
+static bool loader_present, stuck_master;
 static gaps_owner_t owner;
 static bool reenter;
+uint32_t _arch_dcload_ip_taken;
+static bool restart_valid;
+bool dcload_ip_restart_valid(void) { return restart_valid; }
 int dcload_type = DCLOAD_TYPE_NONE;
 
 int syscall_dcload_detected(void) { return loader_present; }
@@ -83,6 +86,8 @@ uint16_t g2_read_16(uintptr_t address) {
 
 void g2_write_16(uintptr_t address, uint16_t value) {
     ++writes;
+    if(stuck_master && address == GAPS_BASE + 0x1604)
+        value |= 4;
     memcpy(map_address(address, sizeof(value)), &value, sizeof(value));
 }
 
@@ -258,12 +263,28 @@ static void test_owner_and_loader(void) {
     CHECK(gaps_sram_free(lease) < 0 && errno == EBUSY);
     gaps_sram_dma_release(lease, GAPS_SRAM_DMA_OWNER_G2);
     CHECK(gaps_sram_free(lease) == 0);
-    CHECK(gaps_release(owner) == 0);
-    CHECK(gaps_get_role() == GAPS_ROLE_LOADER);
-    CHECK(gaps_native_loader_allowed());
-    CHECK(gaps_acquire(GAPS_ROLE_STAGING, &other) < 0 && errno == EBUSY);
+    CHECK(gaps_network_retire(owner) < 0 && errno == EBUSY);
+    CHECK(gaps_release(owner) < 0 && errno == EBUSY);
+    CHECK(!gaps_native_loader_allowed());
 
+    /* Simulate a non-network boot for the remaining retirement checks. */
     dcload_type = DCLOAD_TYPE_SER;
+    CHECK(gaps_sram_alloc(owner, 32, 32, &lease) == 0);
+    CHECK(gaps_sram_dma_claim(lease, 0, 32, GAPS_SRAM_DMA_OWNER_G1, &address) == 0);
+    CHECK(gaps_network_retire(owner) < 0 && errno == EBUSY);
+    gaps_sram_dma_release(lease, GAPS_SRAM_DMA_OWNER_G1);
+    CHECK(!gaps_network_retire(owner));
+    CHECK(!gaps_network_retire(owner));
+    CHECK(gaps_sram_dma_claim(lease, 0, 32, GAPS_SRAM_DMA_OWNER_G1, &address) < 0 && errno == EBUSY);
+    CHECK(gaps_sram_dma_claim_address(GAPS_SRAM_PHYS_BASE, 32, GAPS_SRAM_DMA_OWNER_G2, &claimed) < 0 && errno == EBUSY);
+    CHECK(gaps_sram_alloc(owner, 32, 32, &claimed) < 0 && errno == EBUSY);
+    CHECK(!gaps_sram_free(lease));
+    stuck_master = true;
+    CHECK(gaps_release(owner) < 0 && errno == EIO);
+    CHECK(gaps_get_role() == GAPS_ROLE_NETWORK);
+    CHECK(gaps_acquire(GAPS_ROLE_STAGING, &other) < 0 && errno == EBUSY);
+    stuck_master = false;
+    CHECK(!gaps_release(owner));
     CHECK(gaps_get_role() == GAPS_ROLE_NONE);
     CHECK(gaps_acquire(GAPS_ROLE_STAGING, &owner) == 0);
     CHECK(gaps_native_loader_allowed()); /* Serial never uses this bridge. */
@@ -310,6 +331,29 @@ int main(void) {
     test_bba_rx_spill();
 
     test_owner_and_loader();
+
+    /* A recognized restart is a one-way handback, never a live hot swap. */
+    loader_present = restart_valid = true;
+    dcload_type = DCLOAD_TYPE_IP;
+    CHECK(!gaps_acquire(GAPS_ROLE_NETWORK, &owner));
+    CHECK(_arch_dcload_ip_taken && !gaps_native_loader_allowed());
+    CHECK(gaps_release(owner) < 0 && errno == EBUSY);
+    restart_valid = false;
+    CHECK(gaps_network_retire(owner) < 0 && errno == EBUSY);
+    restart_valid = true;
+    CHECK(!gaps_network_retire(owner));
+    restart_valid = false;
+    CHECK(gaps_release(owner) < 0 && errno == EBUSY);
+    restart_valid = true;
+    stuck_master = true;
+    CHECK(gaps_release(owner) < 0 && errno == EIO);
+    CHECK(gaps_get_role() == GAPS_ROLE_NETWORK && !gaps_native_loader_allowed());
+    stuck_master = false;
+    CHECK(!gaps_release(owner));
+    CHECK(gaps_get_role() == GAPS_ROLE_LOADER && !gaps_native_loader_allowed());
+    loader_present = false;
+    CHECK(gaps_acquire(GAPS_ROLE_STAGING, &owner) < 0 && errno == EBUSY);
+    CHECK(gaps_acquire(GAPS_ROLE_NETWORK, &owner) < 0 && errno == EBUSY);
     CHECK(irq_depth == 0);
 
     if(failures) {

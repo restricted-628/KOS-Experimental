@@ -12,6 +12,7 @@
 #define G2_DMA_STATE_COMPLETE 2
 #define G2_DMA_STATE_CANCELLED 3
 #define G2_DMA_TO_SH4 0
+#define G2_DMA_TO_G2 1
 #define MAX_PKTS 8
 #define RX_BUFFER_LEN 16384
 #define NIC(x) (x)
@@ -121,6 +122,7 @@ static uint32_t bba_external_status(void) {
 static void (*during_status)(void);
 static g2_dma_status_t dma_status;
 static bool is_closed(void) { return closing; }
+static int (*dcload_net_retire)(netif_t *);
 static bool (*net_shutdown_admission_closed)(void)=is_closed;
 static bool arch_net_shutdown_can_wait(void) { return !in_irq && !mask && current && current->state==STATE_RUNNING; }
 static kthread_t *thd_worker_get_thread(kthread_worker_t *w) { CHECK(w&&w->live); return w->thread; }
@@ -141,8 +143,17 @@ static bool thd_poll(int (*fn)(void *),void *d,int timeout) { poll_timeout=timeo
 static int g2_dma_get_status(unsigned ch,g2_dma_status_t *s) {
     CHECK(ch==G2_DMA_CHAN_BBA); if(status_fail){errno=ENODEV;memset(s,0,sizeof(*s));return -1;} *s=dma_status;return 0;
 }
+static bool async_available;
+static void (*tx_done)(void *);
+static int dma_bytes;
+static uint8_t *dma_src;
 static int g2_dma_transfer(void *d,void *s,int n,int b,void (*cb)(void *),void *p,int dir,int mode,int ch,int sh) {
     (void)d;(void)s;(void)n;(void)b;(void)cb;(void)p;(void)dir;(void)mode;(void)ch;(void)sh;
+    if(dir == G2_DMA_TO_G2) {
+        if(!async_available) return -1;
+        CHECK(mask && !b && cb && (uintptr_t)s == txdesc[rtl.cur_tx]);
+        tx_done=cb;dma_src=d;dma_bytes=n;
+    }
     ++chains;dma_status.state=G2_DMA_STATE_RUNNING;dma_status.sequence++;return 0;
 }
 static unsigned g2_read_16(unsigned a) {
@@ -150,7 +161,9 @@ static unsigned g2_read_16(unsigned a) {
     if(a==RT_INTRSTATUS&&during_status) { void (*f)(void)=during_status;during_status=NULL;f(); }
     return a==RT_INTRSTATUS?irq_status:a==RT_MII_BMSR?link_status:0;
 }
-static unsigned g2_read_8(unsigned a) { (void)a;return RT_CMD_RX_ENABLE; }
+#define RT_CMD_RESET 16
+static bool fenced, reset_timeout, stuck_cmd, irq_busy, release_busy;
+static unsigned g2_read_8(unsigned a) { (void)a;return fenced && !stuck_cmd ? 0 : RT_CMD_RX_ENABLE; }
 static void g2_write_16(unsigned a,unsigned v) {
     ++writes;
     if(a==RT_MII_BMCR) ++phy_writes;
@@ -191,7 +204,19 @@ static void g2_memset_8(unsigned a, int v, size_t n) {
 static void dbglog(int level,const char *s,...) { CHECK(!in_irq); (void)level;(void)s; }
 static void bba_rx_inner(void) { CHECK(mask&&rx_users);++rx_calls; }
 static int bba_hw_init(void) { ++hw_calls;bba_hw_retained=true;gaps_owner=1;return hw_init_fail?-1:0; }
-static int bba_hw_shutdown(void) { ++hw_calls;return -1; }
+static int gaps_network_retire(int owner) {
+    CHECK(owner && bba_lifecycle_busy && !rx_worker && !dma_used && !tx_users);
+    if(!fenced) { errno=EBUSY; return -1; }
+    return 0;
+}
+static int rtl_reset(void) { CHECK(!nic_mask);++hw_calls;return reset_timeout?-1:0; }
+static int asic_evt_release(int claim) { CHECK(claim);return irq_busy?-1:0; }
+static int bba_release_sram(void) {
+    CHECK(!bba_hw_retained && !bba_irq_claim);
+    if(release_busy) return -1;
+    gaps_owner=0;
+    return 0;
+}
 static int bba_rxbuf_alloc(void) { return alloc_fail?-1:0; }
 static void bba_rxbuf_free(void) { ++freed; }
 static void set_ipv6_lladdr(void) { }
@@ -226,10 +251,12 @@ static void reset(void) {
     starts = retries = copies = poll_timeout = 0;
     rx_overflow_pending = false;
     ext_reads = ext_held = mask_writes = 0;
+    fenced=reset_timeout=stuck_cmd=irq_busy=release_busy=false;
     nic_mask = 0xc07f;
     during_copy = NULL;
     mask=0;in_irq=false;current=&main_thread;bba_if.flags=NETIF_INITIALIZED|NETIF_RUNNING;
     bba_hw_retained=true;bba_global_closing=bba_lifecycle_busy=false;bba_stage=BBA_RUNNING;
+    tx_stats=(bba_tx_status_t){0};tx_copy_len=0;async_available=false;tx_done=NULL;
     tx_users=rx_users=0;input_owner=NULL;dma_seen=dma_known=false;dma_sequence=0;
     bba_stopping=false;dma_used=0;next_len=0;next_dst=next_src=packet;
     bba_irq_claim=gaps_owner=1;link_stable=true;rxin=1;rxout=0;rx_size=12;
@@ -241,6 +268,25 @@ static void reset(void) {
     irq_status=phy_writes=irq_acks=0;during_status=NULL;link_status=RT_MII_LINK;
     tx_sema_initialized=detect_fail=registration_race=false;sem_inits=sem_destroys=registrations=0;
 }
+/* Exercise the real retirement boundary with a connected UDP stand-in. */
+#define MSG_DONTWAIT 1
+typedef struct { char id[4]; uint32_t address, size; } command_t;
+static bool initted, retiring;
+static unsigned users, notices;
+static int dcls_socket = 7;
+static netif_t *console_if, *net_default_dev;
+static void dcload_syscall_set(void *fn) { CHECK(!fn && retiring && !users); }
+static void dcload_syscall_net_shutdown(void) { CHECK(initted); initted=false; }
+static size_t send(int fd, const void *buf, size_t len, int flags) {
+    CHECK(fd==7 && flags==MSG_DONTWAIT && len==12 && !memcmp(buf,"DC00",4));
+    CHECK(!memcmp((const char *)buf+4,"\0\0\0\0\0\0\0\0",8));
+    CHECK(bba_lifecycle_busy && !bba_stopping && gaps_owner && !mask);
+    ++notices;
+    return len;
+}
+#define dcload_net_retire loader_stop
+#include "loader.inc"
+#undef dcload_net_retire
 static void expect_busy(void) { CHECK(bba_if_stop(&bba_if)==-1);CHECK(destroys==0&&rx_worker==&worker&&worker.live);CHECK(bba_stopping); }
 static void poll_self(uint8_t *p,int n) {
     input(p,n); CHECK(bba_if_stop(&bba_if)==-1&&errno==EDEADLK);CHECK(!bba_stopping);
@@ -326,6 +372,29 @@ static void test_tx(void) {
 }
 int main(void) {
     test_tx();
+    for(int loss=0;loss<3;loss++) {
+        reset();
+        async_available=true;
+        memset(packet,0x55,sizeof(packet));
+        CHECK(!bba_tx(packet+1,257,BBA_TX_NOWAIT));
+        memset(packet,0,sizeof(packet));
+        CHECK(!starts&&dma_used&&tx_done&&dma_bytes==288);
+        CHECK(dma_src[0]==0x55&&dma_src[256]==0x55&&!dma_src[257]);
+        CHECK(bba_tx(packet,64,BBA_TX_NOWAIT)==BBA_TX_AGAIN);
+        bba_tx_status_t status;
+        CHECK(!bba_get_tx_status(&status)&&status.copying&&status.async_copies==1);
+        if(loss==1) {
+            link_status=0;bba_link_change();
+            link_status=RT_MII_LINK;bba_link_change();
+        }
+        if(loss==2) CHECK(bba_if_stop(&bba_if)<0&&errno==EBUSY);
+        dma_status.state=G2_DMA_STATE_COMPLETE;
+        tx_done(NULL);
+        CHECK(!dma_used&&!tx_copy_len&&starts==(loss==0));
+        CHECK(!bba_get_tx_status(&status)&&status.discarded==(loss!=0));
+        if(!loss) CHECK((tsd[0]&8191)==257&&status.pending==1&&status.submitted==1);
+    }
+    puts("driver: asynchronous TX ownership, link generation and stop passed");
     reset();
     dma_used = 1;
     rxin = rxout;
@@ -357,6 +426,16 @@ int main(void) {
     ext_held = 20;
     tx_irq(RT_INT_TX_OK);
     CHECK(ext_reads == 5 && mask_writes == 2 && nic_mask == 0xc07f);
+    reset();fenced=true;dcload_net_retire=loader_stop;
+    console_if=net_default_dev=&bba_if;initted=true;users=1;
+    CHECK(bba_shutdown_preflight()<0 && errno==EBUSY && !bba_stopping && gaps_owner);
+    CHECK(retiring && initted && !notices);
+    users=0;
+    CHECK(!bba_shutdown_preflight() && notices==1 && !initted && !gaps_owner);
+    CHECK(!bba_shutdown_preflight() && notices==1);
+    reset();fenced=true;initted=true;retiring=false;net_default_dev=NULL;
+    CHECK(!bba_shutdown_preflight() && notices==1 && !initted);
+    dcload_net_retire=NULL;
     reset();dma_used=1;next_len=64;dma_seen=dma_known=true;dma_sequence=3;
     dma_status=(g2_dma_status_t){G2_DMA_STATE_RUNNING,0,true,3};expect_busy();
     bba_dma_cb(NULL);CHECK(!next_len&&!dma_used&&!wakes&&!chains&&!rx_calls);
@@ -380,6 +459,19 @@ int main(void) {
     reset();CHECK(bba_shutdown_preflight()<0&&errno==EBUSY&&bba_global_closing);CHECK(!writes&&!freed&&!hw_calls);
     CHECK(bba_if_shutdown(&bba_if)<0&&!hw_calls&&!freed);CHECK(bba_if_start(&bba_if)<0);
     reset();bba_if.flags=0;rx_worker=NULL;CHECK(bba_shutdown_preflight()<0&&gaps_owner==1&&!hw_calls);
+    fenced=reset_timeout=true;
+    CHECK(bba_shutdown_preflight()<0 && errno==ETIMEDOUT && gaps_owner && bba_irq_claim);
+    reset_timeout=false;stuck_cmd=true;
+    CHECK(bba_shutdown_preflight()<0 && errno==EIO && gaps_owner && bba_irq_claim);
+    stuck_cmd=false;irq_busy=true;
+    CHECK(bba_shutdown_preflight()<0 && gaps_owner && bba_irq_claim);
+    irq_busy=false;release_busy=true;
+    CHECK(bba_shutdown_preflight()<0 && gaps_owner && !bba_irq_claim);
+    release_busy=false;
+    unsigned attempts=hw_calls;
+    CHECK(!bba_shutdown_preflight() && !gaps_owner && hw_calls==attempts);
+    reset();fenced=true;CHECK(!bba_if_shutdown(&bba_if) && !gaps_owner && freed==1);
+    CHECK(!bba_if_shutdown(&bba_if) && freed==1);
     reset();bba_hw_retained=false;gaps_owner=0;rx_worker=NULL;bba_if.flags=0;CHECK(bba_shutdown_preflight()==0);
     reset();CHECK(bba_if_stop(&bba_if)==0);create_fail=true;CHECK(bba_if_start(&bba_if)<0&&bba_stopping&&!rx_worker);create_fail=false;CHECK(bba_if_start(&bba_if)==0);
     reset();CHECK(bba_if_stop(&bba_if)==0);poll_fail=true;CHECK(bba_if_start(&bba_if)<0&&bba_stopping&&!rx_worker);

@@ -28,6 +28,15 @@ int gaps_sram_dma_claim_address(uint32_t physical_address, size_t size,
 void gaps_sram_dma_release(gaps_sram_lease_t lease,
                            gaps_sram_dma_owner_t owner);
 
+/* Close allocation and G1/G2 admission before the BBA stops autonomous
+   accesses. Idempotent for the retiring owner. Only release reopens it. */
+int gaps_network_retire(gaps_owner_t owner);
+
+/* Startup saves PR on the loader stack. A verified restart must skip
+   native EXIT even after the driver relinquishes the bridge. */
+extern uint32_t _arch_dcload_ip_taken;
+bool dcload_ip_restart_valid(void);
+
 /* Called with interrupts fenced by the native dcload syscall boundary.
    Prevent loader network I/O while a KOS driver owns or changes the bridge. */
 bool gaps_native_loader_allowed(void);

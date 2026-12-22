@@ -97,9 +97,10 @@ int gaps_acquire(gaps_role_t role, gaps_owner_t *owner);
 /** Release a valid owner after its driver has stopped all hardware activity.
  * EBUSY while any SRAM lease remains; EBADF for a stale/wrong token. A networking
  * caller must first stop its workers, NIC and transfers. No waiting or driver
- * shutdown is hidden here. Resident loader protection returns after release;
- * a loader-booted application cannot switch to staging merely by stopping KOS
- * networking. Boot via disc/serial for staging until a loader-detach API exists.
+ * shutdown is hidden here. A resident network loader requires checked BBA
+ * retirement and a verified restart entry. Otherwise release returns EBUSY.
+ * Boot via disc/serial for staging. On EIO the bridge
+ * disable readback failed. Ownership remains reserved for a release retry.
  */
 int gaps_release(gaps_owner_t owner);
 

@@ -41,13 +41,19 @@ static unsigned int next_generation = 1;
 static gaps_owner_t active_owner;
 static gaps_owner_t next_owner = 1;
 static gaps_role_t active_role;
-static bool lifecycle_busy;
+static bool lifecycle_busy, retiring;
 static gaps_sram_lease_t dma_lease = GAPS_SRAM_LEASE_INVALID;
 
 static bool loader_owns_bridge(void) {
     /* INIT_NO_DCLOAD is not proof that an already-running loader relinquished
        its hardware. Unknown resident loaders are deliberately conservative. */
-    return syscall_dcload_detected() && dcload_type != DCLOAD_TYPE_SER;
+    return _arch_dcload_ip_taken ||
+        (syscall_dcload_detected() && dcload_type != DCLOAD_TYPE_SER);
+}
+
+static bool loader_restart_ready(void) {
+    return _arch_dcload_ip_taken && dcload_type == DCLOAD_TYPE_IP
+        && dcload_ip_restart_valid();
 }
 
 gaps_role_t gaps_get_role(void) {
@@ -61,7 +67,8 @@ gaps_role_t gaps_get_role(void) {
 
 bool gaps_native_loader_allowed(void) {
     irq_mask_t state = irq_disable();
-    bool allowed = !loader_owns_bridge() || (!active_owner && !lifecycle_busy);
+    bool allowed = !_arch_dcload_ip_taken &&
+        (!loader_owns_bridge() || (!active_owner && !lifecycle_busy));
     irq_restore(state);
     return allowed;
 }
@@ -154,6 +161,12 @@ static int bridge_initialize(gaps_role_t role) {
         return -1;
     }
 
+    /* From the first destructive write even a failed takeover can no
+       longer use the resident adapter. Only loader startup clears this. */
+    if(role == GAPS_ROLE_NETWORK && loader_owns_bridge()
+            && dcload_type == DCLOAD_TYPE_IP && dcload_ip_restart_valid())
+        _arch_dcload_ip_taken = 1;
+
     /* Quiesce the bridge before changing its aperture and PCI mapping. */
     g2_write_32(GAPS_BASE + 0x1414, 0x00000000);
     g2_write_32(GAPS_BASE + 0x1418, 0x5a14a501);
@@ -232,6 +245,7 @@ int gaps_acquire(gaps_role_t role, gaps_owner_t *owner) {
 
     irq_state = irq_disable();
     if(active_owner || lifecycle_busy
+            || _arch_dcload_ip_taken
             || (role == GAPS_ROLE_STAGING && loader_owns_bridge())) {
         irq_restore(irq_state);
         errno = EBUSY;
@@ -264,6 +278,28 @@ int gaps_acquire(gaps_role_t role, gaps_owner_t *owner) {
     return 0;
 }
 
+int gaps_network_retire(gaps_owner_t owner) {
+    if(irq_inside_int()) {
+        errno = EPERM;
+        return -1;
+    }
+    irq_mask_t state = irq_disable();
+    if(!owner || owner != active_owner || active_role != GAPS_ROLE_NETWORK) {
+        irq_restore(state);
+        errno = EBADF;
+        return -1;
+    }
+    if(lifecycle_busy || (loader_owns_bridge() && !loader_restart_ready())
+            || dma_lease != GAPS_SRAM_LEASE_INVALID) {
+        irq_restore(state);
+        errno = EBUSY;
+        return -1;
+    }
+    retiring = true;
+    irq_restore(state);
+    return 0;
+}
+
 int gaps_release(gaps_owner_t owner) {
     irq_mask_t irq_state;
     int i;
@@ -274,7 +310,8 @@ int gaps_release(gaps_owner_t owner) {
     }
 
     irq_state = irq_disable();
-    if(lifecycle_busy) {
+    if(lifecycle_busy || (active_role == GAPS_ROLE_NETWORK && loader_owns_bridge()
+            && (!retiring || !loader_restart_ready()))) {
         irq_restore(irq_state);
         errno = EBUSY;
         return -1;
@@ -296,13 +333,26 @@ int gaps_release(gaps_owner_t owner) {
     g2_write_16(GAPS_BASE + 0x173c, 0);
     g2_write_8(GAPS_BASE + 0x1737, 0);
     g2_write_16(GAPS_BASE + 0x1604, g2_read_16(GAPS_BASE + 0x1604) & ~0x4u);
+    if(g2_read_16(GAPS_BASE + 0x1604) & 4)
+        goto failed;
     g2_write_32(GAPS_BASE + 0x1414, 0);
+    if(g2_read_32(GAPS_BASE + 0x1414) != 0)
+        goto failed;
     irq_state = irq_disable();
+    retiring = false;
     active_owner = GAPS_OWNER_INVALID;
     active_role = GAPS_ROLE_NONE;
     lifecycle_busy = false;
     irq_restore(irq_state);
     return 0;
+
+failed:
+    irq_state = irq_disable();
+    retiring = true;
+    lifecycle_busy = false;
+    irq_restore(irq_state);
+    errno = EIO;
+    return -1;
 }
 
 int gaps_sram_reserve(gaps_owner_t owner, size_t offset, size_t size,
@@ -328,6 +378,11 @@ int gaps_sram_reserve(gaps_owner_t owner, size_t offset, size_t size,
     first = offset / GAPS_SRAM_ALIGNMENT;
     count = size / GAPS_SRAM_ALIGNMENT;
     irq_state = irq_disable();
+    if(retiring) {
+        irq_restore(irq_state);
+        errno = EBUSY;
+        return -1;
+    }
     if(!owner || owner != active_owner || lifecycle_busy) {
         irq_restore(irq_state);
         errno = EBADF;
@@ -376,6 +431,11 @@ int gaps_sram_alloc(gaps_owner_t owner, size_t size, size_t alignment,
     alignment_units = alignment / GAPS_SRAM_ALIGNMENT;
 
     irq_state = irq_disable();
+    if(retiring) {
+        irq_restore(irq_state);
+        errno = EBUSY;
+        return -1;
+    }
     if(!owner || owner != active_owner || lifecycle_busy) {
         irq_restore(irq_state);
         errno = EBADF;
@@ -475,7 +535,7 @@ int gaps_sram_dma_claim(gaps_sram_lease_t lease, size_t offset, size_t size,
     }
     lease_size = (size_t)record->unit_count * GAPS_SRAM_ALIGNMENT;
     if(offset >= lease_size || size > lease_size - offset
-            || dma_lease != GAPS_SRAM_LEASE_INVALID) {
+            || retiring || dma_lease != GAPS_SRAM_LEASE_INVALID) {
         irq_restore(irq_state);
         errno = offset >= lease_size || size > lease_size - offset
             ? EFAULT : EBUSY;
@@ -515,7 +575,7 @@ int gaps_sram_dma_claim_address(uint32_t physical_address, size_t size,
     last = (physical_address - GAPS_SRAM_PHYS_BASE + size - 1u)
         / GAPS_SRAM_ALIGNMENT;
     irq_state = irq_disable();
-    if(dma_lease != GAPS_SRAM_LEASE_INVALID) {
+    if(retiring || dma_lease != GAPS_SRAM_LEASE_INVALID) {
         irq_restore(irq_state);
         errno = EBUSY;
         return -1;

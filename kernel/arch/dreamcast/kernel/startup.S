@@ -118,6 +118,12 @@ _arch_real_exit:
 	mov.l	old_vbr,r0
 	ldc	r0,vbr
 
+	! dcload-IP must rebuild its adapter at the saved return entry.
+	! Its native EXIT would use the pre-takeover ring and descriptors.
+	mov.l	dcload_ip_taken,r0
+	tst	r0,r0
+	bf	normal_exit
+
 	! If we're working under dcload, call its EXIT syscall
 	mov.l	dcload_magic_addr,r0
 	mov.l	@r0,r0
@@ -141,6 +147,10 @@ normal_exit:
 
 ! Misc variables
 	.align	2
+.globl __arch_dcload_ip_taken
+__arch_dcload_ip_taken:
+dcload_ip_taken:
+	.long	0
 dcload_magic_addr:
 	.long	0x8c004004
 dcload_magic_value:

@@ -40,7 +40,8 @@ static int net_dev_init(void) {
     return dev_init_fails?-1:0;
 }
 static workqueue_t *workqueue_create(void) { return queue_create_fails?NULL:&queue; }
-static int net_dhcp_request(uint32_t ip) { (void)ip;return 0; }
+static unsigned requests;
+static int net_dhcp_request(uint32_t ip) { (void)ip;++requests;return 0; }
 static void net_ipv4_parse_address(uint32_t ip,uint8_t *out) { (void)ip;(void)out; }
 #define DBG_DEBUG 0
 static void dbglog(int level,const char *s) { (void)level;(void)s; }
@@ -75,7 +76,10 @@ int main(void) {
     reset();net_initted=0;net_wq=NULL;dev_init_fails=true;
     CHECK(net_init(0)<0&&!net_shutdown_busy&&!initializers);
     dev_init_fails=false;queue_create_fails=true;CHECK(net_init(0)<0&&!net_shutdown_busy&&!initializers);
-    queue_create_fails=false;CHECK(net_init(0)==0&&net_initted&&initializers==9);
+    queue_create_fails=false;net_default_dev=&dev;
+    CHECK(net_init(0)==0&&net_initted&&initializers==9&&requests==1);
+    reset();net_initted=0;net_wq=NULL;net_default_dev=&dev;
+    CHECK(net_init_no_dhcp()==0&&net_initted&&initializers==9&&requests==1);
     CHECK(net_init(0)==0&&initializers==9);CHECK(net_quiesce_checked()==0);
     CHECK(net_init(0)<0&&errno==EBUSY&&net_closing&&initializers==9);
     reset();net_initted=0;net_wq=NULL;dev_init_fails=true;initializers=0;

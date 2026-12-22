@@ -21,6 +21,7 @@ extern uint32_t _arch_exec_template_values[];
 extern uint32_t _arch_exec_template_end[];
 
 /* Pull this in from startup.s */
+extern uint32_t _arch_dcload_ip_taken;
 extern uint32_t _arch_old_sr, _arch_old_vbr, _arch_old_stack, _arch_old_fpscr;
 
 /* Replace the currently running image with whatever is at
@@ -42,6 +43,14 @@ void arch_exec_at(const void *image, uint32_t length, uint32_t address) {
 
     /* Turn off interrupts */
     irq_disable();
+
+    /* A replacement kernel loses our native-call fence. Launch it with
+       dcload-IP's console-disabled magic, as in a console-off EXEC.
+       The saved PR still returns to loader startup. */
+    if(_arch_dcload_ip_taken) {
+        *(volatile uint32_t *)0x8c004004 = 0xfeedface;
+        dcache_wback_range(0x8c004004, sizeof(uint32_t));
+    }
 
     /* Flush the data cache for the source area */
     dcache_wback_range((uintptr_t)image, length);
