@@ -231,6 +231,7 @@ static int dreameye_begin_command(maple_device_t *dev,
     state->last_response = MAPLE_RESPONSE_NONE;
 
     maple_frame_init(&dev->frame);
+    ++dev->frame.send_buf; /* Reserve the AGAIN reply header. */
     dev->frame.send_buf[0] = MAPLE_FUNC_CAMERA;
     dev->frame.send_buf[1] = argument;
     dev->frame.cmd = command;
@@ -420,6 +421,7 @@ static int dreameye_send_image_request(dreameye_transfer_t *transfer,
         return MAPLE_EAGAIN;
 
     maple_frame_init(frame);
+    ++frame->send_buf; /* Reserve the AGAIN reply header. */
     frame->send_buf[0] = MAPLE_FUNC_CAMERA;
     frame->send_buf[1] = DREAMEYE_SUBCOMMAND_IMAGEREQ |
                          (state->public.img_number << 8) |

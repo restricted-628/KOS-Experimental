@@ -8,6 +8,20 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Dreamcast device drivers
+
+- ISO9660 can keep a directory in caller memory, remount explicitly, read
+  the current session's boot header and register a default async read callback.
+  Directory parsing checks record boundaries and Rock Ridge entry lengths.
+- External G2 DMA can start on a selected Holly event. Cancellation disables
+  the channel and checks for retirement without writing zero to the start bit.
+- Maple accounts for descriptor overhead and accepts extended function
+  requests, including experimental FT10 media commands. VMU writes check
+  each phase and final sync. Timed-out frames retain DMA ownership until idle.
+- Added manual SCIF modem lines, receive IRQ notifications and a factory
+  TV standard query. LAN and modem discovery share reset exclusion. Modem
+  reset waits for hardware settling and bounds the NEWC handshake.
+
 ## 2026-12-21 — Direct GD-ROM SPI
 
 - Preserve drive CHECK details on short DMA reads and select DMA even for

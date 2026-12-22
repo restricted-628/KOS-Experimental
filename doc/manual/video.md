@@ -8,6 +8,8 @@ The [video driver](../../kernel/arch/dreamcast/include/dc/video.h) configures sc
 
 Resolve a requested mode and cable combination with `vid_mode_resolve()` before changing display state. Query the active mode with `vid_get_mode()`. Inspect `vid_get_framebuffer_info()` for the selected buffer and `vid_get_scanout_status()` for the display state. A buffer being drawn and a buffer currently visible can differ. Register scanline work with `vid_raster_handler_add()` and retain the handle for removal. Follow [interrupt rules](events.md) in the callback.
 
+Use [`syscall_sysinfo_broadcast()`](../../kernel/arch/dreamcast/include/dc/syscalls.h) in thread context to distinguish the console's factory NTSC, PAL, PAL-M or PAL-N setting. Check for a negative result. The setting does not identify the current signal or cable. To change the border at vertical blank, call `vid_waitvbl()` followed by `vid_border_color(r, g, b)`.
+
 Compare [mode policy](../../examples/dreamcast/video/mode-policy), [framebuffer queries](../../examples/dreamcast/video/framebuffer-query) and [scanout filters](../../examples/dreamcast/video/scanout-filter). For text without a 3D scene, start with [BIOS font](../../examples/dreamcast/video/bfont) or [minifont](../../examples/dreamcast/video/minifont).
 
 ## Submit a frame

@@ -9,7 +9,7 @@ OBJS = hardware.o
 
 # BIOS services
 ifneq ($(KOS_SUBARCH), naomi)
-	OBJS += biosfont.o cdrom.o cdrom_request.o cdrom_range.o expansion.o \
+	OBJS += biosfont.o cdrom.o cdrom_request.o cdrom_range.o expansion.o expansion_8bit.o \
 		g1_bus.o gaps.o gdrom_spi.o gdrom_direct.o fiber_disc.o flashrom.o flashrom_layout.o
 endif
 

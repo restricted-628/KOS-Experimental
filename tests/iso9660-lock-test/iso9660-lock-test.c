@@ -461,6 +461,53 @@ int main(int argc, char **argv) {
         CHECK(!cdrom_request_wait(r, 0, NULL)); CHECK(callback_count == 1);
         if(fast) { CHECK(!handles[f]->async_request); CHECK(handles[f]->ptr == (!strcmp(argv[1], "preseek") ? 0u : 2048u)); fs_close(f); }
         CHECK(freed == 1); cdrom_request_destroy(r);
+    } else if(!strcmp(argv[1], "resident")) {
+        unsigned char buf[2049];
+        iso_dirent_t entry;
+        file_t f = register_fd(new_fd(31, true));
+        CHECK(fs_iso9660_load_directory(f, buf, 2047) < 0 && errno == ENOSPC);
+        CHECK(!fs_iso9660_load_directory(f, buf + 1, 2048));
+        CHECK(fs_iso9660_load_directory(f, buf, 2048) < 0 && errno == EBUSY);
+        bclear_cache(icache);
+        read_error = ERR_SYS;
+        CHECK(!find_object("ONE", 0, 31, 2048, &entry));
+        CHECK(!strcmp(iso_readdir(handles[f])->name, "one"));
+        CHECK(!iso_readdir(handles[f]));
+        CHECK(!fs_iso9660_load_directory(f, NULL, 0));
+        CHECK(TAILQ_EMPTY(&loaded_directories));
+        read_error = 0;
+        CHECK(!fs_iso9660_load_directory(f, buf, 2048));
+        CHECK(!fs_iso9660_remount() && percd_done && handles[f]->broken);
+        CHECK(TAILQ_EMPTY(&loaded_directories));
+        CHECK(!fs_close(f));
+        f = register_fd(new_fd(31, true));
+        CHECK(!fs_iso9660_load_directory(f, buf, 2048));
+        CHECK(!fs_close(f) && TAILQ_EMPTY(&loaded_directories));
+    } else if(!strcmp(argv[1], "dir-records")) {
+        iso_fd_t *fd = new_fd(31, true);
+        image[31][0] = 34;
+        image[31][32] = 9;
+        CHECK(!iso_readdir(fd) && errno == EIO);
+        bclear_cache(icache);
+        record(image[31], "ONE;1", 40, false);
+        image[31][41] = 1; /* Zero-sized Rock Ridge entry */
+        CHECK(!strcmp(iso_readdir(fd)->name, "one"));
+        CHECK(!iso_close(fd));
+    } else if(!strcmp(argv[1], "read-handler")) {
+        file_t f = register_fd(new_fd(40, false));
+        unsigned char b[2048] __attribute__((aligned(32)));
+        CHECK(!fs_iso9660_set_read_callback(f, reentry, NULL));
+        cdrom_request_t *r = fs_iso9660_read_async(f, b, 0, 1000, NULL, NULL);
+        CHECK(r && r->callback);
+        CHECK(!fs_iso9660_set_read_callback(f, NULL, NULL));
+        CHECK(!cdrom_request_cancel(r) && !cdrom_request_wait(r, 0, NULL));
+        CHECK(callback_count == 1 && !cdrom_request_destroy(r));
+        CHECK(!fs_iso9660_set_read_callback(f, reentry, NULL));
+        CHECK(fs_iso9660_read_direct(f, b, 1) == 2048 && callback_count == 1);
+        r = fs_iso9660_read_direct_async(f, b, 1, 1000, NULL, NULL);
+        CHECK(r && r->callback && !fs_close(f));
+        CHECK(!cdrom_request_wait(r, 0, NULL) && callback_count == 2);
+        CHECK(!cdrom_request_destroy(r) && freed == 1);
     } else if(!strcmp(argv[1], "mount")) {
         /* Disc-relative extents, including a track 3 starting at FAD 45150.
            Remount a CD after the GD and reject stale BIOS status on error. */
@@ -475,6 +522,12 @@ int main(int argc, char **argv) {
             record(image[16] + 156, "", session_lba + 30, true);
             record(image[30], "A", session_lba + 31, true);
             record(image[31], "ONE;1", session_lba + 40, false);
+            uint8_t header[257] = { 0 };
+            memset(image[0], 0x60 + i, 256);
+            CHECK(fs_iso9660_read_boot_header(NULL, 256) < 0 && errno == EINVAL);
+            CHECK(fs_iso9660_read_boot_header(header, 255) < 0 && errno == ENOSPC);
+            CHECK(!fs_iso9660_read_boot_header(header + 1, 256));
+            CHECK(!header[0] && !memcmp(header + 1, image[0], 256));
             image[40][0] = (unsigned char)(0x50 + i);
             opened = iso_open(&vh, "A/ONE", O_RDONLY);
             CHECK(opened && percd_done && toc_calls == i + 1);

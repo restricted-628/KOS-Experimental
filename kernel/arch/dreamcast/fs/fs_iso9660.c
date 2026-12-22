@@ -45,6 +45,7 @@ ISO9660 systems, as these were used as references as well.
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdalign.h>
+#include <stddef.h>
 #include <ctype.h>
 #include <string.h>
 #include <strings.h>
@@ -130,7 +131,8 @@ static void utf2ucs(uint8_t *ucs, const uint8_t *utf) {
     while(c);
 }
 
-static void ucs2utfn(uint8_t *utf, const uint8_t *ucs, size_t len) {
+static void ucs2utfn(uint8_t *utf, const uint8_t *ucs, size_t len, size_t size) {
+    uint8_t *end = utf + size - 1;
     int c;
 
     len = len / 2;
@@ -140,7 +142,8 @@ static void ucs2utfn(uint8_t *utf, const uint8_t *ucs, size_t len) {
         c = (*ucs++) << 8;
         c |= *ucs++;
 
-        if(c == ';') break;
+        if(c == ';' || end - utf < (c <= 0x7f ? 1 : c <= 0x7ff ? 2 : 3))
+            break;
 
         if(c <= 0x7f) {
             *utf++ = c;
@@ -217,6 +220,14 @@ typedef struct {
     uint8_t name_len;       /* 711 */
     char    name[1];
 } iso_dirent_t;
+
+/* ISO records cannot straddle a logical block or the directory extent. */
+static bool valid_record(const iso_dirent_t *de, size_t left) {
+    return de->length >= sizeof(*de) && de->length <= left
+        && de->name_len && de->name_len <= de->length - offsetof(iso_dirent_t, name)
+        && (!joliet || !(de->name_len & 1)
+            || (de->name_len == 1 && (uint8_t)de->name[0] <= 1));
+}
 
 static inline bool dirent_is_type(const iso_dirent_t *de, bool directory) {
     return !!(de->flags & ISO9660_FILE_DIRECTORY) == directory;
@@ -306,6 +317,9 @@ typedef struct directory_snapshot {
 
 static TAILQ_HEAD(directory_snapshot_list, directory_snapshot)
     directory_snapshots = TAILQ_HEAD_INITIALIZER(directory_snapshots);
+/* Caller storage is linked only while its open directory owns the binding. */
+static struct directory_snapshot_list loaded_directories =
+    TAILQ_HEAD_INITIALIZER(loaded_directories);
 /* Lookups hold this mutex while scanning so eviction cannot free their image.
    The GD request worker also takes it for generation checks and installation.
    Like fh_mutex, it never covers disc I/O or application callbacks.
@@ -791,7 +805,8 @@ static bool dirent_matches(const char *fn, int dir, const iso_dirent_t *de,
     char rrname[NAME_MAX];
     int rrnamelen;
 
-    if(!dirent_is_type(de, dir != 0))
+    if((de->name_len == 1 && (uint8_t)de->name[0] <= 1)
+            || !dirent_is_type(de, dir != 0))
         return false;
 
     if(joliet)
@@ -855,8 +870,7 @@ static int find_object_in_image(const char *fn, int dir, const uint8_t *image,
             continue;
         }
 
-        if(de->length > sector_left || de->length > image_left
-                || de->length < sizeof(*de)) {
+        if(!valid_record(de, sector_left < image_left ? sector_left : image_left)) {
             errno = EIO;
             return -1;
         }
@@ -882,6 +896,15 @@ static bool find_object_in_snapshot(const char *fn, int dir,
     directory_snapshot_t *snapshot;
 
     mutex_lock(&directory_snapshot_mutex);
+    TAILQ_FOREACH(snapshot, &loaded_directories, entry) {
+        if(snapshot->extent == extent && snapshot->size == size) {
+            cache_stats.directory_snapshot_hits++;
+            *result_status = find_object_in_image(
+                fn, dir, snapshot->data, snapshot->size, result);
+            mutex_unlock(&directory_snapshot_mutex);
+            return true;
+        }
+    }
     TAILQ_FOREACH(snapshot, &directory_snapshots, entry) {
         if(snapshot->extent == extent && snapshot->size == size) {
             TAILQ_REMOVE(&directory_snapshots, snapshot, entry);
@@ -987,6 +1010,10 @@ static int find_object(const char *fn, int dir, uint32_t dir_extent,
             de = (iso_dirent_t *)(icache[c]->data + i);
 
             if(!de->length) break;
+            if(!valid_record(de, (size_left < 2048 ? size_left : 2048) - i)) {
+                errno = EIO;
+                return -1;
+            }
 
             if(dirent_matches(fn, dir, de, ucsname)) {
                 memcpy(result, de, sizeof(*result));
@@ -1076,6 +1103,9 @@ typedef struct iso_fd {
     bool broken;                /* True if the CD has been swapped out since open */
     cdrom_request_t *async_request; /* Active sector request, if any */
     cdrom_stream_session_t *stream_session; /* Active staged stream, if any */
+    cdrom_request_callback_t read_callback;
+    void *read_callback_data;
+    directory_snapshot_t *loaded; /* Optional caller-owned directory image */
     size_t stream_part;         /* Stream DMA part of 32 bytes */
     uint8_t alignas(32) stream_data[32];
 } iso_fd_t;
@@ -1180,6 +1210,15 @@ typedef struct iso_async_stream {
     uint32_t start;
 } iso_async_stream_t;
 
+static void iso_unload_directory(iso_fd_t *fd) {
+    if(fd->loaded) {
+        mutex_lock_scoped(&directory_snapshot_mutex);
+        TAILQ_REMOVE(&loaded_directories, fd->loaded, entry);
+        free(fd->loaded);
+        fd->loaded = NULL;
+    }
+}
+
 /* Break all of our open file descriptor. This is necessary when the disc
    is changed so that we don't accidentally try to keep on doing stuff
    with the old info. As files are closed and re-opened, the broken flag
@@ -1190,6 +1229,7 @@ static inline void iso_break_all(void) {
     mutex_lock_scoped(&fh_mutex);
 
     TAILQ_FOREACH(fd, &iso_fd_queue, next) {
+        iso_unload_directory(fd);
         fd->broken = true;
     }
 }
@@ -1309,6 +1349,7 @@ static int iso_close(void *h) {
     iso_fd_t *fd = h;
 
     mutex_lock(&fh_mutex);
+    iso_unload_directory(fd);
     if(fd == stream_fd) {
         /* Only a legacy BIOS stream close needs foreground serialization.
            Submission stops that stream before publishing an async request.
@@ -1621,44 +1662,44 @@ static const dirent_t *iso_readdir(void * h) {
         return NULL;
     }
 
-    /* Scan forwards until we find the next valid entry, an
-       end-of-entry mark, or run out of dir size. */
-    c = -1;
-    de = NULL;
-
-    while(fd->ptr < fd->size) {
-        /* Get the current dirent block */
-        c = biread(data_extent + fd->ptr / 2048);
-
-        if(c < 0) return NULL;
-
-        de = (iso_dirent_t *)(icache[c]->data + (fd->ptr % 2048));
-
-        if(de->length) break;
-
-        /* Skip to the next sector */
-        fd->ptr += 2048 - (fd->ptr % 2048);
-    }
-
-    if(fd->ptr >= fd->size) return NULL;
-
-    /* If we're at the first, skip the two blank entries */
-    if(!de->name[0] && de->name_len == 1) {
+    for(;;) {
+        if(fd->ptr >= fd->size)
+            return NULL;
+        uint32_t left = 2048 - (fd->ptr % 2048);
+        if(left > fd->size - fd->ptr)
+            left = fd->size - fd->ptr;
+        if(fd->loaded)
+            de = (iso_dirent_t *)(fd->loaded->data + fd->ptr);
+        else {
+            c = biread(data_extent + fd->ptr / 2048);
+            if(c < 0)
+                return NULL;
+            de = (iso_dirent_t *)(icache[c]->data + (fd->ptr % 2048));
+        }
+        if(!de->length) {
+            fd->ptr += left;
+            continue;
+        }
+        if(!valid_record(de, left)) {
+            errno = EIO;
+            return NULL;
+        }
+        if(de->name_len != 1 || (uint8_t)de->name[0] > 1)
+            break;
         fd->ptr += de->length;
-        de = (iso_dirent_t *)(icache[c]->data + (fd->ptr % 2048));
-        fd->ptr += de->length;
-        de = (iso_dirent_t *)(icache[c]->data + (fd->ptr % 2048));
-
-        if(!de->length) return NULL;
     }
 
     if(joliet) {
-        ucs2utfn((uint8_t *)fd->dirent.name, (uint8_t *)de->name, de->name_len);
+        ucs2utfn((uint8_t *)fd->dirent.name, (uint8_t *)de->name,
+                 de->name_len, sizeof(fd->dirent.name));
     }
     else {
         /* Fill out the VFS dirent */
-        strncpy(fd->dirent.name, de->name, de->name_len);
-        fd->dirent.name[de->name_len] = 0;
+        size_t n = de->name_len;
+        if(n >= sizeof(fd->dirent.name))
+            n = sizeof(fd->dirent.name) - 1;
+        memcpy(fd->dirent.name, de->name, n);
+        fd->dirent.name[n] = 0;
         fn_postprocess(fd->dirent.name);
 
         /* Check for Rock Ridge NM extension */
@@ -1671,9 +1712,14 @@ static const dirent_t *iso_readdir(void * h) {
         }
 
         while((len >= 4) && ((pnt[3] == 1) || (pnt[3] == 2))) {
-            if(strncmp((char *)pnt, "NM", 2) == 0) {
-                strncpy(fd->dirent.name, (char *)(pnt + 5), pnt[2] - 5);
-                fd->dirent.name[pnt[2] - 5] = 0;
+            if(pnt[2] < 4 || pnt[2] > len)
+                break;
+            if(pnt[2] >= 5 && !memcmp(pnt, "NM", 2)) {
+                n = pnt[2] - 5;
+                if(n >= sizeof(fd->dirent.name))
+                    n = sizeof(fd->dirent.name) - 1;
+                memcpy(fd->dirent.name, pnt + 5, n);
+                fd->dirent.name[n] = 0;
             }
 
             len -= pnt[2];
@@ -1693,6 +1739,81 @@ static const dirent_t *iso_readdir(void * h) {
     fd->ptr += de->length;
 
     return &fd->dirent;
+}
+
+static int iso_load_directory(iso_fd_t *fd, uint8_t *buffer, size_t capacity) {
+    uint32_t extent;
+    mutex_lock_scoped(&cache_mutex);
+
+    if(iso_sync_begin(fd) < 0)
+        return -1;
+    iso_fd_t *sync_fd __attribute__((cleanup(iso_sync_end))) = fd;
+    if(!fd->dir) {
+        errno = ENOTDIR;
+        return -1;
+    }
+    if(!buffer) {
+        iso_unload_directory(fd);
+        return 0;
+    }
+    if(fd->loaded) {
+        errno = EBUSY;
+        return -1;
+    }
+    if(!fd->size || capacity < fd->size) {
+        errno = fd->size ? ENOSPC : EINVAL;
+        return -1;
+    }
+    if((fd->flags & ISO9660_FILE_MULTI_EXTENT) || fd->file_unit_size
+            || fd->interleave_gap) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    if(iso_data_extent(fd->first_extent, fd->ext_attr_length, &extent) < 0)
+        return -1;
+    if((uint64_t)extent + (fd->size - 1) / 2048 + 150 > UINT32_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    /* Never expose a partially loaded directory to pathname lookups. */
+    for(uint32_t pos = 0; pos < fd->size;) {
+        int block = biread(extent + pos / 2048);
+        if(block < 0)
+            return -1;
+        size_t n = fd->size - pos;
+        if(n > 2048)
+            n = 2048;
+        memcpy(buffer + pos, icache[block]->data, n);
+        pos += n;
+    }
+    directory_snapshot_t *image = malloc(sizeof(*image));
+    if(!image) {
+        errno = ENOMEM;
+        return -1;
+    }
+    *image = (directory_snapshot_t) {
+        .extent = extent, .size = fd->size, .data = buffer
+    };
+    mutex_lock_scoped(&directory_snapshot_mutex);
+    fd->loaded = image;
+    TAILQ_INSERT_TAIL(&loaded_directories, image, entry);
+    return 0;
+}
+
+int fs_iso9660_load_directory(file_t directory, void *buffer, size_t capacity) {
+    file_t retained = fs_dup(directory);
+    if(retained == FILEHND_INVALID)
+        return -1;
+    int result = -1;
+    iso_fd_t *fd = fs_get_handle(retained);
+    if(!fd || fs_get_handler(retained) != &vh)
+        errno = EXDEV;
+    else
+        result = iso_load_directory(fd, buffer, capacity);
+    int error = errno;
+    fs_close(retained);
+    errno = error;
+    return result;
 }
 
 static int iso_ioctl(void *h, int cmd, va_list ap) {
@@ -2126,8 +2247,34 @@ static int iso_async_read_continue(
     return iso_async_read_make_segment(async, next) < 0 ? -1 : 1;
 }
 
-cdrom_request_t *fs_iso9660_read_direct_async(
-    file_t file, void *buffer, size_t sector_count, uint32_t timeout,
+int fs_iso9660_set_read_callback(file_t file, cdrom_request_callback_t callback,
+                                 void *data) {
+    file_t retained = fs_dup(file);
+    if(retained == FILEHND_INVALID)
+        return -1;
+    iso_fd_t *fd = fs_get_handle(retained);
+    int error = 0;
+    if(!fd || fs_get_handler(retained) != &vh)
+        error = EXDEV;
+    else {
+        mutex_lock_scoped(&fh_mutex);
+        if(fd->broken)
+            error = EBADF;
+        else if(fd->dir)
+            error = EISDIR;
+        else {
+            fd->read_callback = callback;
+            fd->read_callback_data = data;
+        }
+    }
+    fs_close(retained);
+    if(error)
+        errno = error;
+    return error ? -1 : 0;
+}
+
+static cdrom_request_t *iso_submit_direct_read(
+    file_t file, void *buffer, size_t sector_count, uint32_t timeout, bool async_call,
     cdrom_request_callback_t callback, void *callback_data) {
     iso_async_read_t *async = NULL;
     cdrom_request_dma_segment_t first;
@@ -2212,6 +2359,10 @@ cdrom_request_t *fs_iso9660_read_direct_async(
     async->start = fd->ptr;
     async->base_fad = (uint32_t)fad;
     async->transfer_size = active * 2048;
+    if(async_call && !callback) {
+        callback = fd->read_callback;
+        callback_data = fd->read_callback_data;
+    }
     async->callback = callback;
     async->callback_data = callback_data;
 
@@ -2254,6 +2405,13 @@ fail:
     return NULL;
 }
 
+cdrom_request_t *fs_iso9660_read_direct_async(
+    file_t file, void *buffer, size_t sector_count, uint32_t timeout,
+    cdrom_request_callback_t callback, void *callback_data) {
+    return iso_submit_direct_read(file, buffer, sector_count, timeout, true,
+                                  callback, callback_data);
+}
+
 ssize_t fs_iso9660_read_direct(file_t file, void *buffer,
                                size_t sector_count) {
     cdrom_request_status_t status;
@@ -2265,8 +2423,8 @@ ssize_t fs_iso9660_read_direct(file_t file, void *buffer,
         return -1;
     }
 
-    request = fs_iso9660_read_direct_async(
-        file, buffer, sector_count, 0, NULL, NULL);
+    request = iso_submit_direct_read(
+        file, buffer, sector_count, 0, false, NULL, NULL);
     if(!request)
         return -1;
 
@@ -2479,6 +2637,10 @@ cdrom_request_t *fs_iso9660_read_async(
     async->retained_fd = retained;
     async->buffer = buffer;
     async->start = fd->ptr;
+    if(!callback) {
+        callback = fd->read_callback;
+        callback_data = fd->read_callback_data;
+    }
     async->callback = callback;
     async->callback_data = callback_data;
 
@@ -2832,6 +2994,43 @@ static int iso_reset_locked(void) {
     bclear();
     iso_abort_stream();
     percd_done = false;
+    return 0;
+}
+
+int fs_iso9660_remount(void) {
+    if(!iso_initialized) {
+        errno = ENODEV;
+        return -1;
+    }
+    mutex_lock_scoped(&cache_mutex);
+    if(init_percd() < 0)
+        return -1;
+    percd_done = true;
+    return 0;
+}
+
+int fs_iso9660_read_boot_header(void *buffer, size_t capacity) {
+    if(!buffer || capacity < 256) {
+        errno = buffer ? ENOSPC : EINVAL;
+        return -1;
+    }
+    if(!iso_initialized) {
+        errno = ENODEV;
+        return -1;
+    }
+
+    mutex_lock_scoped(&cache_mutex);
+    if(!percd_done && init_percd() < 0)
+        return -1;
+    percd_done = true;
+    if(session_base < 150) {
+        errno = EIO;
+        return -1;
+    }
+    int block = biread(session_base - 150);
+    if(block < 0)
+        return -1;
+    memcpy(buffer, icache[block]->data, 256);
     return 0;
 }
 

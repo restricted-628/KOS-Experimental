@@ -828,15 +828,38 @@ void vmu_set_icon(const char *vmu_icon) {
     }
 }
 
-/* Read one complete block. The caller's buffer is published only after the
-   response envelope identifies the requested block and exact payload size. */
-static void vmu_block_read_callback(maple_state_t *st, maple_frame_t *frm) {
+static void vmu_block_reply(maple_state_t *st, maple_frame_t *frame) {
     (void)st;
-
-    /* Wakey, wakey! */
-    genwait_wake_all(frm);
+    genwait_wake_all(frame);
 }
 
+/* On success the caller owns the reply. On timeout a sent frame stays locked
+   until the IRQ retires it, including any Transmit Again retries. */
+static int vmu_block_submit(maple_frame_t *frame) {
+    frame->callback = vmu_block_reply;
+    if(maple_queue_frame(frame) < 0) {
+        frame->state = MAPLE_FRAME_RESPONDED;
+        maple_frame_unlock(frame);
+        return MAPLE_EFAIL;
+    }
+    genwait_wait(frame, "vmu_block", 100);
+    irq_disable_scoped();
+    if(frame->state == MAPLE_FRAME_RESPONDED)
+        return MAPLE_EOK;
+    if(frame->state == MAPLE_FRAME_UNSENT) {
+        maple_queue_remove(frame);
+        frame->state = MAPLE_FRAME_RESPONDED;
+        maple_frame_unlock(frame);
+    }
+    else {
+        /* The normal no-callback completion path unlocks the frame. */
+        frame->callback = NULL;
+    }
+    errno = ETIMEDOUT;
+    return MAPLE_ETIMEOUT;
+}
+
+/* Publish only an exact, matching block reply. */
 int vmu_block_read(maple_device_t *dev, uint16_t blocknum, uint8_t *buffer) {
     maple_response_t *resp;
     int              rv;
@@ -851,36 +874,20 @@ int vmu_block_read(maple_device_t *dev, uint16_t blocknum, uint8_t *buffer) {
     maple_frame_lock(&dev->frame);
 
     /* This is (block << 24) | (phase << 8) | (partition (0 for all vmu)) */
-    blkid = ((blocknum & 0xff) << 24) | ((blocknum >> 8) << 16);
+    blkid = ((uint32_t)(blocknum & 0xff) << 24) | ((blocknum >> 8) << 16);
 
     /* Reset the frame */
     maple_frame_init(&dev->frame);
+    ++dev->frame.send_buf;
     dev->frame.send_buf[0] = MAPLE_FUNC_MEMCARD;
     dev->frame.send_buf[1] = blkid;
     dev->frame.cmd = MAPLE_COMMAND_BREAD;
     dev->frame.dst_port = dev->port;
     dev->frame.dst_unit = dev->unit;
     dev->frame.length = 2;
-    dev->frame.callback = vmu_block_read_callback;
-    maple_queue_frame(&dev->frame);
-
-    /* Wait for the VMU to accept it */
-    if(genwait_wait(&dev->frame, "vmu_block_read", 100) < 0) {
-        if(dev->frame.state != MAPLE_FRAME_RESPONDED) {
-            /* It's probably never coming back, so just unlock the frame */
-            dev->frame.state = MAPLE_FRAME_VACANT;
-            dbglog(DBG_ERROR, "vmu_block_read: timeout to unit %c%c, block %d\n",
-                   dev->port + 'A', dev->unit + '0', (int)blocknum);
-            return MAPLE_ETIMEOUT;
-        }
-    }
-
-    if(dev->frame.state != MAPLE_FRAME_RESPONDED) {
-        dbglog(DBG_ERROR, "vmu_block_read: incorrect state for unit %c%c, block %d (%d)\n",
-               dev->port + 'A', dev->unit + '0', (int)blocknum, dev->frame.state);
-        dev->frame.state = MAPLE_FRAME_VACANT;
-        return MAPLE_EFAIL;
-    }
+    rv = vmu_block_submit(&dev->frame);
+    if(rv != MAPLE_EOK)
+        return rv;
 
     /* Copy out the response */
     resp = (maple_response_t *)dev->frame.recv_buf;
@@ -906,114 +913,49 @@ int vmu_block_read(maple_device_t *dev, uint16_t blocknum, uint8_t *buffer) {
     return rv;
 }
 
-/* writes buffer into block blocknum.  ret a -1 on error.  We don't do anything about the
-   maple bus returning file errors, etc, right now, but that will change soon. */
-static void vmu_block_write_callback(maple_state_t *st, maple_frame_t *frm) {
-    (void)st;
+static int vmu_block_write_internal(maple_device_t *dev, uint16_t blocknum,
+                                    const uint8_t *buffer) {
+    maple_frame_t *frame = &dev->frame;
+    uint32_t block = ((uint32_t)(blocknum & 0xff) << 24)
+                   | ((uint32_t)(blocknum >> 8) << 16);
+    int result = MAPLE_EOK;
 
-    /* Reset the frame status (but still keep it for us to use) */
-    frm->state = MAPLE_FRAME_UNSENT;
+    maple_frame_lock(frame);
+    /* Four payload phases followed by Get Last Error for the same block.
+       A successful final check cannot erase an earlier phase failure. */
+    for(unsigned phase = 0; phase <= 4; ++phase) {
+        maple_frame_init(frame);
+        ++frame->send_buf;
+        frame->send_buf[0] = MAPLE_FUNC_MEMCARD;
+        frame->send_buf[1] = block | (phase << 8);
+        frame->cmd = phase == 4 ? MAPLE_COMMAND_BSYNC : MAPLE_COMMAND_BWRITE;
+        frame->dst_port = dev->port;
+        frame->dst_unit = dev->unit;
+        frame->length = 2;
+        if(phase < 4) {
+            memcpy(frame->send_buf + 2, buffer + 128 * phase, 128);
+            frame->length += 128 / sizeof(uint32_t);
+        }
 
-    /* Wakey, wakey! */
-    genwait_wake_all(frm);
-}
-
-static int vmu_block_write_internal(maple_device_t *dev, uint16_t blocknum, const uint8_t *buffer) {
-    maple_response_t *resp;
-    int              rv, phase, r;
-    uint32_t         blkid;
-
-    assert(dev != NULL);
-
-    /* Assume success */
-    rv = MAPLE_EOK;
-
-    /* Lock the frame. XXX: Priority inversion issues here. */
-    maple_frame_lock(&dev->frame);
-
-    /* Writes have to occur in four phases per block -- this is the
-       way of flash memory, which you must erase an entire block
-       at once to write; the blocks in this case are 128 bytes long. */
-    for(phase = 0; phase < 4; phase++) {
-        /* this is (block << 24) | (phase << 8) | (partition (0 for all vmu)) */
-        blkid = ((blocknum & 0xff) << 24) | ((blocknum >> 8) << 16) | (phase << 8);
-
-        /* Reset the frame */
-        maple_frame_init(&dev->frame);
-        dev->frame.send_buf[0] = MAPLE_FUNC_MEMCARD;
-        dev->frame.send_buf[1] = blkid;
-        memcpy(dev->frame.send_buf + 2, buffer + 128 * phase, 128);
-        dev->frame.cmd = MAPLE_COMMAND_BWRITE;
-        dev->frame.dst_port = dev->port;
-        dev->frame.dst_unit = dev->unit;
-        dev->frame.length = 2 + (128 / 4);
-        dev->frame.callback = vmu_block_write_callback;
-        maple_queue_frame(&dev->frame);
-
-        /* Wait for the VMU to accept it */
-        if(genwait_wait(&dev->frame, "vmu_block_write", 100) < 0) {
-            if(dev->frame.state != MAPLE_FRAME_UNSENT) {
-                /* It's probably never coming back, so just unlock the frame */
-                dev->frame.state = MAPLE_FRAME_VACANT;
-                dbglog(DBG_ERROR, "vmu_block_write: timeout to unit %c%c, block %d\n",
-                       dev->port + 'A', dev->unit + '0', (int)blocknum);
-                return MAPLE_ETIMEOUT;
+        int rv = vmu_block_submit(frame);
+        if(rv != MAPLE_EOK)
+            return rv;
+        maple_response_t *resp = (maple_response_t *)frame->recv_buf;
+        if(resp->response != MAPLE_RESPONSE_OK || resp->data_len != 0) {
+            result = MAPLE_EFAIL;
+            errno = EIO;
+            if(resp->response == MAPLE_RESPONSE_FILEERR && resp->data_len == 1) {
+                uint32_t flags;
+                memcpy(&flags, resp->data, sizeof(flags));
+                dbglog(DBG_ERROR, "VMU block %u phase %u errors %08lx\n",
+                       (unsigned)blocknum, phase, (unsigned long)__builtin_bswap32(flags));
             }
         }
-
-        if(dev->frame.state != MAPLE_FRAME_UNSENT) {
-            dbglog(DBG_ERROR, "vmu_block_read: incorrect state for unit %c%c, block %d (%d)\n",
-                   dev->port + 'A', dev->unit + '0', (int)blocknum, dev->frame.state);
-            dev->frame.state = MAPLE_FRAME_VACANT;
-            return MAPLE_EFAIL;
-        }
-
-        /* Check the response */
-        resp = (maple_response_t *)dev->frame.recv_buf;
-        r = resp->response;
-
-        if(r != MAPLE_RESPONSE_OK) {
-            rv = MAPLE_EFAIL;
-            dbglog(DBG_ERROR, "Incorrect response writing phase %d:\n", phase);
-            dbglog(DBG_ERROR, "response:      %s(%d)\n", maple_perror(resp->response), resp->response);
-            dbglog(DBG_ERROR, "datalen:       %d\n", resp->data_len);
-        }
+        if(phase < 4)
+            frame->state = MAPLE_FRAME_UNSENT;
     }
-
-    /* Finally a "sync" command -- thanks Nagra */
-    maple_frame_init(&dev->frame);
-    dev->frame.send_buf[0] = MAPLE_FUNC_MEMCARD;
-    dev->frame.send_buf[1] = ((blocknum & 0xff) << 24)
-                  | (((blocknum >> 8) & 0xff) << 16)
-                  | (4 << 8);
-    dev->frame.cmd = MAPLE_COMMAND_BSYNC;
-    dev->frame.dst_port = dev->port;
-    dev->frame.dst_unit = dev->unit;
-    dev->frame.length = 2;
-    dev->frame.callback = vmu_block_write_callback;
-    maple_queue_frame(&dev->frame);
-
-    /* Wait for the VMU to accept it */
-    if(genwait_wait(&dev->frame, "vmu_block_write", 100) < 0) {
-        if(dev->frame.state != MAPLE_FRAME_UNSENT) {
-            /* It's probably never coming back, so just unlock the frame */
-            dev->frame.state = MAPLE_FRAME_VACANT;
-            dbglog(DBG_ERROR, "vmu_block_write: timeout to unit %c%c, block %d\n",
-                   dev->port + 'A', dev->unit + '0', (int)blocknum);
-            return MAPLE_ETIMEOUT;
-        }
-    }
-
-    if(dev->frame.state != MAPLE_FRAME_UNSENT) {
-        dbglog(DBG_ERROR, "vmu_block_read: incorrect state for unit %c%c, block %d (%d)\n",
-               dev->port + 'A', dev->unit + '0', (int)blocknum, dev->frame.state);
-        dev->frame.state = MAPLE_FRAME_VACANT;
-        return MAPLE_EFAIL;
-    }
-
-    dev->frame.state = MAPLE_FRAME_VACANT;
-
-    return rv;
+    maple_frame_unlock(frame);
+    return result;
 }
 
 /* Sometimes a flaky or stubborn card can be recovered by trying a couple
@@ -1021,11 +963,13 @@ static int vmu_block_write_internal(maple_device_t *dev, uint16_t blocknum, cons
 int vmu_block_write(maple_device_t *dev, uint16_t blocknum, const uint8_t *buffer) {
     int i, rv;
 
+    if(!dev || !buffer)
+        return MAPLE_EINVALID;
     for(i = 0; i < 4; i++) {
         // Try the write.
         rv = vmu_block_write_internal(dev, blocknum, buffer);
 
-        if(rv == MAPLE_EOK)
+        if(rv == MAPLE_EOK || rv == MAPLE_ETIMEOUT)
             return rv;
 
         /* It failed -- wait a bit and try again. */

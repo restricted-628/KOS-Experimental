@@ -6,6 +6,12 @@ Maple devices can disappear between discovery and use. Discover by function with
 
 For Start-to-join, stable controller assignments and split-screen views, see [Multiplayer](../../addons/libMP/README.md).
 
+## Extended Maple commands
+
+Use `maple_queue_function()` to submit a single advertised function and up to 254 payload words in wire order. The queue copies the request, including data needed to retry an AGAIN reply. A busy device returns `MAPLE_EAGAIN`. Inspect and copy the response in the IRQ callback, then call `maple_frame_unlock()` exactly once. A null callback discards the reply and releases the frame automatically.
+
+`maple_queue_exchange()` builds experimental FT10 media status, directory entry, change directory, open, read and close requests. It exposes raw responses. Verify the device's selectors, file handles and reply format before use. VMU block writes separately check all four phases and the final sync. A timeout can leave a sent frame busy until the hardware completes.
+
 ## Read one coherent controller sample
 
 ```c

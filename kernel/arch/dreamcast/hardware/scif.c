@@ -120,10 +120,67 @@ typedef struct scif_stats {
 } scif_stats_t;
 
 static scif_stats_t stats;
+static scif_error_callback_t error_callback;
+static void *error_data;
+static uint16_t manual_lines;
 
 static bool byte_access_available(void) {
     return serial_initialized && serial_enabled && !spi_active &&
            dcload_type != DCLOAD_TYPE_SER;
+}
+
+static int require_byte_mode(void) {
+    if(byte_access_available())
+        return 0;
+    errno = spi_active || dcload_type == DCLOAD_TYPE_SER ? EBUSY : EIO;
+    return -1;
+}
+
+int scif_set_modem_lines(scif_line_mode_t rts, scif_line_mode_t cts) {
+    if((unsigned)rts > SCIF_LINE_HIGH || (unsigned)cts > SCIF_LINE_HIGH) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    irq_disable_scoped();
+    if(require_byte_mode() < 0)
+        return -1;
+    if(active_config.flow_control != SCIF_FLOW_NONE) {
+        errno = EBUSY;
+        return -1;
+    }
+
+    /* Remember programmed latches, since pin reads sample the actual wire. */
+    manual_lines = (rts != SCIF_LINE_INPUT ? 0x80 : 0) |
+                   (rts == SCIF_LINE_HIGH ? 0x40 : 0) |
+                   (cts != SCIF_LINE_INPUT ? 0x20 : 0) |
+                   (cts == SCIF_LINE_HIGH ? 0x10 : 0);
+    SCSPTR2 = (SCSPTR2 & 3u) | manual_lines;
+    return 0;
+}
+
+int scif_get_modem_lines(bool *rts_high, bool *cts_high) {
+    if(!rts_high || !cts_high) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    irq_disable_scoped();
+    if(require_byte_mode() < 0)
+        return -1;
+    uint16_t pins = SCSPTR2;
+    *rts_high = (pins & 0x40) != 0;
+    *cts_high = (pins & 0x10) != 0;
+    return 0;
+}
+
+int scif_set_error_callback(scif_error_callback_t callback, void *data) {
+    irq_disable_scoped();
+    if(callback && require_byte_mode() < 0)
+        return -1;
+    error_callback = callback;
+    error_data = callback ? data : NULL;
+    return 0;
 }
 
 static void rb_reset(void) {
@@ -187,7 +244,8 @@ static void drain_receive_fifo(void) {
     clear_receive_flags(SCFSR2);
 }
 
-static void scif_err_irq(irq_t src, irq_context_t *context, void *data) {
+static void scif_receive_irq(irq_t src, irq_context_t *context, void *data) {
+    uint32_t previous = stats.event_sequence;
     uint16_t status = SCFSR2;
     uint16_t line_status = SCLSR2;
 
@@ -210,14 +268,9 @@ static void scif_err_irq(irq_t src, irq_context_t *context, void *data) {
 
     if(line_status & SCLSR_ORER)
         SCLSR2 = line_status & ~SCLSR_ORER;
-}
 
-static void scif_data_irq(irq_t src, irq_context_t *context, void *data) {
-    (void)src;
-    (void)context;
-    (void)data;
-
-    drain_receive_fifo();
+    if(error_callback && previous != stats.event_sequence)
+        error_callback(stats.event_sequence, error_data);
 }
 
 static void irq_mode_apply(bool enabled) {
@@ -233,9 +286,9 @@ static void irq_mode_apply(bool enabled) {
     SCSCR2 = control;
 
     if(enabled) {
-        irq_set_handler(EXC_SCIF_ERI, scif_err_irq, NULL);
-        irq_set_handler(EXC_SCIF_BRI, scif_err_irq, NULL);
-        irq_set_handler(EXC_SCIF_RXI, scif_data_irq, NULL);
+        irq_set_handler(EXC_SCIF_ERI, scif_receive_irq, NULL);
+        irq_set_handler(EXC_SCIF_BRI, scif_receive_irq, NULL);
+        irq_set_handler(EXC_SCIF_RXI, scif_receive_irq, NULL);
         irq_set_priority(IRQ_SRC_SCIF, 14);
         SCSCR2 = control | SCSCR_RIE | SCSCR_REIE;
     }
@@ -286,6 +339,7 @@ static int apply_configuration(const scif_config_t *config,
     SCFCR2 = registers->fifo | SCFCR_TFRST | SCFCR_RFRST;
     SCSMR2 = registers->mode;
     SCBRR2 = registers->bit_rate;
+    manual_lines = 0;
     SCSPTR2 = 0;
 
     (void)SCFSR2;
@@ -453,6 +507,11 @@ int scif_shutdown(void) {
     irq_mode_apply(false);
     SCSCR2 = register_config.control_clock;
     serial_enabled = false;
+    if(manual_lines)
+        SCSPTR2 = 0;
+    manual_lines = 0;
+    error_callback = NULL;
+    error_data = NULL;
     serial_initialized = false;
     rb_reset();
     irq_restore(irq_state);
@@ -826,7 +885,12 @@ int _scif_spi_release(void) {
        observe either SPI ownership or a completely usable byte port, never a
        half-restored register set.
     */
+    uint16_t saved_lines = manual_lines;
     result = scif_init();
+    if(result == 0 && saved_lines && active_config.flow_control == SCIF_FLOW_NONE) {
+        manual_lines = saved_lines;
+        SCSPTR2 = manual_lines;
+    }
     if(result == 0 && restore_irq)
         irq_mode_apply(true);
 

@@ -122,6 +122,40 @@ typedef struct scif_status {
     bool enabled;
 } scif_status_t;
 
+/** \brief Direction and physical level for one manual modem pin. */
+typedef enum scif_line_mode {
+    SCIF_LINE_INPUT,
+    SCIF_LINE_LOW,
+    SCIF_LINE_HIGH
+} scif_line_mode_t;
+
+/** \brief Set RTS and CTS simultaneously in byte mode with automatic flow off.
+
+    Only drive pins that are not driven by a peer. HIGH and LOW are electrical
+    levels, independent of active-low signalling. Reconfiguration and shutdown
+    release both pins. SPI temporarily borrows the pins.
+    \return 0 or -1 with EINVAL for an invalid mode, EBUSY for another owner
+            or automatic flow control, EIO for an inactive port.
+*/
+int scif_set_modem_lines(scif_line_mode_t rts, scif_line_mode_t cts);
+
+/** \brief Sample actual pin levels in byte mode, including automatic flow.
+    \return 0 or -1 with EINVAL for null outputs, EBUSY or EIO if unavailable.
+*/
+int scif_get_modem_lines(bool *rts_high, bool *cts_high);
+
+/** \brief Receive IRQ notification. The sequence matches scif_get_status(). */
+typedef void (*scif_error_callback_t)(uint32_t sequence, void *data);
+
+/** \brief Notify once per receive IRQ that records errors, breaks or drops.
+
+    Enable IRQ receive separately. Do not block, log or use serial I/O in the
+    callback. Keep data live until unregistering with NULL or shutting down.
+    Polled errors and transmit timeouts remain available through status only.
+    \return 0 or -1 with EBUSY or EIO when registering on an unavailable port.
+*/
+int scif_set_error_callback(scif_error_callback_t callback, void *data);
+
 /** \brief  Install a checked SCIF configuration immediately.
 
     This reinitializes the byte-oriented SCIF port. It fails rather than

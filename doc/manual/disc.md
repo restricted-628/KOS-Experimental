@@ -623,7 +623,18 @@ in-flight requests therefore cannot cross between BIOS and direct transports.
   visible. Read adapters without a user callback release their retained file
   description and metadata there; those with a callback retain them until that
   callback returns.
-- Directory snapshots retain at most 128 KiB. Each in-flight prefetch may also
+- To keep a directory resident across cache evictions, open it with `O_DIR`,
+  allocate its reported byte size and call `fs_iso9660_load_directory(fd, buf, size)`.
+  Keep the storage unchanged until `fs_iso9660_load_directory(fd, NULL, 0)`
+  succeeds or the last reference closes. Path lookup and iteration on that handle
+  share the image. A media change or `fs_iso9660_remount()` invalidates old handles.
+- `fs_iso9660_read_boot_header()` copies the mounted session's first 256 bytes.
+  Check the IP.BIN signature before interpreting the fields. For a disc swap,
+  use the media event handler to signal the game and remount in thread context.
+- `fs_iso9660_set_read_callback()` supplies a default for async byte and sector
+  reads on one open file. An explicit callback takes priority. Wait for callback
+  retirement before freeing its context, including after cancellation or close.
+- Managed directory snapshots retain at most 128 KiB. Each in-flight prefetch may also
   own a transient, sector-rounded image of up to 128 KiB until installation.
 - Snapshot identity includes the media generation as well as extent and size.
   Reset or media change clears the list and advances that generation.

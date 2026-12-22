@@ -103,6 +103,23 @@ static volatile g2_dma_reg_t * const g2_dma = (g2_dma_reg_t *)G2_DMA_REG_BASE;
     (*(volatile uint32_t *)0xa05f6900 = UINT32_C(1) << (15u + (channel)))
 #endif
 
+/* Shared by all four engines, independent of the CPU interrupt masks. */
+#ifndef G2_TRIGGER_MASK
+#define G2_TRIGGER_MASK(bank) (*(volatile uint32_t *)(0xa05f6950u + 4u * (bank)))
+#endif
+#ifndef G2_DMA_DISABLE
+#define G2_DMA_DISABLE(channel) (g2_dma->dma[channel].enable = 0)
+#endif
+static int trigger_owner = -1;
+static uint32_t trigger_bank, trigger_bit;
+
+static void dma_mask_event(uint32_t channel) {
+    if(trigger_owner == (int)channel) {
+        G2_TRIGGER_MASK(trigger_bank) &= ~trigger_bit;
+        (void)g2_dma->g2_id;
+    }
+}
+
 #define DMA_SIZE_MASK 0x7fffffffu
 #define VRAM_64_PHYSICAL_BASE 0x04000000u
 #define VRAM_32_PHYSICAL_BASE 0x05000000u
@@ -297,8 +314,10 @@ static void dma_gaps_reset(uint32_t channel) {
 
 /* Disable the DMA */
 inline static bool dma_disable(uint32_t chn) {
-    g2_dma->dma[chn].enable = 0;
-    G2_DMA_START_WRITE(chn, 0);
+    dma_mask_event(chn);
+    /* ST is start-only on write. Disable via EN and check retirement. */
+    G2_DMA_DISABLE(chn);
+    (void)g2_dma->g2_id;
     return !(G2_DMA_START_READ(chn) & 1u);
 }
 
@@ -370,6 +389,13 @@ static void g2_dma_irq_hnd(uint32_t code, void *data) {
     /* A late interrupt from a cancelled generation cannot complete a newly
        started engine that is still busy. */
     if(dma_progress[chn] && !(G2_DMA_START_READ(chn) & 1u)) {
+        if(trigger_owner == chn) {
+            /* ST is also zero before the event. LEN31 clears EN on completion. */
+            if(g2_dma->dma[chn].enable & 1u)
+                return;
+            dma_mask_event(chn);
+            trigger_owner = -1;
+        }
         callback = dma_callback[chn];
         callback_data = dma_cbdata[chn];
         sequence = dma_sequence[chn];
@@ -401,15 +427,11 @@ static void g2_dma_irq_hnd(uint32_t code, void *data) {
     }
 }
 
-int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
-                    g2_dma_callback_t callback, void *cbdata,
-                    uint32_t dir, uint32_t mode, uint32_t g2chn, uint32_t sh4chn) {
+static int dma_submit(void *sh4, void *g2bus, size_t length, uint32_t block,
+                      g2_dma_callback_t callback, void *cbdata, uint32_t dir,
+                      uint32_t g2chn, int event) {
     uint64_t sequence;
     g2_dma_root_region_t root_region;
-
-    /* No longer used but we keep then around for compatibility */
-    (void)mode;
-    (void)sh4chn;
 
     if(!dma_init) {
         errno = ENODEV;
@@ -470,6 +492,12 @@ int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
         return -1;
     }
 
+    if(event >= 0 && (trigger_owner >= 0 || G2_TRIGGER_MASK(0)
+                      || G2_TRIGGER_MASK(1))) {
+        errno = EBUSY;
+        return -1;
+    }
+
     if(dma_gaps_claim(g2chn, g2bus, length) < 0)
         return -1;
     dma_progress[g2chn] = 1;
@@ -504,8 +532,13 @@ int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
     g2_dma->dma[g2chn].size = length | RESET_ENABLED;
     g2_dma->dma[g2chn].dir = dir;
 
-    if(g2chn == G2_DMA_CHAN_SPU) {
-        /* Wait until fifo is empty and start. */
+    if(event >= 0) {
+        trigger_owner = (int)g2chn;
+        trigger_bank = (uint32_t)event >> 8;
+        trigger_bit = UINT32_C(1) << (event & 0xff);
+        g2_dma->dma[g2chn].trigger_select = INTERRUPT_TRIGGER | DMA_SUSPEND_ENABLED;
+    }
+    else if(g2chn == G2_DMA_CHAN_SPU) {
         g2_dma->dma[g2chn].trigger_select = HARDWARE_TRIGGER | DMA_SUSPEND_ENABLED;
     }
     else {
@@ -516,13 +549,39 @@ int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
     G2_DMA_ACK(g2chn);
     g2_dma->dma[g2chn].suspend = 0;
     g2_dma->dma[g2chn].enable = 1;
-    G2_DMA_START_WRITE(g2chn, 1);
+    if(event >= 0) {
+        /* Fence channel setup before exposing the trigger. */
+        (void)g2_dma->g2_id;
+        G2_TRIGGER_MASK(trigger_bank) = trigger_bit;
+    }
+    else
+        G2_DMA_START_WRITE(g2chn, 1);
 
     /* Wait for us to be signaled */
     if(block)
         return dma_finish_wait(g2chn, 0);
 
     return 0;
+}
+
+int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
+                    g2_dma_callback_t callback, void *cbdata,
+                    uint32_t dir, uint32_t mode, uint32_t g2chn, uint32_t sh4chn) {
+    (void)mode;
+    (void)sh4chn;
+    return dma_submit(sh4, g2bus, length, block, callback, cbdata, dir, g2chn, -1);
+}
+
+int g2_dma_arm_event(void *sh4, void *g2bus, size_t length,
+                     g2_dma_callback_t callback, void *cbdata,
+                     uint32_t dir, uint32_t channel, uint16_t event) {
+    if((channel != G2_DMA_CHAN_BBA && channel != G2_DMA_CHAN_CH2)
+            || (event > 21 && (event < 0x100 || event > 0x103))
+            || event == ASIC_EVT_G2_DMA0 + channel) {
+        errno = EINVAL;
+        return -1;
+    }
+    return dma_submit(sh4, g2bus, length, 0, callback, cbdata, dir, channel, event);
 }
 
 int g2_dma_get_status(uint32_t channel, g2_dma_status_t *status) {
@@ -727,6 +786,8 @@ int g2_dma_cancel(uint32_t channel) {
         errno = EBUSY;
         return -1;
     }
+    if(trigger_owner == (int)channel)
+        trigger_owner = -1;
     G2_DMA_ACK(channel);
 
     if(dma_direction[channel] == G2_DMA_TO_SH4
@@ -773,7 +834,7 @@ int g2_dma_init(void) {
     }
 
     for(i = 0; i < 4; ++i) {
-        if(G2_DMA_START_READ(i) & 1u) {
+        if((G2_DMA_START_READ(i) & 1u) || (g2_dma->dma[i].enable & 1u)) {
             irq_restore(irq_state);
             errno = EBUSY;
             return -1;

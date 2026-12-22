@@ -52,6 +52,7 @@
 __BEGIN_DECLS
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/queue.h>
 
@@ -151,6 +152,7 @@ __BEGIN_DECLS
 #define MAPLE_COMMAND_BSYNC         13  /**< \brief Block sync */
 #define MAPLE_COMMAND_SETCOND       14  /**< \brief Set condition request */
 #define MAPLE_COMMAND_MICCONTROL    15  /**< \brief Microphone control */
+#define MAPLE_COMMAND_ARCONTROL     16  /**< \brief FT5 control */
 #define MAPLE_COMMAND_CAMCONTROL    17  /**< \brief Camera control */
 /** @} */
 
@@ -170,6 +172,7 @@ __BEGIN_DECLS
    from the "big-endian" version. */
 #define MAPLE_FUNC_PURUPURU     0x00010000  /**< \brief Jump pack */
 #define MAPLE_FUNC_MOUSE        0x00020000  /**< \brief Mouse */
+#define MAPLE_FUNC_EXCHANGE     0x00040000  /**< \brief FT10 exchange media */
 #define MAPLE_FUNC_CAMERA       0x00080000  /**< \brief Camera (Dreameye) */
 #define MAPLE_FUNC_CONTROLLER   0x01000000  /**< \brief Controller */
 #define MAPLE_FUNC_MEMCARD      0x02000000  /**< \brief Memory card */
@@ -690,6 +693,46 @@ void maple_sentinel_verify(const char *bufname, void *buffer, int bufsize);
 /**************************************************************************/
 /* maple_queue.c */
 
+/** \brief Completion in Maple IRQ context. Inspect recv_buf before unlocking
+    the frame with maple_frame_unlock(). Do not wait or retain the response. */
+typedef void (*maple_command_callback_t)(maple_state_t *, maple_frame_t *);
+
+/** \brief Queue one function command with up to 254 additional wire words.
+
+    Supply a single MAPLE_FUNC_* mask and payload in Maple byte order. The
+    driver copies the payload before returning. Use with extended GETCOND,
+    CAMCONTROL or a device-specific command. A NULL callback discards the reply.
+    The device frame stays busy until a terminal response or driver shutdown.
+
+    \return MAPLE_EOK on admission, MAPLE_EAGAIN if the frame is occupied,
+            MAPLE_ENOTSUPP for an absent function or MAPLE_EINVALID on bad input.
+*/
+int maple_queue_function(maple_device_t *dev, uint8_t command, uint32_t function,
+                         const void *payload, size_t words,
+                         maple_command_callback_t callback);
+
+/** \brief Exchange-media requests observed in the Shinobi 2 driver. */
+typedef enum maple_exchange_command {
+    MAPLE_EXCHANGE_ENTRY = 0x12, /**< Directory entry by index */
+    MAPLE_EXCHANGE_OPEN = 0x14,  /**< Open a named file */
+    MAPLE_EXCHANGE_CLOSE = 0x15, /**< Close a file handle */
+    MAPLE_EXCHANGE_READ = 0x16,  /**< Read a file handle */
+    MAPLE_EXCHANGE_CHDIR = 0x18, /**< Change directory */
+    MAPLE_EXCHANGE_STATUS = 0x1b /**< Request media status */
+} maple_exchange_command_t;
+
+/** \brief Submit an experimental FT10 request. Replies are raw Maple frames.
+
+    Pass a NUL-terminated name for OPEN and CHDIR, NULL otherwise. Supply the
+    entry index for ENTRY, a byte handle for READ or CLOSE, and zero otherwise.
+    The media selector and name are device-specific. No write commands are issued.
+    \return Same admission result as maple_queue_function().
+*/
+int maple_queue_exchange(maple_device_t *dev, maple_exchange_command_t command,
+                         uint8_t media, uint16_t value, const char *name,
+                         maple_command_callback_t callback);
+
+
 /** \brief   Send all queued frames.
     \ingroup maple
  */
@@ -706,7 +749,7 @@ void maple_queue_flush(void);
 
     \param  frame           The frame to queue up.
     \retval 0               On success.
-    \retval -1              If the frame is already queued.
+    \retval -1              If queued or the payload length is invalid.
 */
 int maple_queue_frame(maple_frame_t *frame);
 

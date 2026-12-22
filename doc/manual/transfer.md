@@ -13,6 +13,19 @@ Choose the transfer API by the device that moves the bytes. A CPU pointer alone 
 | [SPU](../../kernel/arch/dreamcast/include/dc/spu.h) | Wave RAM | Upload and subsequent audio playback |
 | [Store queues](memory.md) | CPU bursts | Queue mapping and outstanding writes |
 
+## Starting external DMA on a hardware event
+
+Use `g2_dma_arm_event()` on an exclusively owned E1 or E2 channel with a
+continuous-transfer peripheral and a normal or external `ASIC_EVT_*` source.
+Clear stale device events before arming and generate a new edge afterward.
+The trigger registers are shared, so a second arm returns `EBUSY`. The driver
+does not change the CPU interrupt masks. Keep ordinary AICA and BBA transfers
+on their existing APIs.
+
+Treat a waiting channel as active even when its start bit is clear.
+Use a bounded wait and cancel on timeout. A hardware event can be absent
+indefinitely, including on emulators without G2 trigger support.
+
 ## Cancellation on G2
 
 Call `g2_dma_get_status()` to inspect the channel. A timeout from `g2_dma_wait()` ends the wait. The engine may still own the buffer. When abandoning the operation, check `g2_dma_cancel()`.

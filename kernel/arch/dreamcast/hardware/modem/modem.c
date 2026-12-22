@@ -16,11 +16,12 @@
 #include <assert.h>
 #include "dc/modem/modem.h"
 #include "mintern.h"
+#include "../expansion_8bit.h"
 
 #define MODEM_TIMEOUT_MS 215
 
 void modemHardReset(void);
-void modemSoftReset(void);
+static int modemSoftReset(void);
 void modemConfigurationReset(void); /* Configures the modem. It's assumed that
                                        the modem has already been reset. */
 
@@ -406,23 +407,19 @@ int modemSelfTest(void) {
 }
 
 int modem_probe(void) {
-    asic_evt_status_t irq_status;
     int present;
 
     if(modemCfg.inited)
         return 1;
-
-    if(asic_evt_get_status(ASIC_EVT_EXP_8BIT, &irq_status) < 0)
+    if(expansion_8bit_claim() < 0)
         return -1;
-
-    if(irq_status.handler_present) {
-        errno = EBUSY;
-        return -1;
-    }
 
     modemHardReset();
     present = modemSelfTest();
+    if(present)
+        expansion_8bit_set_modem(true);
     modemHardReset();
+    expansion_8bit_release();
     return present;
 }
 
@@ -440,10 +437,17 @@ int modem_init(void) {
     if(modemCfg.inited)
         return 1;
 
+    /* Keep the reservation through shutdown, including the interval after
+       the IRQ has been removed but HRES is still in use. */
+    if(expansion_8bit_claim() < 0)
+        return 0;
     modemHardReset();
 
-    if(!modemSelfTest())
+    if(!modemSelfTest()) {
+        expansion_8bit_release();
         return 0;
+    }
+    expansion_8bit_set_modem(true);
 
     /* Only need to call atexit once */
     if(!(modemInternalFlags & MODEM_INTERNAL_FLAG_INIT_ATEXIT)) {
@@ -456,6 +460,7 @@ int modem_init(void) {
     if(modemIntInit() < 0) {
         modemDataDestroyBuffers();
         modemHardReset();
+        expansion_8bit_release();
         return 0;
     }
 
@@ -471,35 +476,49 @@ void modem_shutdown(void) {
     if(!modemCfg.inited)
         return;
 
+    modemCfg.inited = 0;
     modemIntShutdown();
     modemHardReset();
     modemDataDestroyBuffers();
-
-    modemCfg.inited = 0;
+    expansion_8bit_release();
 }
 
 void modemHardReset(void) {
     /* This zeroes out all of the modem's registers */
     modemWrite(G2_8BP_RST, 0);
-
-    thd_sleep(25); /* A slight delay just to be safe */
+    g2_fifo_wait();
+    thd_sleep(25); /* Keep HRES asserted for at least three microseconds. */
 
     /* This sets the modem's registers to their default settings */
     modemWrite(G2_8BP_RST, 1);
 
-    /* Wait for a little while so the modem has time to reset itself
-       completely */
-    thd_sleep(150);
+    /* Drain the posted release before starting the 400 ms settling time.
+       Round upward so a fractional scheduler tick cannot shorten the wait. */
+    g2_fifo_wait();
+    uint64_t start = timer_us_gettime64();
+    uint64_t elapsed = 0;
+    while(elapsed < 400000) {
+        thd_sleep((unsigned)((400000 - elapsed) / 1000) + 1);
+        elapsed = timer_us_gettime64() - start;
+    }
 }
 
-void modemSoftReset(void) {
+static int modemSoftReset(void) {
     modemSetBits(REGLOC(0x1A), 0x80); /* Set SFRES */
     modemSetBits(REGLOC(0x1F), 0x1);  /* Set NEWC */
 
-    while(modemRead(REGLOC(0x1F)) & 0x1);  /* Wait for NEWC to clear */
+    uint64_t start = timer_ms_gettime64();
+    while(modemRead(REGLOC(0x1F)) & 0x1) {
+        if(timer_ms_gettime64() - start >= MODEM_TIMEOUT_MS) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        thd_sleep(1);
+    }
 
     /* Wait a minimum of 10ms before using the MDP again */
     thd_sleep(100);
+    return 0;
 }
 
 void modemConfigurationReset(void) {
@@ -510,10 +529,12 @@ void modemConfigurationReset(void) {
     modemIntConfigModem();
 }
 
-void modem_reset(void) {
-    modemSoftReset();
+int modem_reset(void) {
+    if(modemSoftReset() < 0)
+        return -1;
     modemConfigurationReset();
     modemDataClearBuffers();
+    return 0;
 }
 
 /* Sets the v.8 configuration registers and the v.34 bit mask to their maximum
@@ -582,7 +603,8 @@ int modem_set_mode(int mode, modem_speed_t speed) {
     if(mode != MODEM_MODE_REMOTE && mode != MODEM_MODE_ANSWER)
         return 0;
 
-    modem_reset();
+    if(modem_reset() < 0)
+        return 0;
 
     /* The REMOTE and ANSWER modes need to start off with RA (Relay A) not
        active. Make sure it's disabled. */

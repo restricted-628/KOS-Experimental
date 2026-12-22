@@ -67,4 +67,8 @@ The default hop count is one and local delivery is enabled. A zero hop count lim
 | W5500 | [W5500](../../kernel/arch/dreamcast/include/dc/net/w5500_adapter.h) | Check the adapter-specific setup before testing sockets. |
 | Modem | [Modem](../../kernel/arch/dreamcast/include/dc/modem), [PPP](../../addons/libppp) | Distinguish link establishment from address negotiation. |
 
+LAN and modem probes share a reset register. A conflicting probe returns `EBUSY`. Run discovery in thread context. Modem reset requires at least 400 ms after release, and a probe resets the interface twice. Check `modem_set_mode()` for failure before starting PPP.
+
+For manual handshaking, select `SCIF_FLOW_NONE` and use `scif_set_modem_lines()` with physical RTS and CTS levels. Leave peer-driven pins as inputs. `scif_get_modem_lines()` samples the wires. Serial loader and SPI ownership exclude these operations. With receive IRQs enabled, `scif_set_error_callback()` can signal a worker to read `scif_get_status()`. Keep the callback free of logging, waits and serial I/O.
+
 For a missing log stream, check [SCIF](../../kernel/arch/dreamcast/include/dc/scif.h), [SCI](../../kernel/arch/dreamcast/include/dc/sci.h) and [debug I/O](../../include/kos/dbgio.h). The [SCIF example](../../examples/dreamcast/basic/scif-status) isolates serial state from socket activity. Keep loader transport and application-owned peripheral access coordinated.

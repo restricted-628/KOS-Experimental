@@ -71,6 +71,22 @@ int syscall_sysinfo_icon(uint32_t icon, uint8_t *dest);
 */
 uint64_t syscall_sysinfo_id(void);
 
+/** \brief Factory TV broadcast standard stored in Dreamcast system information. */
+typedef enum sysinfo_broadcast {
+    SYSINFO_BROADCAST_NTSC,
+    SYSINFO_BROADCAST_PAL,
+    SYSINFO_BROADCAST_PAL_M,
+    SYSINFO_BROADCAST_PAL_N
+} sysinfo_broadcast_t;
+
+/** \brief Query the factory broadcast standard after syscall_sysinfo_init().
+
+    Independent of the connected cable, market and active video timing.
+    Call from thread context. This may wait for G1 access.
+    \return A sysinfo_broadcast_t value or -1 with errno set on failure.
+*/
+int syscall_sysinfo_broadcast(void);
+
 /** \brief   Gets the romfont address.
 
     This function returns the address of the ROM font.

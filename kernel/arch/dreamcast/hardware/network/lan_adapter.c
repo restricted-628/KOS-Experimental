@@ -21,6 +21,7 @@
 #include <kos/irq.h>
 #include <kos/net.h>
 #include "tx_queue.h"
+#include "../expansion_8bit.h"
 #include <kos/thread.h>
 
 /*
@@ -322,6 +323,9 @@ static void la_read_eeprom(uint8_t *data) {
 static int la_probe_hardware(void) {
     int type;
 
+    if(expansion_8bit_claim() < 0)
+        return -1;
+
     /* Reset the interface */
     g2_write_8(G2_8BP_RST, 0);
     g2_write_8(G2_8BP_RST, 1);
@@ -333,6 +337,9 @@ static int la_probe_hardware(void) {
     /* Read the chip type and verify it */
     type = DLCR7_IDENT(la_read(DLCR7));
 
+    if(type == DLCR7_ID_MB86967)
+        expansion_8bit_set_modem(false);
+    expansion_8bit_release();
     return type == DLCR7_ID_MB86967;
 }
 
@@ -353,7 +360,7 @@ int la_is_initialized(void) {
 static int la_detect(void) {
     assert_msg(la_started == LA_NOT_STARTED, "la_detect called out of sequence");
 
-    if(!la_probe_hardware())
+    if(la_probe_hardware() <= 0)
         return -1;
 
     /* That should do */
@@ -612,7 +619,11 @@ static int la_if_init(netif_t *self) {
     if(self->flags & NETIF_INITIALIZED)
         return 0;
 
-    if(la_hw_init() < 0)
+    if(expansion_8bit_claim() < 0)
+        return -1;
+    int result = la_hw_init();
+    expansion_8bit_release();
+    if(result < 0)
         return -1;
 
     memcpy(self->mac_addr, la_mac, 6);
@@ -768,8 +779,10 @@ static void la_set_ispcfg(void) {
 
 /* Initialize */
 int la_init(void) {
-    /* Initialize our state */
-    la_started = LA_NOT_STARTED;
+    if(la_started != LA_NOT_STARTED || (la_if.flags & NETIF_REGISTERED)) {
+        errno = EBUSY;
+        return -1;
+    }
 
     /* Setup the netcore structure */
     la_if.name = "la";
@@ -812,7 +825,12 @@ int la_init(void) {
     la_set_ispcfg();
 
     /* Append it to the chain */
-    return net_reg_device(&la_if);
+    int result = net_reg_device(&la_if);
+    if(result < 0) {
+        la_started = LA_NOT_STARTED;
+        la_if.flags = NETIF_NO_FLAGS;
+    }
+    return result;
 }
 
 /* Shutdown */

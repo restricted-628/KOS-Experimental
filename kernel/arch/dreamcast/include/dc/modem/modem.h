@@ -214,7 +214,8 @@ void          modem_shutdown(void);
     \ingroup modem
 
     This function sets up the modem's registers for the specified mode and speed
-    combination.
+    combination. A reset that cannot complete its NEWC handshake returns
+    zero with errno set to ETIMEDOUT before installing the requested mode.
 
     \param  mode            The mode to use.
     \param  speed           The speed to use.

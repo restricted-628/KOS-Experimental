@@ -188,6 +188,25 @@ int g2_dma_transfer(void *sh4, void *g2bus, size_t length, uint32_t block,
                     g2_dma_callback_t callback, void *cbdata,
                     uint32_t dir, uint32_t mode, uint32_t g2chn, uint32_t sh4chn);
 
+/** \brief Arm a one-shot external G2 DMA for a Holly event.
+
+    Use E1 or E2 with a peripheral supporting continuous transfers. Supply one
+    normal or external ASIC_EVT_* code. External inputs need a fresh edge.
+    The caller owns source configuration and acknowledgement. No CPU IRQ
+    routing is changed. Only one event transfer may own the shared masks.
+    Do not modify the masks directly or share the channel with another driver.
+
+    The same alignment, cache, lease and callback rules as g2_dma_transfer()
+    apply. RUNNING includes waiting for the trigger. Use a bounded g2_dma_wait()
+    and check g2_dma_cancel() before releasing buffers if the event never fires.
+
+    \return 0 when armed, -1 on error. EBUSY indicates occupied trigger masks,
+            EINVAL an invalid channel or event, including self-completion.
+*/
+int g2_dma_arm_event(void *sh4, void *g2bus, size_t length,
+                     g2_dma_callback_t callback, void *cbdata,
+                     uint32_t dir, uint32_t channel, uint16_t event);
+
 /** \brief Copy a coherent G2 DMA channel status snapshot.
 
     This function does not service or advance the transfer. Progress is driven

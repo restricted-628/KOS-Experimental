@@ -210,6 +210,53 @@ cdrom_request_t *fs_iso9660_prefetch_directory_async(
 */
 int fs_iso9660_prefetch_directory(file_t directory);
 
+/** \brief Set the default completion handler on an open regular /cd file.
+
+    Async byte and direct reads capture this handler when their explicit
+    callback is NULL. It receives success, error, timeout and cancellation.
+    Duplicates share the setting. Passing NULL clears it for future requests.
+    Wait for cdrom_request_wait_callback() before destroying each such request
+    or retiring its callback data, even after replacement or close.
+    Synchronous reads, preseek and stream sessions are unaffected.
+
+    \return 0 on success or -1 with errno set.
+*/
+int fs_iso9660_set_read_callback(file_t file, cdrom_request_callback_t callback,
+                                 void *data);
+
+/** \brief Keep directory records resident in application memory.
+
+    Pass an open /cd directory and at least its reported size in bytes.
+    Path lookups and iteration on this descriptor use the image independently
+    of LRU eviction. The buffer must be exclusive and remain unchanged until
+    release, reset, media invalidation or final close of all descriptor copies.
+    Release with a NULL buffer before reusing storage. Position is preserved.
+
+    \return 0 on success, -1 on failure including ENOSPC for insufficient
+            storage or EBUSY for an existing binding or active operation.
+*/
+int fs_iso9660_load_directory(file_t directory, void *buffer, size_t capacity);
+
+/** \brief Invalidate open ISO handles and immediately mount the current disc.
+
+    Uses the selected backend. Even a failed mount invalidates old handles.
+    Drain active reads first. Reset does not retire outstanding DMA buffers.
+
+    \return 0 on success, -1 on failure. A later open can retry the mount.
+*/
+int fs_iso9660_remount(void);
+
+/** \brief Copy the first 256 bytes of the mounted data track.
+
+    On a Dreamcast bootable disc this is the IP.BIN header. This reads the
+    current ISO session, independently of the BootROM's original disc ID.
+    The bytes are raw, with no signature or field validation. Call in thread
+    context. The driver mounts the disc on demand through the selected backend.
+    \return 0 on success, -1 with errno set on failure. Output is unchanged
+            on failure. Supply at least 256 bytes.
+*/
+int fs_iso9660_read_boot_header(void *buffer, size_t capacity);
+
 /** \brief Read whole ISO file sectors synchronously using direct GD DMA.
 
     This is the blocking form of fs_iso9660_read_direct_async() and has the

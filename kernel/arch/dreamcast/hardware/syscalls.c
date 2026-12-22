@@ -285,6 +285,29 @@ uint64_t syscall_sysinfo_id(void) {
     return result;
 }
 
+int syscall_sysinfo_broadcast(void) {
+#ifdef __NAOMI__
+    errno = ENOSYS;
+    return -1;
+#else
+    const uint8_t *info = NULL;
+
+    if(firmware_rom_lock(true) < 0)
+        return -1;
+    irq_disable_scoped();
+    MAKE_SYSCALL_SET(VEC_SYSINFO, FUNC_SYSINFO_ID,
+                     PARAM_NA, PARAM_NA, PARAM_NA, info, const uint8_t *);
+    /* The factory code follows the eight-byte ID and four market bytes. */
+    int code = info ? info[12] : 0;
+    g1_bus_rom_unlock();
+    if(code < '0' || code > '3') {
+        errno = ENODATA;
+        return -1;
+    }
+    return code - '0';
+#endif
+}
+
 int syscall_flashrom_info(uint32_t part, void *info) {
     return firmware_rom_call(VEC_FLASHROM, FUNC_FLASHROM_INFO,
                              part, (uintptr_t)info, PARAM_NA);

@@ -115,7 +115,7 @@ void modemIntResetControlCode(void);
 void modemInternalSetupDialingInts(int clear);
 
 /* From modem.c */
-void           modem_reset(void);
+int            modem_reset(void);
 void           modemCreateCInfoFromCC(const unsigned char cc, MODEM_CINFO *cInfo);
 void           modemDropLine(void);
 void           modemEstablishConnection(void);

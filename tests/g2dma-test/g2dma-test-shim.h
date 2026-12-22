@@ -4,6 +4,10 @@
 #include <stdint.h>
 
 extern uint32_t g2_test_dma_registers[];
+extern uint32_t trigger_masks[2];
+void g2_test_disable(uint32_t channel);
+#define G2_TRIGGER_MASK(bank) trigger_masks[bank]
+#define G2_DMA_DISABLE(channel) g2_test_disable(channel)
 
 uint32_t g2_test_suspend_read(uint32_t channel);
 void g2_test_suspend_write(uint32_t channel, uint32_t value);

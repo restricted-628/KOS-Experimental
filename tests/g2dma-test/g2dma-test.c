@@ -75,6 +75,7 @@ static int claim_failure_channel = -1;
 static unsigned int claim_count;
 static unsigned int release_count;
 static bool stop_stuck;
+uint32_t trigger_masks[2];
 static uint64_t test_time;
 static unsigned int checks;
 static unsigned int acknowledgements;
@@ -117,7 +118,13 @@ uint32_t g2_test_start_read(uint32_t channel) {
     return registers()->dma[channel].start;
 }
 void g2_test_start_write(uint32_t channel, uint32_t value) {
-    if(value || !stop_stuck) registers()->dma[channel].start = value;
+    CHECK(value == 1);
+    registers()->dma[channel].start = value;
+}
+void g2_test_disable(uint32_t channel) {
+    registers()->dma[channel].enable = 0;
+    if(!stop_stuck)
+        registers()->dma[channel].start = 0;
 }
 void g2_test_ack(uint32_t channel) {
     CHECK(channel < 4);
@@ -285,6 +292,7 @@ static void invoke_completion(uint32_t channel) {
     bool previous = inside_irq;
 
     CHECK(channel < 4 && claim_handlers[channel] != NULL);
+    registers()->dma[channel].enable = 0;
     registers()->dma[channel].size = 0;
     registers()->dma[channel].start = 0;
     inside_irq = true;
@@ -714,6 +722,43 @@ static void test_failed_stop_retains_ownership(void) {
           && errno == EFAULT);
 }
 
+static int arm(uint32_t channel, uint16_t event) {
+    return g2_dma_arm_event((void *)0x8c000200u, (void *)0x01000000u,
+                            32, NULL, NULL, G2_DMA_TO_G2, channel, event);
+}
+
+static void test_event_transfer(void) {
+    g2_dma_status_t status;
+    test_dma_channel_t *ch = &registers()->dma[2];
+
+    CHECK(arm(0, 3) < 0 && errno == EINVAL);
+    CHECK(arm(2, 0x200) < 0 && errno == EINVAL);
+    CHECK(arm(2, ASIC_EVT_G2_DMA2) < 0 && errno == EINVAL);
+    trigger_masks[1] = 4;
+    CHECK(arm(2, 3) < 0 && errno == EBUSY && trigger_masks[1] == 4);
+    trigger_masks[1] = 0;
+    CHECK(arm(2, 3) == 0);
+    CHECK(ch->trigger_select == 6 && ch->enable == 1 && ch->start == 0);
+    CHECK(trigger_masks[0] == 8 && trigger_masks[1] == 0);
+    CHECK(arm(1, 0x101) < 0 && errno == EBUSY);
+    claim_handlers[2](ASIC_EVT_G2_DMA2, claim_data[2]);
+    CHECK(g2_dma_get_status(2, &status) == 0 && status.result == EINPROGRESS);
+    CHECK(trigger_masks[0] == 8);
+    invoke_completion(2);
+    CHECK(g2_dma_get_status(2, &status) == 0 && status.state == G2_DMA_STATE_COMPLETE);
+    CHECK(!trigger_masks[0]);
+    CHECK(arm(1, 0x101) == 0 && trigger_masks[1] == 2);
+    CHECK(!g2_dma_cancel(1) && !trigger_masks[1]);
+    CHECK(arm(2, 3) == 0);
+    ch->start = 1;
+    stop_stuck = true;
+    CHECK(g2_dma_cancel(2) < 0 && errno == EBUSY && !trigger_masks[0]);
+    CHECK(arm(1, 3) < 0 && errno == EBUSY);
+    stop_stuck = false;
+    CHECK(!g2_dma_cancel(2));
+    CHECK(arm(1, 3) == 0 && !g2_dma_cancel(1));
+}
+
 static void test_init_failure_and_shutdown(void) {
     unsigned int releases_before;
     unsigned int destroys_before;
@@ -792,6 +837,7 @@ int main(void) {
     test_callback_chaining();
     test_waiter_generations();
     test_failed_stop_retains_ownership();
+    test_event_transfer();
     test_init_failure_and_shutdown();
 
     CHECK(irq_depth == 0);
