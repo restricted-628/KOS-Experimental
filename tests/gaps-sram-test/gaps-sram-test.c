@@ -190,6 +190,23 @@ static void test_fixed_layout_and_dma_exclusion(void) {
     CHECK(gaps_sram_free(rx) == 0);
 }
 
+static void test_bba_rx_spill(void) {
+    gaps_sram_lease_t rx, tx, claimed;
+    CHECK(gaps_sram_reserve(owner, 0, 0x6000, &rx) == 0);
+    CHECK(gaps_sram_reserve(owner, 0x6000, 0x2000, &tx) == 0);
+    /* A 1500-byte frame at ring offset 0x3db8 needs this aligned G2 copy. */
+    CHECK(gaps_sram_dma_claim_address(GAPS_SRAM_PHYS_BASE + 0x3da0, 0x600,
+                                      GAPS_SRAM_DMA_OWNER_G2, &claimed) == 0);
+    CHECK(claimed == rx);
+    CHECK(gaps_sram_free(rx) < 0 && errno == EBUSY);
+    gaps_sram_dma_release(claimed, GAPS_SRAM_DMA_OWNER_G2);
+    CHECK(gaps_sram_dma_claim_address(GAPS_SRAM_PHYS_BASE + 0x5fe0, 64,
+                                      GAPS_SRAM_DMA_OWNER_G2, &claimed) < 0
+          && errno == EACCES);
+    CHECK(gaps_sram_free(rx) == 0);
+    CHECK(gaps_sram_free(tx) == 0);
+}
+
 static void test_owner_and_loader(void) {
     gaps_owner_t other = 99, stale = owner;
     gaps_sram_lease_t lease, claimed;
@@ -290,6 +307,7 @@ int main(void) {
 
     test_allocator_and_stale_handles();
     test_fixed_layout_and_dma_exclusion();
+    test_bba_rx_spill();
 
     test_owner_and_loader();
     CHECK(irq_depth == 0);

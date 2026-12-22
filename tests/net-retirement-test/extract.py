@@ -6,7 +6,8 @@ root = Path(__file__).resolve().parents[2]
 units = {
     'driver': ('kernel/arch/dreamcast/hardware/network/broadband_adapter.c', [
         'bba_global_closed', 'bba_dma_record', 'rx_reset', 'rx_finish_enq',
-        'bba_rx', 'bba_dma_cb', 'bba_link_change', 'bba_irq_hnd', 'bba_rx_process', 'bba_rx_worker', 'bba_start_link_ready',
+        'bba_rx', 'bba_rx_event', 'bba_dma_cb', 'bba_tx_reap', 'bba_can_tx', 'bba_rtx',
+        'bba_link_change', 'bba_irq_finish', 'bba_irq_hnd', 'bba_rx_process', 'bba_rx_worker', 'bba_start_link_ready',
         'bba_shutdown_context_check', 'bba_if_start', 'bba_if_stop',
         'bba_shutdown_preflight', 'bba_if_init', 'bba_if_shutdown', 'bba_tx', 'bba_if_rx_poll', 'bba_init', 'bba_shutdown']),
     'network': ('kernel/net/net_core.c', ['net_shutdown_admission_closed',

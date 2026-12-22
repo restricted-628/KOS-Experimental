@@ -8,6 +8,13 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-21 — Broadband Adapter
+
+- Track all four transmit descriptors, bound the link and descriptor wait,
+  correct the interframe gap and retry aborts through the transmit configuration register.
+- Keep logging out of the BBA interrupt handler. Allow a receive DMA copy
+  to extend into the wrap guard and defer overflow recovery until the copy ends.
+
 ## 2026-12-21 — Nonblocking UDP transmission
 
 - [Keep a game loop moving when an interface is busy](doc/manual/network.md#socket-deadlines-and-errors).

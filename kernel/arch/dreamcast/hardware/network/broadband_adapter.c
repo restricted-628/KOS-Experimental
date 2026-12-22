@@ -42,11 +42,14 @@
 #define RX_BUFFER_LEN           (0x2000 << RX_BUFFER_SHIFT)
 
 #define TX_MAX_DMA_BURST        6 /* 2^(4+n) bytes from 0-7 (16b - 2Kb) */
-#define TX_CONFIG               (TX_MAX_DMA_BURST<<8)
+#define TX_CONFIG               ((3u << 24) | (TX_MAX_DMA_BURST << 8)) /* Standard IFG */
 
 #define TX_BUFFER_OFFSET        (RX_BUFFER_LEN + 0x2000)
 #define TX_BUFFER_LEN           (0x800)
 #define TX_NB_BUFFERS           4
+#define TX_WAIT_MS              5000
+#define TX_CLEAR_ABORT          1u  /* TCR, not TSD */
+#define TX_THRESHOLD_MAX        (1536 / 32)
 
 /* This was originally set as ASIC_IRQB */
 #define BBA_ASIC_IRQ ASIC_IRQ_DEFAULT
@@ -94,6 +97,10 @@ int bba_probe(void) {
 struct {
     uint16_t  cur_rx;     /* Current Rx read ptr */
     uint16_t  cur_tx;     /* Current available Tx slot */
+    uint8_t   tx_pending; /* Submitted descriptors, in ring order */
+    uint8_t   tx_threshold; /* Early transmit threshold in 32-byte units */
+    bool      tx_retried; /* One abort retry for the oldest descriptor */
+    bool      tx_long;    /* Previous frame exceeded the queueing limit */
     uint8_t   mac[6];     /* Mac address */
 } rtl;
 
@@ -106,10 +113,10 @@ static uint32_t rtl_mem;
 /* TX buffer pointers */
 static uint32_t txdesc[TX_NB_BUFFERS];
 static gaps_sram_lease_t rx_lease = GAPS_SRAM_LEASE_INVALID;
-static gaps_sram_lease_t rx_guard_lease = GAPS_SRAM_LEASE_INVALID;
 static gaps_sram_lease_t tx_lease = GAPS_SRAM_LEASE_INVALID;
 static gaps_owner_t gaps_owner = GAPS_OWNER_INVALID;
 static atomic_int dma_used;
+static bool rx_overflow_pending;
 static uint8_t *next_dst;
 static uint8_t *next_src;
 static int next_len;
@@ -193,14 +200,6 @@ static int bba_release_sram(void) {
             return -1;
         }
     }
-    if(rx_guard_lease != GAPS_SRAM_LEASE_INVALID) {
-        if(gaps_sram_free(rx_guard_lease) == 0)
-            rx_guard_lease = GAPS_SRAM_LEASE_INVALID;
-        else {
-            dbglog(DBG_ERROR, "bba: unable to release RX guard lease\n");
-            return -1;
-        }
-    }
     if(rx_lease != GAPS_SRAM_LEASE_INVALID) {
         if(gaps_sram_free(rx_lease) == 0)
             rx_lease = GAPS_SRAM_LEASE_INVALID;
@@ -236,11 +235,9 @@ static int bba_acquire_sram(void) {
         return -1;
     bba_hw_retained = true;
 
-    /* Preserve the proven device layout. The middle 8 KiB is a wrap guard
-       for the receive ring, not an independently usable hardware bank. */
-    if(gaps_sram_reserve(gaps_owner, 0, RX_BUFFER_LEN, &rx_lease) < 0
-            || gaps_sram_reserve(gaps_owner, RX_BUFFER_LEN, 0x2000,
-                                 &rx_guard_lease) < 0
+    /* With WRAP set, the last frame may extend into the 8 KiB guard.
+       G2 must be able to claim that entire aligned copy under one lease. */
+    if(gaps_sram_reserve(gaps_owner, 0, TX_BUFFER_OFFSET, &rx_lease) < 0
             || gaps_sram_reserve(gaps_owner, TX_BUFFER_OFFSET,
                                  TX_BUFFER_LEN * TX_NB_BUFFERS,
                                  &tx_lease) < 0
@@ -393,6 +390,8 @@ static int bba_hw_init(void) {
 
     /* Initialize status vars */
     rtl.cur_tx = 0;
+    rtl.tx_pending = rtl.tx_threshold = 0;
+    rtl.tx_retried = rtl.tx_long = false;
     rtl.cur_rx = 0;
 
     /* Enable receiving broadcast and physical match packets */
@@ -424,7 +423,13 @@ static void rx_reset(void) {
         g2_write_8(NIC(RT_CHIPCMD), RT_CMD_TX_ENABLE | RT_CMD_RX_ENABLE);
 
     g2_write_32(NIC(RT_RXCONFIG), RX_CONFIG_DEFAULT | RT_RXC_APM | RT_RXC_AB);
-    g2_write_16(NIC(RT_INTRSTATUS), 0xffff);
+    /* Keep unrelated link and TX results latched. */
+    g2_write_16(NIC(RT_INTRSTATUS), RT_INT_RX_ACK | RT_INT_RX_ERR);
+    if(rx_overflow_pending) {
+        rx_overflow_pending = false;
+        g2_write_16(NIC(RT_INTRMASK), g2_read_16(NIC(RT_INTRMASK)) |
+                    RT_INT_RXBUF_OVERFLOW);
+    }
 }
 
 static int bba_hw_shutdown(void) {
@@ -546,6 +551,14 @@ static void bba_dma_cb(void *p) {
         return;
     }
 
+    if(rx_overflow_pending) {
+        /* Discard the affected record only once G2 has stopped reading it. */
+        next_len = 0;
+        dma_used = 0;
+        rx_reset();
+        return;
+    }
+
     if(next_len) {
         int length = next_len;
         uint8_t *destination = next_dst;
@@ -556,7 +569,8 @@ static void bba_dma_cb(void *p) {
                            bba_dma_cb, 0,  /* callback */
                            G2_DMA_TO_SH4,
                            0, G2_DMA_CHAN_BBA, 0) < 0) {
-            dbglog(DBG_ERROR, "bba: unable to chain RX DMA\n");
+            if(!irq_inside_int())
+                dbglog(DBG_ERROR, "bba: unable to chain RX DMA\n");
             dma_used = 0;
             rx_reset();
         }
@@ -637,7 +651,8 @@ static int rx_enq(int ring_offset, size_t pkt_size) {
     /* Do we have space for it? */
     if(rxin != rxout
        && ptr_diff(rx_pkt[rxout].rxbuff, rxbuff + rxbuff_pos, RXBSZ) < aligned_size) {
-        dbglog(DBG_WARNING, "No space in RX buffer\n");
+        if(!irq_inside_int())
+            dbglog(DBG_WARNING, "No space in RX buffer\n");
         return -1;
     }
 
@@ -657,24 +672,59 @@ static int rx_enq(int ring_offset, size_t pkt_size) {
                            rtl_mem + (ring_offset & ~0x1f), aligned_size);
 }
 
-static int bba_link_is_stable(void *d) {
-    (void)d;
-    return atomic_load(&bba_stopping) || link_stable;
+/* Called with interrupts disabled. OWN only says that the NIC copied
+   the frame into its FIFO. Keep the descriptor until the result arrives. */
+static void bba_tx_reap(void) {
+    while(rtl.tx_pending) {
+        unsigned head = (rtl.cur_tx + TX_NB_BUFFERS - rtl.tx_pending) % TX_NB_BUFFERS;
+        uint32_t status = g2_read_32(NIC(RT_TXSTATUS0 + 4 * head));
+
+        if((status & RT_TX_ABORTED) && !(status & RT_TX_STATUS_OK)) {
+            /* CLRABT retries the aborted frame. Rewriting the descriptor
+               would change its byte count and clear the status bits. */
+            if(!rtl.tx_retried && link_stable) {
+                rtl.tx_retried = true;
+                g2_write_32(NIC(RT_TXCONFIG), TX_CONFIG | TX_CLEAR_ABORT);
+            }
+            break;
+        }
+
+        if(!(status & RT_TX_HOST_OWNS) ||
+           !(status & (RT_TX_STATUS_OK | RT_TX_UNDERRUN)))
+            break;
+
+        /* TUN can be the final result even if the chip sent the frame.
+           Increase the FIFO margin on future sends without duplicating it. */
+        if((status & RT_TX_UNDERRUN) && rtl.tx_threshold < TX_THRESHOLD_MAX)
+            rtl.tx_threshold += 2;
+        --rtl.tx_pending;
+        rtl.tx_retried = false;
+    }
 }
 
 static int bba_can_tx(void *d) {
     (void)d;
+    irq_disable_scoped();
 
     if(atomic_load(&bba_stopping))
         return 1;
-    if(!(g2_read_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx)) & RT_TX_HOST_OWNS)) {
-        if(g2_read_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx)) & RT_TX_ABORTED)
-            g2_write_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx),
-                        g2_read_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx)) | 1);
+    if(!link_stable)
         return 0;
+
+    /* Also poll for completions when an interrupt was lost or coalesced. */
+    bba_tx_reap();
+    if(rtl.tx_pending == TX_NB_BUFFERS || rtl.tx_retried)
+        return 0;
+
+    /* The RTL8139C cannot queue behind a frame longer than 1792 bytes
+       until its DMA completes, even when the next slot is empty. */
+    if(rtl.tx_long && rtl.tx_pending) {
+        unsigned prev = (rtl.cur_tx + TX_NB_BUFFERS - 1) % TX_NB_BUFFERS;
+        if(!(g2_read_32(NIC(RT_TXSTATUS0 + 4 * prev)) & RT_TX_HOST_OWNS))
+            return 0;
     }
 
-    return 1;
+    return !!(g2_read_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx)) & RT_TX_HOST_OWNS);
 }
 
 /* The caller owns exactly len bytes, including for unpadded ARP frames. */
@@ -709,7 +759,9 @@ static bool bba_tx_dma(const uint8_t *pkt, int len) {
                        NULL, NULL,    /* no callback */
                        G2_DMA_TO_G2,
                        0, G2_DMA_CHAN_BBA, 0) < 0) {
-        atomic_store(&dma_used, 0);
+        irq_disable_scoped();
+        dma_used = 0;
+        bba_rx();
         return false;
     }
 
@@ -723,40 +775,23 @@ static bool bba_tx_dma(const uint8_t *pkt, int len) {
     dma_used = 0;
 
     /* Drain any queued RX packets received during TX transfer. */
-    if(!(g2_read_8(NIC(RT_CHIPCMD)) & RT_CMD_RX_BUF_EMPTY))
-        bba_rx();
+    bba_rx();
 
     return true;
 }
 
 /* Transmit a single packet */
-static int bba_rtx(const uint8_t *pkt, int len, int wait)
-{
-    if(atomic_load(&bba_stopping)) {
-        errno = ENETDOWN;
-        return BBA_TX_ERROR;
-    }
+static int bba_rtx(const uint8_t *pkt, int len, int wait) {
     if(wait == BBA_TX_WAIT) {
         assert(!irq_inside_int());
-
-        if(!link_stable)
-            thd_poll(bba_link_is_stable, &link_stable, 0);
-    } else if(!link_stable) {
+        if(!thd_poll(bba_can_tx, NULL, TX_WAIT_MS)) {
+            /* Leave the ring and all GAPS leases intact for late completion. */
+            errno = ETIMEDOUT;
+            return BBA_TX_ERROR;
+        }
+    }
+    else if(!bba_can_tx(NULL))
         return BBA_TX_AGAIN;
-    }
-
-    if(atomic_load(&bba_stopping)) {
-        errno = ENETDOWN;
-        return BBA_TX_ERROR;
-    }
-
-    /* Wait till it's clear to transmit */
-    if(wait == BBA_TX_WAIT) {
-        thd_poll(bba_can_tx, NULL, 0);
-    }
-    else if(!(g2_read_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx)) & RT_TX_HOST_OWNS)) {
-        return BBA_TX_AGAIN;
-    }
 
     if(atomic_load(&bba_stopping)) {
         errno = ENETDOWN;
@@ -779,10 +814,17 @@ static int bba_rtx(const uint8_t *pkt, int len, int wait)
         len = 60;
     }
 
-    /* Transmit from the current TX buffer */
-    g2_write_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx), len);
-
-    /* Go to the next TX buffer */
+    /* Stop or link loss can race the copy. Publish the descriptor and
+       update both ring cursors together with respect to the TX interrupt. */
+    irq_disable_scoped();
+    if(atomic_load(&bba_stopping) || !link_stable) {
+        errno = ENETDOWN;
+        return BBA_TX_ERROR;
+    }
+    g2_write_32(NIC(RT_TXSTATUS0 + 4 * rtl.cur_tx),
+                ((uint32_t)rtl.tx_threshold << 16) | (uint32_t)len);
+    rtl.tx_long = len > 1792;
+    ++rtl.tx_pending;
     rtl.cur_tx = (rtl.cur_tx + 1) % TX_NB_BUFFERS;
 
     return BBA_TX_OK;
@@ -849,7 +891,7 @@ static void bba_rx_worker(void *dummy) {
 
 static void bba_rx_inner(void) {
     uint32_t rx_status;
-    size_t pkt_size, ring_offset;
+    size_t ring_offset;
 
     while(!atomic_load(&bba_stopping)
             && !(g2_read_8(NIC(RT_CHIPCMD)) & RT_CMD_RX_BUF_EMPTY)) {
@@ -857,16 +899,16 @@ static void bba_rx_inner(void) {
         ring_offset = rtl.cur_rx % RX_BUFFER_LEN;
         rx_status = g2_read_32(rtl_mem + ring_offset);
         rx_size = (rx_status >> 16) & 0xffff;
-        pkt_size = rx_size - 4;
 
         if(rx_size == 0xfff0) {
-            dbglog(DBG_KDEBUG, "bba: early receive triggered\n");
+            if(!irq_inside_int())
+                dbglog(DBG_KDEBUG, "bba: early receive triggered\n");
             break;
         }
 
-        if((rx_status & 1) && (pkt_size <= 1514)) {
-            /* Add it to the rx queue */
-            int res = rx_enq(ring_offset + 4, pkt_size);
+        /* Reported length includes the four-byte FCS. */
+        if((rx_status & RT_RX_STATUS_OK) && rx_size >= 64 && rx_size <= 1518) {
+            int res = rx_enq(ring_offset + 4, rx_size - 4);
 
             if(!res)
                 break;  /* will be finished in the dma callback */
@@ -874,11 +916,8 @@ static void bba_rx_inner(void) {
                 rx_finish_enq(res);
         }
         else {
-            if(!(rx_status & 1)) {
-                dbglog(DBG_KDEBUG, "bba: frame receive error, status is %08lx; skipping\n", rx_status);
-            }
-
-            dbglog(DBG_KDEBUG, "bba: bogus packet receive detected; skipping packet\n");
+            if(!irq_inside_int())
+                dbglog(DBG_KDEBUG, "bba: invalid RX record %08lx\n", rx_status);
             rx_reset();
             break;
         }
@@ -889,9 +928,37 @@ static void bba_rx(void) {
     irq_disable_scoped();
     if(atomic_load(&bba_stopping))
         return;
+    if(dma_used)
+        return;
+    if(rx_overflow_pending) {
+        rx_reset();
+        return;
+    }
     ++rx_users;
     bba_rx_inner();
     --rx_users;
+}
+
+/* IRQ and polled input share the same record and G2 channel. Keep an
+   overflow latched but masked while a copy still owns the ring. */
+static void bba_rx_event(uint16_t intr) {
+    if((intr & RT_INT_RXBUF_OVERFLOW) && !atomic_load(&bba_stopping)) {
+        if(!dma_used) {
+            rx_reset();
+            return;
+        }
+        if(!rx_overflow_pending) {
+            rx_overflow_pending = true;
+            g2_write_16(NIC(RT_INTRMASK), g2_read_16(NIC(RT_INTRMASK)) &
+                        ~RT_INT_RXBUF_OVERFLOW);
+        }
+        intr &= ~RT_INT_RXBUF_OVERFLOW;
+    }
+    else
+        bba_rx();
+
+    if(intr & RT_INT_RX_ACK)
+        g2_write_16(NIC(RT_INTRSTATUS), intr & RT_INT_RX_ACK);
 }
 
 static void bba_link_change(void) {
@@ -907,13 +974,15 @@ static void bba_link_change(void) {
     // Is our link there?
     if(g2_read_16(NIC(RT_MII_BMSR)) & RT_MII_LINK) {
         // We must have just finished an auto-negotiation.
-        dbglog(DBG_INFO, "bba: link stable\n");
+        if(!irq_inside_int())
+            dbglog(DBG_INFO, "bba: link stable\n");
 
         // The link is back.
         link_stable = true;
     }
     else {
-        dbglog(DBG_INFO, "bba: link lost\n");
+        if(!irq_inside_int())
+            dbglog(DBG_INFO, "bba: link lost\n");
 
         // Do an auto-negotiation.
         g2_write_16(NIC(RT_MII_BMCR),
@@ -926,56 +995,52 @@ static void bba_link_change(void) {
     }
 }
 
-/* Ethernet IRQ handler */
-static void bba_irq_hnd(uint32_t code, void *data) {
-    int intr, hnd;
+static inline uint32_t bba_external_status(void) {
+    return *(volatile uint32_t *)ASIC_ACK_B;
+}
 
+/* Holly external IRQs are level-sensitive. Finish the device acknowledge
+   with two ISTEXT reads after deassertion. A new cause can keep the level
+   high, so briefly mask the RTL instead of spinning in the IRQ handler. */
+static void bba_irq_finish(void) {
+    const uint32_t pci = 1u << (ASIC_EVT_EXP_PCI & 31);
+    uint16_t mask = 0;
+
+    for(unsigned i = 0; i < 3; ++i) {
+        if(!(bba_external_status() & pci))
+            break;
+        if(i == 1) {
+            mask = g2_read_16(NIC(RT_INTRMASK));
+            g2_write_16(NIC(RT_INTRMASK), 0);
+            (void)g2_read_16(NIC(RT_INTRMASK));
+        }
+    }
+    (void)bba_external_status();
+    (void)bba_external_status();
+    if(mask)
+        g2_write_16(NIC(RT_INTRMASK), mask);
+}
+
+/* Never call printf-backed dbglog in hard IRQ context. The interrupt
+   can preempt a thread that already owns the output stream. */
+static void bba_irq_hnd(uint32_t code, void *data) {
     (void)code;
     (void)data;
 
-    /* Acknowledge 8193 interrupt, except RX ACK bits. We'll handle
-       those in the RX int handler. */
-    intr = g2_read_16(NIC(RT_INTRSTATUS));
-    g2_write_16(NIC(RT_INTRSTATUS), intr & ~RT_INT_RX_ACK);
+    uint16_t intr = g2_read_16(NIC(RT_INTRSTATUS));
+    if(intr & ~RT_INT_RX_ACK)
+        g2_write_16(NIC(RT_INTRSTATUS), intr & ~RT_INT_RX_ACK);
 
-    /* Do processing */
-    hnd = 0;
+    if(intr & RT_INT_RX_ACK)
+        bba_rx_event(intr);
 
-    if(intr & RT_INT_RX_ACK) {
-
-        if(!dma_used) {
-            bba_rx();
-        }
-
-        /* so that the irq is not called again and again */
-        g2_write_16(NIC(RT_INTRSTATUS), RT_INT_RX_ACK);
-
-        hnd = 1;
-    }
-
-    if(intr & RT_INT_TX_OK) {
-        hnd = 1;
-    }
-
-    if(intr & RT_INT_LINK_CHANGE) {
+    if(intr & RT_INT_LINK_CHANGE)
         bba_link_change();
-        hnd = 1;
-    }
 
-    if(intr & RT_INT_RXBUF_OVERFLOW) {
-        dbglog(DBG_KDEBUG, "bba: RX overrun\n");
-        rx_reset();
-        hnd = 1;
-    }
+    if((intr & (RT_INT_TX_OK | RT_INT_TX_ERR)) && !atomic_load(&bba_stopping))
+        bba_tx_reap();
 
-    // DMA complete ? doesn't look like, then what ? anyway, ignore it for now ...
-    if(intr == 0) {
-        hnd = 1;
-    }
-
-    if(!hnd) {
-        dbglog(DBG_KDEBUG, "bba: spurious interrupt, status is %08x\n", intr);
-    }
+    bba_irq_finish();
 }
 
 /****************************************************************************/
@@ -1133,6 +1198,8 @@ static int bba_if_start(netif_t *self) {
     bba_stage = BBA_RUNNING;
     bba_if.flags |= NETIF_RUNNING;
     atomic_store(&bba_stopping, false);
+    if(rx_overflow_pending)
+        rx_reset();
     bba_lifecycle_busy = false;
     irq_restore(sr);
     return 0;
@@ -1248,10 +1315,14 @@ static int bba_if_rx_poll(netif_t *self) {
     ++rx_users;
     irq_restore(sr);
 
-    int intr = g2_read_16(NIC(RT_INTRSTATUS));
-    if(intr & RT_INT_RX_ACK) {
-        bba_rx();
-        g2_write_16(NIC(RT_INTRSTATUS), RT_INT_RX_ACK);
+    if(g2_read_16(NIC(RT_INTRSTATUS)) & RT_INT_RX_ACK) {
+        /* An IRQ may already have consumed the sampled event. */
+        irq_disable_scoped();
+        uint16_t intr = g2_read_16(NIC(RT_INTRSTATUS));
+        if(intr & RT_INT_RX_ACK) {
+            bba_rx_event(intr);
+            bba_irq_finish();
+        }
     }
 
     bba_rx_process();

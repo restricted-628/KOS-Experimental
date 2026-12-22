@@ -177,9 +177,10 @@ Three lifetimes are distinct:
 | DMA claim | Engine start through retirement | Serializes G1/G2 transfers across the entire window and prevents freeing the active lease |
 
 A NETWORK owner must also coordinate the NIC's autonomous RX/TX accesses.
-The DMA claim is not a NIC fence. The current BBA driver reserves all SRAM for
-its RX ring, wrap guard and TX buffers; applications must not borrow those
-addresses for independent staging. Allowing owner-authorized G1 does not add
+The DMA claim is not a NIC fence. The BBA driver reserves the 16 KiB RX ring
+and 8 KiB wrap guard under one lease so a single aligned G2 copy can span the
+end of the ring. A separate lease covers four 2 KiB TX buffers. Applications
+must not borrow these addresses for independent staging. Allowing owner-authorized G1 does not add
 a disc-to-network packet API or make concurrent buffer reuse safe.
 
 ### Lifecycle and migration
