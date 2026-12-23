@@ -16,6 +16,9 @@ Prepare the static parts of a draw at load time. At frame time, update only valu
 
 [SH4DER](../../addons/libsh4der/README.md) supplies effect calculations and adapters. Keep ownership of the scene, storage and pass sequence in the application. Check matrix-register preservation before mixing an effect with code that relies on a live XMTRX value.
 
+[HACC](../../addons/libhacc/README.md) compiles blend programs for direct
+opaque and translucent lists. Use its quad emitter inside a KOS scene.
+
 Start with [camera matrices](../../examples/dreamcast/basic/camera-matrices), [collision](../../examples/dreamcast/basic/collision) and [animation playback](../../examples/dreamcast/basic/animation-playback). Then test the [geometry contract](../../examples/dreamcast/pvr/geometry_contract), [material recipes](../../examples/dreamcast/pvr/material_recipes) and [SH4DER scene](../../examples/dreamcast/pvr/sh4der_scene).
 
 **Common lookups**

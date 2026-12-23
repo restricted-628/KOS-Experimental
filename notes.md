@@ -955,6 +955,10 @@ contents, not the original physical layout.
 
 ## D22 — SH4DER/SH4DOW integration and strip partition default
 
+**HACC, 2026-12-22:** Pin the optional HACC header library. Use the fork's
+SH4DER and KOSMOS Maths headers and single SH4ZAM provider. KOS retains scene
+ownership. Keep the MMU-specific store-queue debug option local to consumers.
+
 **Transfer integration, 2026-12-12:** Use caller-owned batches over KOS
 requests, not a second DMA or scene owner. Schedule whole surfaces between
 scenes; keep sparse sampling available without a full copy. A deadline

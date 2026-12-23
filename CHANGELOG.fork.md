@@ -8,6 +8,11 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-22 — HACC blend programs
+
+- Added optional [HACC headers](addons/libhacc/README.md) and per-object
+  flags for direct-list rendering with and without the MMU.
+
 ## 2026-12-21 — Network links
 
 - The BBA can stage large nonblocking frames for asynchronous G2 DMA.

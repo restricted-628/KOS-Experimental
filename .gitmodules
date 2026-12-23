@@ -7,3 +7,6 @@
 [submodule "addons/liblz4/upstream"]
 	path = addons/libLZ4/upstream
 	url = https://github.com/lz4/lz4.git
+[submodule "addons/libhacc/upstream"]
+	path = addons/libhacc/upstream
+	url = https://github.com/JiltedValkyrie/HACC.git
