@@ -424,6 +424,7 @@ static int pvr_start_ta_rendering(void) {
         else {
             pvr_state.curr_output.background_skip = 0;
             pvr_state.curr_output.pack = pvr_state.next_output.pack;
+            pvr_state.curr_output.no_dither = pvr_state.next_output.no_dither;
             pvr_state.curr_output.alpha_threshold = pvr_state.next_output.alpha_threshold;
             pvr_state.curr_output.defer_flip = pvr_state.next_output.defer_flip;
             pvr_state.curr_output.filter = pvr_state.next_output.filter;
@@ -512,6 +513,7 @@ static int begin_scene(void) {
     pvr_state.next_to_texture = 0;
     pvr_state.next_output.defer_flip = false;
     pvr_state.next_output.pack = 0;
+    pvr_state.next_output.no_dither = false;
     pvr_state.next_output.filter = false;
     pvr_state.next_output.background_skip = 0;
     pvr_state.next_interval = pvr_state.interval;
@@ -947,10 +949,33 @@ int pvr_scene_set_region(const pvr_user_clip_t *tiles, bool defer_flip) {
     return 0;
 }
 
+int pvr_scene_begin_rtt_rgb565(pvr_ptr_t target, uint32_t width, uint32_t height,
+                               uint32_t stride, unsigned columns, unsigned rows) {
+    if(!columns || !rows) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(pvr_scene_begin_rtt(target, width, height, stride) < 0)
+        return -1;
+
+    /* The allocation may have padding beyond the last rendered tile.
+       Conversely a caller can omit guard rows from the tile window. */
+    if(columns < (width + 31u) / 32u)
+        width = columns * 32u;
+    if(rows < (height + 31u) / 32u)
+        height = rows * 32u;
+    pvr_state.window.right = (width - 1u) / (pvr_state.fsaa ? 16u : 32u);
+    pvr_state.window.bottom = (height - 1u) / 32u;
+    pvr_state.next_output.pack = 1; /* RGB565 */
+    pvr_state.next_output.no_dither = true;
+    return 0;
+}
+
 int pvr_scene_set_filter(bool dither, uint8_t outer, uint8_t center) {
     if(output_editable() < 0)
         return -1;
     pvr_state.next_output.filter = true;
+    pvr_state.next_output.no_dither = false;
     pvr_state.next_output.dither = dither;
     pvr_state.next_output.taps = outer | ((uint16_t)center << 8);
     return 0;

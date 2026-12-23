@@ -68,7 +68,7 @@ static void reap_removed_handlers(void) {
 
 void pvr_event_init(void) {
     TAILQ_INIT(&handlers);
-    next_handler_id = 0;
+    /* Stale observer handles must not remove new handlers after reinit. */
     dispatch_depth = 0;
 }
 

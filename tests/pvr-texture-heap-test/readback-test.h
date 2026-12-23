@@ -1,6 +1,7 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
    Device boundary for the real readback owner, heap and surface layout. */
+#define PVR_RAM_BASE_32_P0 0x05000000u
 #define PVR_RAM_BASE_64_P0 0x04000000u
 #define HW_MEMSIZE 0x01000000u
 #define MEM_AREA_CACHE_MASK ((uintptr_t)0x1fffffffu)
@@ -54,6 +55,11 @@ static int asic_evt_release(asic_evt_claim_t token) {
     --held;
     return 0;
 }
+static unsigned writebacks;
+static void dcache_wback_range(uintptr_t base, size_t bytes) {
+    assert(pvr_state.readback_busy && base == 0x8c100000 && bytes == 32);
+    ++writebacks;
+}
 static void dcache_inval_range(uintptr_t base, size_t bytes) {
     assert(pvr_state.readback_busy && base == 0x8c100000 && bytes && !(bytes & 31));
     ++cache_ops;
@@ -61,7 +67,8 @@ static void dcache_inval_range(uintptr_t base, size_t bytes) {
 enum { PM_RGB555, PM_RGB565 };
 static struct { int pm, height; } display = { PM_RGB565, 80 }, *vid_mode = &display;
 static _Alignas(32) uint32_t framebuffer[8192], staging[4096];
-#define PVR_RAM_BASE ((uintptr_t)framebuffer)
+#define PVR_RAM_BASE (PVR_RAM_INT_BASE + 0x1000000u)
+#define RB_FRAME(addr) ((uintptr_t)framebuffer + ((addr) - PVR_RAM_BASE))
 #define RB_STAGING(ptr) staging
 static unsigned bursts, drained, fail_burst;
 static uint32_t *sq_lock(void *dst) {
@@ -164,6 +171,24 @@ static void check_readback(void) {
     assert(pvr_readback_begin(&s->surface, NULL, (void *)0xac100000, n, &id) < 0);
     assert(pvr_readback_begin(&s->surface, NULL, dst, n - 32, &id) < 0);
 
+    pvr_ptr_t fb = (pvr_ptr_t)(PVR_RAM_BASE + 32);
+    assert(pvr_vram_dma_begin(fb, dst, 0, false, &id) < 0);
+    assert(pvr_vram_dma_begin((pvr_ptr_t)(PVR_RAM_BASE + 0x7fffe0), dst, 64, false, &id) < 0);
+    assert(!pvr_vram_dma_begin(fb, dst, 32, true, &id));
+    assert(RB_REG(PDSTAP) == 0x05000020 && !RB_REG(PDDIR) && writebacks == 1);
+    assert(pvr_vram_dma_begin(fb, dst, 32, false, &id) < 0 && errno == EBUSY);
+    RB_REG(PDST) = 0;
+    assert(!pvr_readback_poll(id) && held);
+    event_fn(PD_END, NULL);
+    assert(pvr_readback_poll(id) == 1 && !held && !cache_ops);
+    assert(!pvr_vram_dma_begin(fb, dst, 32, false, &id));
+    assert(RB_REG(PDSTAP) == 0x05000020 && RB_REG(PDDIR) == 1);
+    event_fn(PD_ADDR, NULL);
+    assert(!pvr_readback_poll(id) && held);
+    RB_REG(PDST) = 0;
+    assert(pvr_readback_poll(id) < 0 && errno == EIO && cache_ops == 2);
+    cache_ops = 0;
+    id = 0;
     pvr_state.strip_lines = 64;
     assert(pvr_texture_heap_readback_begin(&heap, h, dst, n, &id) < 0 && errno == ENOTSUP);
     assert(!held && !s->pinned && !pvr_state.readback_busy);

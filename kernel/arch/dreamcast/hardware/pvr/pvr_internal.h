@@ -167,7 +167,7 @@ typedef struct {
 /* A registration may overlap the preceding render. Only register values
    that need restoration survive after the renderer starts. */
 typedef struct pvr_scene_output {
-    bool defer_flip, filter;
+    bool defer_flip, filter, no_dither;
     uint8_t background_skip;
     bool dither;
     uint16_t taps;

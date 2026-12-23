@@ -11,6 +11,18 @@ __BEGIN_DECLS
 /** One outstanding VRAM-to-RAM transfer, independent of a render ticket. */
 typedef uint64_t pvr_readback_id_t;
 
+/** \brief Copy an exclusive, retired VRAM range using the readback engine.
+
+    Supply a P2 address in the first 8 MiB of either VRAM aperture and a
+    canonical P1 RAM buffer. Set upload for RAM to VRAM. Both addresses and
+    the nonzero byte count must be 32-byte aligned. The caller owns the
+    entire range including any row padding. Do not use with a movable heap
+    allocation. The same thread, exclusion and final pvr_readback_poll()
+    requirements as pvr_readback_begin() apply in both directions.
+*/
+int pvr_vram_dma_begin(pvr_ptr_t vram, void *ram, size_t bytes, bool upload,
+                       pvr_readback_id_t *id);
+
 /** Begin a full, raw surface readback through Holly PVR-DMA on Dreamcast.
     Supply the last writing RTT ticket (must match the surface and have reached
     COMPLETE), or NULL only for a non-rendered, already retired source.

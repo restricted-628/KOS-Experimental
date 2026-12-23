@@ -342,6 +342,10 @@ void pvr_int_handler(uint32_t code, void *data) {
             dbglog(DBG_SOURCE(PVR_RENDER_DBG), "pvr_irq: ASIC_EVT_PVR_STRIP_HALT\n");
             break;
 
+        case ASIC_EVT_PVR_PARAM_OUTOFMEM:
+            fault = PVR_FAULT_PARAM_OUT_OF_MEMORY;
+            break;
+
         case ASIC_EVT_PVR_OPB_OUTOFMEM:
             fault = PVR_FAULT_OPB_OUT_OF_MEMORY;
             dbglog(DBG_SOURCE(PVR_RENDER_DBG), "pvr_irq: ASIC_EVT_PVR_OPB_OUTOFMEM\n"

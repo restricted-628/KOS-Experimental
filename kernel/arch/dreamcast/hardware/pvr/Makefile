@@ -42,3 +42,6 @@ pvr_texture.o pvr_texture_layout.o pvr_texture_request.o: pvr_texture_vq.h
 pvr_buffers.o pvr_multipass_layout.o: pvr_multipass_layout.h
 video_mode.o: video_mode_internal.h
 video_raster.o: video_raster_internal.h
+
+# All users of pvr_state must agree on the layout, including nested snapshots.
+$(filter-out pvr_send_to_ta.o,$(OBJS)): pvr_internal.h ../../include/dc/pvr/pvr_misc.h

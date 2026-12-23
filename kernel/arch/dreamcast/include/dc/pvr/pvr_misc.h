@@ -231,6 +231,16 @@ int pvr_scene_set_background_texture(const pvr_poly_cxt_t *context,
     flip. RTT cannot request a deferred flip. */
 int pvr_scene_set_region(const pvr_user_clip_t *tiles, bool defer_flip);
 
+/** \brief Start a sized RGB565 texture scene without dithering.
+
+    Same target requirements as pvr_scene_begin_rtt(). Limit tile processing
+    to the target or to the supplied smaller origin-based tile window.
+    Dimensions are in 32-pixel tiles. Both must be positive. Returns zero
+    on success or -1 without opening a scene. The driver restores the previous
+    output state at render completion. */
+int pvr_scene_begin_rtt_rgb565(pvr_ptr_t target, uint32_t width, uint32_t height,
+                               uint32_t stride, unsigned columns, unsigned rows);
+
 /** \brief Override dithering and vertical filter taps for this render only.
     The outer tap controls lines 0 and 2. The center tap controls line 1.
     The hardware default pair is 64 and 128. Avoid changing the video
@@ -386,8 +396,12 @@ typedef enum pvr_fault {
     PVR_FAULT_TA_INPUT_ERROR    = 1u << 3,
     PVR_FAULT_TA_INPUT_OVERFLOW = 1u << 4,
     PVR_FAULT_DMA_INCOMPLETE    = 1u << 5,
-    PVR_FAULT_ALL               = (1u << 6) - 1u
+    PVR_FAULT_PARAM_OUT_OF_MEMORY = 1u << 6,
+    PVR_FAULT_ALL               = (1u << 7) - 1u
 } pvr_fault_t;
+
+/** \brief Read the core and system bus revisions. Either result may be NULL. */
+void pvr_get_revisions(uint32_t *core, uint32_t *bus);
 
 /** \brief Persistent details for the latest PVR fault.
 
@@ -400,7 +414,8 @@ typedef struct pvr_fault_status {
     uint32_t mask;                 /**< \brief Currently latched fault flags. */
     pvr_fault_t last_fault;        /**< \brief Most recently observed fault. */
     uint32_t last_event;           /**< \brief Raw ASIC event code, if applicable. */
-    uint32_t counts[6];            /**< \brief Count for fault bits 0 through 5. */
+    uint32_t counts[7];            /**< \brief Count for fault bits 0 through 6. */
+    uint32_t opb_initial;          /**< \brief Initial spare block position in bytes. */
     uint32_t opb_start;            /**< \brief TA object-pointer-buffer start. */
     uint32_t opb_end;              /**< \brief TA object-pointer-buffer end. */
     uint32_t opb_position;         /**< \brief TA object-pointer-buffer position. */

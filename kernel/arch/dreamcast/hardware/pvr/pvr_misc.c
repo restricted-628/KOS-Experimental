@@ -271,6 +271,7 @@ void pvr_fault_record(pvr_fault_t fault, uint32_t event) {
     pvr_state.fault_status.last_fault = fault;
     pvr_state.fault_status.last_event = event;
     ++pvr_state.fault_status.counts[index];
+    pvr_state.fault_status.opb_initial = PVR_GET(PVR_TA_OPB_INIT);
     pvr_state.fault_status.opb_start = PVR_GET(PVR_TA_OPB_START);
     pvr_state.fault_status.opb_end = PVR_GET(PVR_TA_OPB_END);
     pvr_state.fault_status.opb_position = PVR_GET(PVR_TA_OPB_POS) << 2;
@@ -280,6 +281,13 @@ void pvr_fault_record(pvr_fault_t fault, uint32_t event) {
     ++pvr_state.status_sequence;
 
     irq_restore(old_irq);
+}
+
+void pvr_get_revisions(uint32_t *core, uint32_t *bus) {
+    if(core)
+        *core = PVR_GET(PVR_REVISION);
+    if(bus)
+        *bus = *(volatile const uint32_t *)0xa05f689c; /* SB_SBREV */
 }
 
 int pvr_get_pipeline_status(pvr_pipeline_status_t *status) {
@@ -644,6 +652,8 @@ void pvr_begin_queued_render(void) {
         uint32_t desired = pvr_state.curr_output.pack;
         if(desired || pack_mode >= FB_PACK_MODE_RGB888) {
             uint32_t mask = FB_PACK_MODE_MASK;
+            if(pvr_state.curr_output.no_dither)
+                mask |= PVR_FB_CFG_2_DITHER;
             if(desired == 3u) {
                 mask |= GENMASK(23, 16);
                 desired |= (uint32_t)pvr_state.curr_output.alpha_threshold << 16;

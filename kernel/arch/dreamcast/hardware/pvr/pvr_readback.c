@@ -20,6 +20,7 @@
 
 #define RB_REG(addr) (*(volatile uint32_t *)(addr))
 #define RB_STAGING(ptr) (ptr)
+#define RB_FRAME(addr) (addr)
 #endif
 
 #define PDSTAP  0xa05f7c00u
@@ -46,6 +47,7 @@ static struct {
     pvr_texture_heap_slot_t *slot;
     uintptr_t dst;
     size_t bytes;
+    bool upload;
     volatile bool ended, failed;
 } transfer;
 
@@ -179,7 +181,7 @@ int pvr_framebuffer_capture(const pvr_txr_surface_t *surface,
     /* Read the linear 32-bit scanout aperture. Only the separate texture
        uses the bank-interleaved 64-bit aperture. Keep interrupts enabled. */
     uint32_t *stage = RB_STAGING(scratch);
-    const volatile uint32_t *src = (const volatile uint32_t *)frame;
+    const volatile uint32_t *src = (const volatile uint32_t *)RB_FRAME(frame);
     int result = 0;
     for(size_t offset = 0; offset < bytes; offset += block) {
         size_t n = bytes - offset < block ? bytes - offset : block;
@@ -209,10 +211,8 @@ int pvr_framebuffer_capture(const pvr_txr_surface_t *surface,
     return result;
 }
 
-static int start(const pvr_txr_surface_t *surface, const pvr_render_ticket_t *writer,
-                 pvr_texture_heap_slot_t *slot, void *dst, size_t bytes,
-                 pvr_readback_id_t *id) {
-    pvr_ptr_t sampling;
+static int start_range(pvr_ptr_t vram, void *dst, size_t bytes, bool upload,
+                       pvr_texture_heap_slot_t *slot, pvr_readback_id_t *id) {
     uintptr_t destination = (uintptr_t)dst;
     uintptr_t physical = destination & MEM_AREA_CACHE_MASK;
 
@@ -220,8 +220,7 @@ static int start(const pvr_txr_surface_t *surface, const pvr_render_ticket_t *wr
         return refuse(EPERM);
     if(KOS_PLATFORM_IS_NAOMI)
         return refuse(ENOTSUP);
-    if(!surface || !id || !bytes || bytes != surface->byte_size ||
-       ((destination | bytes | (uintptr_t)surface->vram) & 31u))
+    if(!id || !bytes || ((destination | bytes | (uintptr_t)vram) & 31u))
         return refuse(EINVAL);
     if((destination & ~MEM_AREA_CACHE_MASK) != MEM_AREA_P1_BASE ||
        !dc_dma_main_ram_contains(physical, bytes, HW_MEMSIZE, false))
@@ -229,32 +228,25 @@ static int start(const pvr_txr_surface_t *surface, const pvr_render_ticket_t *wr
     uintptr_t id_addr = (uintptr_t)id & MEM_AREA_CACHE_MASK;
     if(id_addr < physical + bytes && physical < id_addr + sizeof(*id))
         return refuse(EINVAL);
-    if(pvr_txr_surface_get_texture_address(surface, &sampling) < 0)
-        return -1;
-    /* Sampling can be biased for small VQ codebooks. Only copy storage. */
-    uintptr_t offset = (uintptr_t)surface->vram - PVR_RAM_INT_BASE;
+    uintptr_t offset = (uintptr_t)vram - PVR_RAM_INT_BASE;
+    uintptr_t aperture = PVR_RAM_BASE_64_P0;
+    if(offset >= 0x800000u) {
+        offset = (uintptr_t)vram - PVR_RAM_BASE;
+        aperture = PVR_RAM_BASE_32_P0;
+    }
     if(offset >= 0x800000u || bytes > 0x800000u - offset)
         return refuse(ERANGE);
-    if(writer) {
-        pvr_render_stage_t stage;
-        if(!writer->to_texture || writer->target != surface->vram ||
-           !writer->width || !writer->height || writer->width > surface->width ||
-           writer->height > surface->height || writer->stride != surface->width ||
-           surface->mipmapped || (surface->layout != PVR_TXR_SURFACE_LINEAR &&
-                                  surface->layout != PVR_TXR_SURFACE_STRIDE))
-            return refuse(EINVAL);
-        if(pvr_render_ticket_get_stage(writer, &stage) < 0)
-            return -1;
-        if(stage < PVR_RENDER_STAGE_COMPLETE)
-            return refuse(EAGAIN);
-    }
     if(reserve(false) < 0)
         return -1;
 
     /* Entire cache lines are lent. Keep potentially long cache operations
        outside the IRQ-off sections, with admission closed. */
-    dcache_inval_range(destination, bytes);
+    if(upload)
+        dcache_wback_range(destination, bytes);
+    else
+        dcache_inval_range(destination, bytes);
     irq_disable_scoped();
+    transfer.upload = upload;
     transfer.slot = slot;
     transfer.dst = destination;
     transfer.bytes = bytes;
@@ -269,15 +261,45 @@ static int start(const pvr_txr_surface_t *surface, const pvr_render_ticket_t *wr
     transfer.ended = transfer.failed = false;
     /* Key, first and last inclusive MiB of canonical system RAM. */
     RB_REG(PDAPRO) = 0x67024040u + (HW_MEMSIZE >> 20) - 1u;
-    RB_REG(PDSTAP) = PVR_RAM_BASE_64_P0 + offset;
+    RB_REG(PDSTAP) = aperture + offset;
     RB_REG(PDSTAR) = physical;
     RB_REG(PDLEN) = bytes;
-    RB_REG(PDDIR) = 1;
+    RB_REG(PDDIR) = !upload;
     RB_REG(PDTSEL) = 0;
     RB_REG(PDEN) = 1;
     RB_REG(PDST) = 1;
     *id = transfer.id;
     return 0;
+}
+
+int pvr_vram_dma_begin(pvr_ptr_t vram, void *ram, size_t bytes, bool upload,
+                       pvr_readback_id_t *id) {
+    return start_range(vram, ram, bytes, upload, NULL, id);
+}
+
+static int start(const pvr_txr_surface_t *surface, const pvr_render_ticket_t *writer,
+                 pvr_texture_heap_slot_t *slot, void *dst, size_t bytes,
+                 pvr_readback_id_t *id) {
+    pvr_ptr_t sampling;
+    if(!surface || bytes != surface->byte_size)
+        return refuse(EINVAL);
+    if(pvr_txr_surface_get_texture_address(surface, &sampling) < 0)
+        return -1;
+    if(writer) {
+        pvr_render_stage_t stage;
+        if(!writer->to_texture || writer->target != surface->vram ||
+           !writer->width || !writer->height || writer->width > surface->width ||
+           writer->height > surface->height || writer->stride != surface->width ||
+           surface->mipmapped || (surface->layout != PVR_TXR_SURFACE_LINEAR &&
+                                  surface->layout != PVR_TXR_SURFACE_STRIDE))
+            return refuse(EINVAL);
+        if(pvr_render_ticket_get_stage(writer, &stage) < 0)
+            return -1;
+        if(stage < PVR_RENDER_STAGE_COMPLETE)
+            return refuse(EAGAIN);
+    }
+    /* Small VQ codebooks may bias sampling. Only copy actual storage. */
+    return start_range(surface->vram, dst, bytes, false, slot, id);
 }
 
 int pvr_readback_begin(const pvr_txr_surface_t *surface,
@@ -322,7 +344,8 @@ int pvr_readback_poll(pvr_readback_id_t id) {
         failed = transfer.failed;
         transfer.id = 0;
     }
-    dcache_inval_range(transfer.dst, transfer.bytes);
+    if(!transfer.upload)
+        dcache_inval_range(transfer.dst, transfer.bytes);
     irq_disable_scoped();
     if(transfer.slot) {
         transfer.slot->reading = false;

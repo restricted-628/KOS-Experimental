@@ -359,7 +359,9 @@ static int pvr_init_common(const pvr_init_params_t *params,
     asic_evt_enable(ASIC_EVT_PVR_ISP_OUTOFMEM, ASIC_IRQ_DEFAULT);
     asic_evt_set_handler(ASIC_EVT_PVR_STRIP_HALT, pvr_int_handler, NULL);
     asic_evt_enable(ASIC_EVT_PVR_STRIP_HALT, ASIC_IRQ_DEFAULT);
+    asic_evt_set_handler(ASIC_EVT_PVR_PARAM_OUTOFMEM, pvr_int_handler, NULL);
     asic_evt_set_handler(ASIC_EVT_PVR_OPB_OUTOFMEM, pvr_int_handler, NULL);
+    asic_evt_enable(ASIC_EVT_PVR_PARAM_OUTOFMEM, ASIC_IRQ_DEFAULT);
     asic_evt_enable(ASIC_EVT_PVR_OPB_OUTOFMEM, ASIC_IRQ_DEFAULT);
     asic_evt_set_handler(ASIC_EVT_PVR_TA_INPUT_ERR, pvr_int_handler, NULL);
     asic_evt_enable(ASIC_EVT_PVR_TA_INPUT_ERR, ASIC_IRQ_DEFAULT);
@@ -490,7 +492,9 @@ int pvr_shutdown(void) {
     asic_evt_remove_handler(ASIC_EVT_PVR_ISP_OUTOFMEM);
     asic_evt_disable(ASIC_EVT_PVR_STRIP_HALT, ASIC_IRQ_DEFAULT);
     asic_evt_remove_handler(ASIC_EVT_PVR_STRIP_HALT);
+    asic_evt_disable(ASIC_EVT_PVR_PARAM_OUTOFMEM, ASIC_IRQ_DEFAULT);
     asic_evt_disable(ASIC_EVT_PVR_OPB_OUTOFMEM, ASIC_IRQ_DEFAULT);
+    asic_evt_remove_handler(ASIC_EVT_PVR_PARAM_OUTOFMEM);
     asic_evt_remove_handler(ASIC_EVT_PVR_OPB_OUTOFMEM);
     asic_evt_disable(ASIC_EVT_PVR_TA_INPUT_ERR, ASIC_IRQ_DEFAULT);
     asic_evt_remove_handler(ASIC_EVT_PVR_TA_INPUT_ERR);
