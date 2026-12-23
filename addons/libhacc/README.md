@@ -17,12 +17,13 @@ the compiler. There is no HACC archive to link.
 
 ```make
 include $(KOS_BASE)/addons/libhacc/hacc.mk
-effects.o: CPPFLAGS += $(HACC_MMU_CPPFLAGS)
+effects.o: CPPFLAGS += $(HACC_CPPFLAGS)
 ```
 
-Use `HACC_MMU_CPPFLAGS` with `INIT_DEFAULT`. The MMU maps store queues via
-the TLB, so this option omits KOSMOS Maths' QACR-only debug assertion for
-that object. With the MMU disabled use `HACC_CPPFLAGS` to retain the check.
+Use `HACC_CPPFLAGS` for the default MMU-off profile. If the game enables
+the MMU with `INIT_MMU`, select `HACC_MMU_CPPFLAGS` for that object.
+With the MMU on, KOS maps store queues via the TLB. The latter option omits
+KOSMOS Maths' QACR-only debug assertion for that object.
 
 ## Draw a fullscreen pass
 

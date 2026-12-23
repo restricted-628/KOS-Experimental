@@ -65,6 +65,8 @@ static void preload_preflight(void) {
     irq_restore(old);
 }
 
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 /* This preflight uses separately owned low-level backing before VM admission.
    It distinguishes general translated execution from SQ-only emulation. */
 static int translated_preflight(void) {

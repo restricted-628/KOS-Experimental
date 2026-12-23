@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-KOS_INIT_FLAGS(INIT_DEFAULT);
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
 
 /* Explicit emulator-only limitation; hardware validation defaults to all
    three arrays. Never silently treat a failed attribute readback as a pass. */

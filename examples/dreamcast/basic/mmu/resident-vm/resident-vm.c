@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 #define ADDRESS 0x101ff000u
 #define BYTES 4096u
 #define COOKIE 0x564d3137u

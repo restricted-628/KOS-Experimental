@@ -299,8 +299,8 @@ void arch_shutdown_mmu(void) {
         mmu_shutdown();
 }
 
-KOS_INIT_FLAG_WEAK(arch_init_mmu, true);
-KOS_INIT_FLAG_WEAK(arch_shutdown_mmu, true);
+KOS_INIT_FLAG_WEAK(arch_init_mmu, false);
+KOS_INIT_FLAG_WEAK(arch_shutdown_mmu, false);
 
 /* Debugger-visible after an early halt. Only the stock peripheral path sets
    arch_boot_periph_errno; a custom initializer need not support errno. */

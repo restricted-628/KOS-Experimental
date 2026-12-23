@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 #define ADDRESS 0x103ff000u
 #define COOKIE 0xaabbccddu
 /* Layout is shared with the straight-line assembly fixture. */

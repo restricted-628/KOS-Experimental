@@ -204,10 +204,12 @@ remain unchanged; individual consumers may explicitly select newer standards.
 
 ## D09 — MMU and VBlank policy
 
-**Accepted:** MMU-on is the fork startup preference. Verified at `ebfee67bccd1`:
-`kernel/arch/dreamcast/include/arch/init_flags.h` includes `INIT_MMU` in
-`INIT_DEFAULT_ARCH`. This does not change untranslated address-region semantics
-or prove RAM-mod compatibility. Preserve legacy VBlank registration order;
+**Owner policy, 2026-12-22:** Dreamcast startup leaves the MMU off by
+default, including when an application omits `KOS_INIT_FLAGS`. Request
+`KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);` for automatic MMU initialization
+and shutdown. Programs that manage the MMU themselves retain that ownership.
+
+Preserve legacy VBlank registration order;
 explicit-priority callbacks use lower priority first, equal priority newest
 first. Optional fiber adapters must remain usable without the service executor.
 Anchor: `doc/manual/events.md`.

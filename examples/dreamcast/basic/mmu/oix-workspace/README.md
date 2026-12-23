@@ -1,7 +1,7 @@
 # Translated cache-workspace regression
 
 Build with `make` in a configured KOS environment. No automatic run target.
-Requires default MMU startup, no existing context, and OIX/ORA initially off.
+Requires startup with `INIT_MMU`, no existing context, and OIX/ORA initially off.
 This standalone program owns its context and CPU-wide OIX transitions.
 
 Checks normal and OIX cache modes, virtual index different from physical index,

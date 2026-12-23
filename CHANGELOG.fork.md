@@ -8,6 +8,13 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-22 — Dreamcast startup
+
+- The MMU is now off by default. Rebuild the kernel, recompile startup flag
+  declarations and relink applications. Use `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);`
+  to keep automatic MMU startup and shutdown. Examples that require startup
+  translation now request it explicitly.
+
 ## 2026-12-22 — HACC blend programs
 
 - Added optional [HACC headers](addons/libhacc/README.md) and per-object

@@ -22,7 +22,7 @@ in addons.
 | Disc access | Direct SPI/Holly paths are the default for /cd and the migrated generic disc APIs; explicit BIOS APIs remain | Both ISO9660 backends select high density for recognized GD-ROMs. Track CDDA stays low-density. BIOS streams need explicit migration. |
 | DMA and GAPS | G1/G2 ownership, request retirement, SRAM owner/lease/transfer lifetimes and BBA/resident-loader protection | Not a complete dynamic BBA/dcload driver-switching system or hardware DMA proof |
 | Memory and time | Checked cache/SQ/MMU lifetimes, caller-backed heaps, exclusive TMU1 use, workqueue/filesystem lifetime fixes and clock argument corrections | Each mechanism has caller-ownership requirements; no blanket constant-time or memory-protection claim |
-| Startup policy | Dreamcast INIT_DEFAULT_ARCH includes INIT_MMU | This is a fork default, not part of the narrow MMU contribution; applications using explicit flags must choose deliberately |
+| Startup policy | Dreamcast startup leaves the MMU off by default | Add `INIT_MMU` to request automatic MMU startup and shutdown |
 | 2D/3D graphics | Chunk asset/model/scene pipeline, animation, skinning/morphing, lighting, toon/wire paths, particles, cells and tilemaps, with host asset tools | [libPVR](addons/libPVR/README.md) owns the high-level graphics library. The driver remains in libkallisti. |
 | Graphics math | Direct SH4ZAM integration, including affine 3x4 hierarchy/skeleton work and fast-power specular lighting | Not a global removal of legacy KOS math or a measured hardware speed/precision guarantee |
 | File-backed VM | Optional immutable direct-disc read faults with per-carrier admission and reclaim of idle pages from the same file | No writeback, process isolation or paging on arbitrary stacks |

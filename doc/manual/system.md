@@ -75,7 +75,7 @@ Build the [resident overlay](../../examples/dreamcast/basic/overlay/README.md), 
 
 ## Startup and shutdown
 
-Without an explicit `KOS_INIT_FLAGS` declaration the program uses `INIT_DEFAULT`. On Dreamcast this includes Maple, the optical drive and MMU setup. A custom mask replaces the defaults. Add networking with `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);` at file scope. Check [generic initialization](../../include/kos/init.h) and [Dreamcast flags](../../kernel/arch/dreamcast/include/arch/init_flags.h) together before trimming the mask.
+Without an explicit `KOS_INIT_FLAGS` declaration the program uses `INIT_DEFAULT`. On Dreamcast this includes Maple and the optical drive. The MMU stays off unless requested. Use `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);` for [virtual memory](virtual.md). A custom mask replaces the defaults. Add networking with `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);` at file scope. Check [generic initialization](../../include/kos/init.h) and [Dreamcast flags](../../kernel/arch/dreamcast/include/arch/init_flags.h) together before trimming the mask.
 
 Stop new work before returning from `main`. Join worker threads, drain callbacks and release device resources while their interrupts and backing stores are still available. A timeout leaves the owner responsible for cleanup.
 

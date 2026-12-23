@@ -7,8 +7,8 @@
 #include <kos.h>
 
 /* Map only the selected framebuffer into a private, uncached P0 view.
-   INIT_DEFAULT owns MMU startup and shutdown. */
-KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
+   INIT_MMU owns MMU startup and shutdown. */
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU | INIT_MALLOCSTATS);
 
 #define VIEW_ADDR 0x10000000u
 

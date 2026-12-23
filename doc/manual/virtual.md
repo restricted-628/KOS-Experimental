@@ -2,7 +2,10 @@
 
 [Manual](../README.md) · [Previous · Memory, caches and store queues](memory.md) · [Next · Filesystems and modules](storage.md)
 
-Start with the least complex mechanism that can describe the lifetime of the memory.
+The MMU is off by default. For translated mappings, demand paging or user
+processes, put `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);` at file scope in
+one source file. If the game already declares a startup mask, add `INIT_MMU`
+to that mask. Fixed P1 overlays work without it.
 
 | Workload | Interface | What must remain live |
 | --- | --- | --- |
@@ -22,7 +25,7 @@ Reserve address space with `vm_reserve()`, commit storage with `vm_commit()` and
 
 Drain all transfers before releasing pins. Decommit pages only after other users stop accessing the mapping. Release the reservation last. On failure retain the remaining handles and query their state before retrying.
 
-The default MMU setting does not automatically page files or executable code. Compare the [fixed P1 overlay](../../examples/dreamcast/basic/overlay) with the [translated resident overlay](../../examples/dreamcast/basic/overlay-vm). A suspended fiber can hold a return address in the old member even when the current PC is outside the slot.
+Enabling the MMU alone does not page files or executable code. Compare the [fixed P1 overlay](../../examples/dreamcast/basic/overlay) with the [translated resident overlay](../../examples/dreamcast/basic/overlay-vm). A suspended fiber can hold a return address in the old member even when the current PC is outside the slot.
 
 **Common lookups**
 
@@ -36,8 +39,7 @@ The default MMU setting does not automatically page files or executable code. Co
 
 ## Checked MMU page lifetime
 
-Integrated master enables the MMU in its default startup profile. For file-backed
-read faults, see the [opt-in pager](#disc-backed-demand-paging).
+For file-backed read faults, see the [opt-in pager](#disc-backed-demand-paging).
 
 ### Interfaces and ownership
 

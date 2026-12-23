@@ -11,8 +11,9 @@
     \ingroup mmu
 
     This file defines the interface to the Memory Management Unit (MMU) in the
-    SH4. This fork enables it with INIT_MMU in the default startup flags;
-    applications still explicitly create and own translated mappings.
+    SH4. The MMU is off by default. Use KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU)
+    for automatic startup and shutdown. Applications create and own their
+    translated mappings.
     While using this functionality is probably
     overkill for most homebrew, there are a few very interesting things that
     this functionality could be used for (like mapping large files into memory

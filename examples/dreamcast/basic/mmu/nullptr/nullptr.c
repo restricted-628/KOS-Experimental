@@ -12,7 +12,7 @@
    value from mmu_map_set_callback(), so this lets you chain handlers
    for handling certain regions specially. */
 
-KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU | INIT_MALLOCSTATS);
 
 mmupage_t * catchnull(mmucontext_t *unused, int vp) {
     (void)unused;

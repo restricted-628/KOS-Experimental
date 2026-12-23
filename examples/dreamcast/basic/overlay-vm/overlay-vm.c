@@ -12,7 +12,7 @@
 #include <string.h>
 #include "member-api.h"
 
-KOS_INIT_FLAGS(INIT_DEFAULT);
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
 extern const ovl_expected_t member_identity[2];
 static mmucontext_t *context;
 static vm_space_t *space;

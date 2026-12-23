@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 #define RATE 44100u
 #define FRAMES (RATE * 2u + 1u)
 #define RING_FRAMES 8192u

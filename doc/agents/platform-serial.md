@@ -24,7 +24,7 @@ Relevant existing documentation (dated claims must be rechecked):
 
 ## Preserve these boundaries
 
-- Preserve the deliberate MMU startup default and explicit init-flag behavior; do not change boot policy while fixing a low-level mechanism.
+- Keep the MMU off by default. Test both the weak startup hooks and explicit `INIT_MMU` when changing boot flags.
 - Probe conservatively and serialize register/driver ownership. A failed read or ID check is not permission to reset a live device.
 - Preserve debug/loader availability and distinguish serial, network transport and raw restart/exit paths.
 - Global teardown must respect subsystem stop failures and final callbacks; do not assume locally returned EBUSY is safe to ignore.

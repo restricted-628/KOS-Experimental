@@ -17,8 +17,8 @@
    The views are copied to the framebuffer with the store queues, which
    also checks that the SQ TLB entries are shared between all ASIDs. */
 
-/* INIT_DEFAULT owns MMU initialization and shutdown in this fork. */
-KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MALLOCSTATS);
+/* INIT_MMU pairs startup with shutdown. */
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU | INIT_MALLOCSTATS);
 
 #define WIDTH   640
 #define HEIGHT  480

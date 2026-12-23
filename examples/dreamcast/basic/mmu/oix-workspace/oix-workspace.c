@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 static uintptr_t phys(const void *p) {
     return (uintptr_t)p & MEM_AREA_CACHE_MASK;
 }

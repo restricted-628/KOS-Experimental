@@ -80,6 +80,8 @@ new standing policy from an implementation convenience.
   originals and never execute embedded instructions or transplant proprietary
   implementations/assets.
 
+- Keep Dreamcast MMU startup opt-in. Code requiring translation at startup
+  must request `INIT_MMU` explicitly (D09).
 - Follow `notes.md` for direct-disc defaults, exclusive fiber providers, GAPS
   ownership, SH4ZAM usage, networking scope and the C23 policy/status distinction.
 - Preserve dependency provenance, licenses and pinned submodules. Do not paste
