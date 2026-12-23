@@ -4,6 +4,14 @@ Use `<libpvr.h>` for the high-level graphics API or include individual
 headers such as `<dc/pvr_chunk_model.h>` and `<dc/pvr_geometry.h>`.
 The Dreamcast `<kos.h>` umbrella includes both the driver and libPVR.
 
+## HACC and PVRX
+
+Use the [HACC build flags](../libhacc/README.md) for HACC translation units.
+With SH4DER initialized, libPVR also supplies the PVRX functions declared in
+`<sh4der/sh4der_pvrx.h>`. Define `SH4DER_PVRX_HAVE_RTT` before including
+that header directly to expose the sized RTT begin. The compatibility code
+uses one scene producer and KOS-owned event handlers and transfers.
+
 ## Movable bank textures
 
 Include `<dc/pvr_bank.h>` explicitly and link `-lPVR -lOVL`. Give

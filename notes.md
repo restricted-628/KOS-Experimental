@@ -960,6 +960,9 @@ contents, not the original physical layout.
 **HACC, 2026-12-22:** Pin the optional HACC header library. Use the fork's
 SH4DER and KOSMOS Maths headers and single SH4ZAM provider. KOS retains scene
 ownership. Keep the MMU-specific store-queue debug option local to consumers.
+Provide PVRX through optional libPVR archive members. Keep tile matrices,
+render completion, fault interrupts and transfer retirement in the PVR driver.
+Do not link the standalone PVRX interrupt handlers alongside KOS.
 
 **Transfer integration, 2026-12-12:** Use caller-owned batches over KOS
 requests, not a second DMA or scene owner. Schedule whole surfaces between

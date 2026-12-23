@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-22 — HACC and PVRX
+
+- libPVR supplies PVRX for [HACC](addons/libhacc/README.md). Texture passes
+  use KOS tile windows and render tickets. Both VRAM apertures share the
+  driver's DMA admission, cache handling and retirement.
+- PVR fault snapshots now include parameter-memory exhaustion and the initial
+  OPB position. Rebuild the kernel, addons and applications that use
+  `pvr_pipeline_status_t` or `pvr_fault_status_t` before linking.
+
 ## 2026-12-22 — Dreamcast startup
 
 - The MMU is now off by default. Rebuild the kernel, recompile startup flag

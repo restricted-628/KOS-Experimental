@@ -164,7 +164,8 @@ Supply clipped/projected rows and scratch,
 and submit the returned packets with culling disabled. The world example
 uses it on displaced Chunk vertices before a KOS-owned render.
 The upstream planar, spark, bolt, mote and PVRX submission or device backends
-are not linked. Use the fork's PVR interfaces for scene and device ownership.
+are not linked. For [HACC](../libhacc/README.md), libPVR provides the PVRX
+entry points through the fork's scene, event and transfer APIs.
 
 The accepted build profile is the fork's ordinary `-O2` without fast-math.
 Inline helpers also inherit their application's flags. The bundled foot-shadow

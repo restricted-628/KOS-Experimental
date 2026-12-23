@@ -17,7 +17,8 @@ Chunk models/scenes, transforms, culling, collision, deformation, skeleton/skin/
 - `addons/libPVR/src/pvr_material.c`
 - `addons/libPVR/src/pvr_toon.c`
 - [HACC](../../addons/libhacc/README.md) — optional blend programs. Use the
-  KOS scene and direct lists. Check both MMU configurations when updating.
+  KOS scene and direct lists. libPVR owns PVRX compatibility, the driver
+  owns the TA, render tickets and DMA. Run both [MMU profiles](../../tests/hacc-pvr-test/).
 - `addons/libsh4der` — pinned CPU effects; see its README for linked/held APIs,
   custom licenses and renderer ownership. No standalone vendor GPU backend.
 - `addons/include/sh4der_kos_world.h`, `examples/dreamcast/pvr/sh4der_world` —

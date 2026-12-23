@@ -15,7 +15,7 @@ Check the local Makefile for the target and prerequisites. Some suites compile p
 | --- | --- |
 | Kernel, memory and interrupts | [Heap](mm-heap-test/), [IRQ stack](irq-stack-test/README.md), [VM](vm-test/README.md), [work queues](workqueue-test/README.md) |
 | Disc and DMA | [SPI](gdrom-spi-test/), [AICA destination](gdrom-aica-test/), [G2](g2dma-test/) |
-| Graphics and assets | [Chunk](pvr-chunk-render-test/), [textures](pvr-texture-heap-test/), [SH4DER](sh4der-chunk-effects-test/), [LZ4](lz4-adapter-test/) |
+| Graphics and assets | [Chunk](pvr-chunk-render-test/), [textures](pvr-texture-heap-test/), [SH4DER](sh4der-chunk-effects-test/), [HACC on Dreamcast](hacc-pvr-test/), [LZ4](lz4-adapter-test/) |
 | Sound | [Startup](sound-init-test/README.md), [streaming](sound-stream-test/), [ARM firmware layout](aica-firmware-check/README.md) |
 | Peripherals and network | [VMU images](vmufs-image-test/), [microphone](sip-stream-test/), [network retirement](net-retirement-test/README.md) |
 
