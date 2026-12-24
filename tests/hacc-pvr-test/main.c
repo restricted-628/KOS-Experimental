@@ -1,6 +1,10 @@
 /* KallistiOS ##version##
    Dreamcast integration test for the PVRX provider in libPVR. */
 #include <hacc/hacc.h>
+#include <hacc/effects/post/ps2_post_chain.h>
+#include <hacc/effects/volume/canopy_shafts.h>
+#include <hacc/effects/volume/cloud_horizon.h>
+#include <hacc/effects/volume/searchlight_cone.h>
 #include <dc/mmu.h>
 #include <errno.h>
 
@@ -39,6 +43,25 @@ int main(void) {
     CHECK(sh4der_tilecut_find(&cut));
     pvr_ptr_t target = pvr_mem_malloc(bytes);
     CHECK(target && !sh4der_pvrx_txr_clear(target, bytes));
+
+    /* Exercise the effect headers with KOS contexts and caller-owned VRAM. */
+    hacc_ps2_post_plan_t post;
+    hacc_ps2_post_plan(HACC_PS2_POST_FLAG_BLOOM | HACC_PS2_POST_FLAG_DOF,
+                       HACC_PS2_POST_BLOOM_VRAM_BYTES, 0, &post);
+    CHECK(post.dof_shares_bloom_rtt && !post.sync_waits_midframe);
+    hacc_searchlight_cfg_t beam = {
+        .origin = shz_vec3_init(0, 4, 0), .pitch_rad = -0.75f,
+        .half_angle_rad = 0.2f, .range_m = 12
+    };
+    hacc_searchlight_frame_t frame;
+    hacc_searchlight_eval(&beam, 0, 0, &frame);
+    CHECK(frame.hits_ground && frame.ground_radius_x > 0);
+    pvr_poly_cxt_t context;
+    hacc_cloud_horizon_build_cxt(&context, target, 128, 64, PVR_TXRFMT_RGB565);
+    CHECK(context.blend.dst == PVR_BLEND_INVSRCALPHA);
+    hacc_canopy_shaft_build_cxt(&context, target, 128, 64, PVR_TXRFMT_RGB565);
+    CHECK(context.blend.dst == PVR_BLEND_ONE && context.depth.write == PVR_DEPTHWRITE_DISABLE);
+
     CHECK(!hacc_rtt_begin(&cut, &pass, NULL, 96, 64, 128, 4, 2));
     CHECK(!hacc_rtt_begin(&cut, &pass, target, 96, 64, 80, 4, 2));
     CHECK(!hacc_rtt_begin(&cut, &pass, target, 96, 64, 128, 1, 2));

@@ -8,6 +8,14 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-23 — Graphics dependencies
+
+- Update [SH4ZAM](addons/libsh4zam/README.md) from `1565dfde` to `3bfab77f`
+  for single-result 16-bit angle functions and C++11/14 use of the C headers.
+- Update [HACC](addons/libhacc/README.md) from `98e9aa89` to `74cc6c2c` for
+  searchlights, cloud horizons, canopy shafts and post-processing plans.
+  Refresh both submodules and rebuild consumers of the inline headers.
+
 ## 2026-12-23 — Asset packaging and loading
 
 - Pack and read [PVM archives](doc/manual/textures.md#pvm-texture-archives)

@@ -9,11 +9,16 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`1565dfdeee62c1999898acccf22dd95545ce77bc`, from
+`3bfab77fd046441617439cea1a6c39ede366e1a6`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
 of a moving branch.
+
+Use `shz_sin_u16`, `shz_cos_u16` or `shz_tan_u16` for one result from a
+16-bit angle. One turn wraps at 65536. Use `shz_sincosu16` when you need
+both sine and cosine. The C headers also work in C++11 and C++14.
+Include all headers before defining optional libc memory overrides.
 
 The update from `45f72343` pipelines the SH-4 FFT and adds `shz_ifft`
 and `shz::ifft` to both backends. Use an 8-byte aligned complex array

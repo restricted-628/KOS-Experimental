@@ -351,8 +351,13 @@ static bool verify_release_math(void) {
         shz_sincos_t pair = shz_sincosu16(angles[i]);
         passed &= isfinite(pair.sin) && isfinite(pair.cos) &&
                   close_enough(pair.sin, expected_sin[i]) &&
-                  close_enough(pair.cos, expected_cos[i]);
+                  close_enough(pair.cos, expected_cos[i]) &&
+                  close_enough(shz_sin_u16(angles[i]), expected_sin[i]) &&
+                  close_enough(shz_cos_u16(angles[i]), expected_cos[i]);
     }
+    /* Check tangent away from its quarter-turn singularities. */
+    passed &= close_enough(shz_tan_u16(8192), 1.0f) &&
+              close_enough(shz_tan_u16(57344), -1.0f);
     /* 0.9.0: non-affine W lanes must not contribute to XYZ scale lengths. */
     shz_mat4x4_init_scale(&matrix, 2, 3, 4);
     matrix.elem[3] = 7;

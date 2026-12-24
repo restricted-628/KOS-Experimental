@@ -2,7 +2,7 @@
 
 [HACC](https://github.com/JiltedValkyrie/HACC) is a header-only library for
 layering blend operations on the Dreamcast's main and secondary accumulation
-buffers. The SDK pins `98e9aa89e1d925b3ddf8258fe9c5ea0785a87166`.
+buffers. The SDK pins `74cc6c2ce21a7b83929e268ff4949656a60585a1`.
 Use the fork's SH4DER, KOSMOS Maths and SH4ZAM dependencies. From the SDK root
 initialize the headers before building the SDK and your game.
 
@@ -41,6 +41,20 @@ For a whole scene between frames, `hacc_asm_exec_quad()` submits the program
 and waits for render completion. Use the emitter when the game owns the scene.
 Keep all scene and transfer calls on one rendering thread.
 
+## Select effect helpers
+
+Include the individual headers after `<hacc/hacc.h>` using the same flags.
+
+| Header under `hacc/effects/` | Use |
+| --- | --- |
+| `volume/searchlight_cone.h` | Evaluate a sweeping beam, its footprint and point containment. |
+| `volume/cloud_horizon.h` | Budget or reuse a render target and build the translucent horizon context. |
+| `volume/canopy_shafts.h` | Shape light shafts and build additive ribbon or translucent gas contexts. |
+| `post/ps2_post_chain.h` | Budget post effects and plan shared bloom and depth-of-field storage. |
+
+The plans describe resource use. The game still allocates the surfaces,
+submits the scene and retires its render tickets before reusing storage.
+
 ## Render into a texture
 
 Initialize a `sh4der_tilecut_t` with the screen dimensions in 32-pixel tiles.
@@ -78,6 +92,6 @@ Build [the target test](../../tests/hacc-pvr-test/main.c) with
 The test checks scene ownership, render tickets, clip submission and DMA.
 Inspect secondary-accumulator shading on a console before judging fidelity.
 
-Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/98e9aa89e1d925b3ddf8258fe9c5ea0785a87166/LICENSE)
-and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/98e9aa89e1d925b3ddf8258fe9c5ea0785a87166/THIRD_PARTY_NOTICES.md)
+Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/74cc6c2ce21a7b83929e268ff4949656a60585a1/LICENSE)
+and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/74cc6c2ce21a7b83929e268ff4949656a60585a1/THIRD_PARTY_NOTICES.md)
 with the relevant code and assets.
