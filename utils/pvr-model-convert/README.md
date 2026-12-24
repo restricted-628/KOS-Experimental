@@ -12,10 +12,17 @@ pvr-model-convert [--flip-winding] [--flip-v] [--join-strips | --no-join-strips]
     [--emit-c SYMBOL | --emit-asset \
      [--scene-root] [--rigid-skin] [--morph-target DX DY DZ] \
      [--animation-offset DX DY DZ] [--cooked-cache] \
-     [--lz4-vertices]] [--] \
+     [--lz4-vertices] [--pvm FILE]] [--] \
     INPUT.{obj,gltf,glb} \
     {VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.chk}
 ```
+
+Use `--emit-asset --pvm textures.pvm` to store a complete, sector-aligned
+PVM in the `.chk`. Supply IDs with `--texture-id` or `--material` for OBJ.
+For glTF the supplied PVM replaces automatic TEXS image encoding. Include
+each referenced texture ordinal, including auxiliary layers. Missing IDs
+fail conversion. See [embedded PVM textures](../../doc/manual/chunk.md#embedded-pvm-textures)
+for packing and streaming.
 
 glTF and GLB input require `--emit-asset`. The host-only
 importer uses cgltf and adds no parser, allocation, or code to a Dreamcast
@@ -93,8 +100,8 @@ rotation, and signed scale; shear and degenerate axes are rejected.
 Explicit cubic-spline tangents retain their time-derivative meaning and are not
 silently mapped to Catmull-Rom interpolation. PBR base color, metallic, and
 roughness are converted deterministically into compact diffuse, ambient,
-specular, and exponent state. Referenced base-color images are compiled into
-the checked `TEXS` section; VRAM placement, residency, and non-base-color image
+specular, and exponent state. By default, referenced base-color images are compiled into
+the checked `TEXS` section. VRAM placement, residency, and non-base-color image
 roles remain application resource policy.
 
 Base UV baking uses the host-only `pvr-uv-ir` module: source-set identity,
@@ -180,7 +187,7 @@ LAYR and UVST are marked required. Load with
 an ordinary loader must not silently omit the emissive pass. Pin base and
 auxiliary textures and select an appropriate opaque-base/emissive recipe before
 rendering. The converter runs this same layer-aware loader and checks every
-auxiliary identifier against TEXS before publishing its output. Import does
+auxiliary identifier against TEXS or the supplied PVM before publishing its output. Import does
 not automatically schedule passes or allocate VRAM. RAM/VRAM costs occur only
 for content using the extra UV source, images and pass.
 

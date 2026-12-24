@@ -25,7 +25,7 @@ static ptrdiff_t member_at(void *ctx, uint64_t pos, void *dst, size_t n) {
     return used;
 }
 
-static void run(bool packed) {
+static void run(bool packed, bool chunk) {
     file_t fd = fs_open(packed ? "/cd/test.afs" : "/cd/direct.pvm", O_RDONLY);
     assert(fd != FILEHND_INVALID);
     ssize_t total = fs_total(fd);
@@ -36,11 +36,15 @@ static void run(bool packed) {
     uint32_t base = 0;
     if(packed) {
         assert(!kosdec_afs_open(&afs, file_at, &fd, total));
-        assert(!kosdec_afs_find(&afs, "direct.pvm", &member));
+        assert(!kosdec_afs_find(&afs, chunk ? "mesh.chk" : "direct.pvm", &member));
         base = member.offset;
         assert(base && !(base & 2047));
-        assert(!pvr_txr_archive_open(&archive, member_at, &member, member.bytes,
-                                     directory, sizeof(directory), NULL));
+        if(chunk)
+            assert(!pvr_txr_archive_open_chunk(&archive, member_at, &member, member.bytes,
+                                               directory, sizeof(directory), NULL));
+        else
+            assert(!pvr_txr_archive_open(&archive, member_at, &member, member.bytes,
+                                         directory, sizeof(directory), NULL));
     }
     else {
         assert(!pvr_txr_archive_open(&archive, file_at, &fd, total,
@@ -87,8 +91,8 @@ static void run(bool packed) {
         }
         else
             assert(!pvr_txr_archive_read_vram(&archive, id, fd, base, &surface));
-        assert(fs_tell(fd) == (off_t)(base + e.offset + e.dma_bytes));
-        printf("PVM direct afs=%d id=%u offset=%lu bytes=%lu\n", packed, id,
+        assert(fs_tell(fd) == (off_t)(base + archive.source_offset + e.offset + e.dma_bytes));
+        printf("PVM direct afs=%d chunk=%d id=%u offset=%lu bytes=%lu\n", packed, chunk, id,
                (unsigned long)e.offset, (unsigned long)e.dma_bytes);
         pvr_txr_surface_release(&surface);
         pvr_mem_free(dst);
@@ -98,8 +102,9 @@ static void run(bool packed) {
 
 int main(void) {
     assert(!pvr_init_defaults());
-    run(false);
-    run(true);
+    run(false, false);
+    run(true, false);
+    run(true, true);
     assert(!pvr_shutdown());
     puts("PVM direct standalone and AFS PASS");
     return 0;

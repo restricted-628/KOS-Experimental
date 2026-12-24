@@ -30,7 +30,7 @@
 #include <dc/pvr_chunk_animation_asset.h>
 #include <dc/pvr_chunk_volume_asset.h>
 #include <dc/pvr_chunk_resource_asset.h>
-#include <dc/pvr_chunk_texture_asset.h>
+#include <dc/pvr_texture_archive.h>
 #include <dc/pvr_chunk_layer_asset.h>
 #include <dc/pvr_chunk_uv_asset.h>
 
@@ -284,7 +284,7 @@ static void usage(FILE *stream, const char *program) {
             "[--join-strips | --no-join-strips] [--pvr-emissive] [--emit-c SYMBOL | --emit-asset "
             "[--scene-root] [--rigid-skin] "
             "[--morph-target DX DY DZ] [--animation-offset DX DY DZ] "
-            "[--cooked-cache] "
+            "[--cooked-cache] [--pvm FILE] "
             "[--lz4-vertices]] "
             "[--] INPUT.{obj,gltf,glb} "
             "{VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.chk}\n",
@@ -3241,7 +3241,7 @@ static int gltf_build_animations(const cgltf_data *data,
 static int load_gltf_source(const char *path, source_model_set_t *models,
                             int flip_winding, int flip_v,
                             int texture_identifier,
-                            int pvr_emissive,
+                            int pvr_emissive, bool external_pvm,
                             material_library_t *library,
                             pvr_scene_ir_t *scene,
                             gltf_asset_metadata_t *metadata) {
@@ -3330,10 +3330,10 @@ static int load_gltf_source(const char *path, source_model_set_t *models,
             goto fail;
     }
     if(gltf_build_animations(data, node_to_scene, scene, metadata) < 0 ||
-       serialize_gltf_textures(
+       (!external_pvm && serialize_gltf_textures(
            data, path, texture_identifier, pvr_emissive,
            &metadata->texture_section,
-           &metadata->texture_section_bytes) < 0)
+           &metadata->texture_section_bytes) < 0))
         goto fail;
     free(skins);
     free(meshes);
@@ -4720,6 +4720,55 @@ static int align_size_32(size_t value, size_t *result) {
     return 0;
 }
 
+static uint32_t texture_type(const void *data) {
+    return memcmp(data, "PVMH", 4) == 0 ? PVR_CHUNK_ASSET_SECTION_PVM :
+                                          PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES;
+}
+
+/* Keep PVM-relative sector starts usable from the enclosing disc file. */
+static int section_offset(size_t end, uint32_t type, size_t *offset) {
+    if(type != PVR_CHUNK_ASSET_SECTION_PVM)
+        return align_size_32(end, offset);
+    if(end > SIZE_MAX - 2047u) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    *offset = (end + 2047u) & ~(size_t)2047u;
+    return 0;
+}
+
+static int read_pvm(const char *path, uint8_t **data, size_t *bytes) {
+    FILE *file = fopen(path, "rb");
+    if(!file)
+        return -1;
+    long n;
+    if(fseek(file, 0, SEEK_END) || (n = ftell(file)) < 0 ||
+       fseek(file, 0, SEEK_SET)) {
+        fclose(file);
+        return -1;
+    }
+    if(n < 28 || (unsigned long)n > UINT32_MAX) {
+        fclose(file);
+        errno = EILSEQ;
+        return -1;
+    }
+    uint8_t *buf = malloc((size_t)n);
+    if(!buf) {
+        fclose(file);
+        errno = ENOMEM;
+        return -1;
+    }
+    size_t got = fread(buf, 1, (size_t)n, file);
+    if(fclose(file) || got != (size_t)n || memcmp(buf, "PVMH", 4)) {
+        free(buf);
+        errno = EILSEQ;
+        return -1;
+    }
+    *data = buf;
+    *bytes = got;
+    return 0;
+}
+
 static uint8_t *allocate_asset_blob(size_t file_bytes) {
     size_t allocation;
     if(align_size_32(file_bytes, &allocation) < 0)
@@ -5593,7 +5642,7 @@ static int build_asset_blob(const output_streams_t *streams,
         file_bytes = resource_offset + resource_bytes;
     }
     if(texture_section) {
-        if(align_size_32(file_bytes, &texture_offset) < 0 ||
+        if(section_offset(file_bytes, texture_type(texture_section), &texture_offset) < 0 ||
            texture_offset > SIZE_MAX - texture_section_bytes) {
             errno = EOVERFLOW;
             goto fail;
@@ -5754,7 +5803,7 @@ static int build_asset_blob(const output_streams_t *streams,
             store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
-                PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES,
+                texture_type(texture_section),
                 texture_offset, texture_section_bytes,
                 texture_section_bytes,
                 crc32_bytes(texture_section, texture_section_bytes),
@@ -6462,7 +6511,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
         memcpy(texture_copy, texture_section, texture_section_bytes);
         if(chunk_host_section_add(
                sections, section_capacity, &section_count,
-               PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES, texture_copy,
+               texture_type(texture_section), texture_copy,
                texture_section_bytes, PVR_CHUNK_ASSET_ALIGNMENT, 0) < 0) {
             free(texture_copy);
             goto fail;
@@ -6502,7 +6551,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
         PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES;
     file_bytes = PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES + directory_bytes;
     for(index = 0; index < section_count; ++index) {
-        if(align_size_32(file_bytes, &sections[index].offset) < 0 ||
+        if(section_offset(file_bytes, sections[index].type, &sections[index].offset) < 0 ||
            sections[index].offset > SIZE_MAX -
                sections[index].stored_bytes) {
             errno = EOVERFLOW;
@@ -6587,6 +6636,60 @@ static int load_raw_section_type(
     pvr_chunk_asset_section_t *section, const void **decoded) {
     return load_raw_section_ordinal(
         view, type, 0, section, decoded);
+}
+
+static ptrdiff_t chunk_read_at(void *ctx, uint64_t pos, void *dst, size_t n) {
+    const pvr_chunk_asset_view_t *view = ctx;
+    if(pos > view->size || n > view->size - pos)
+        return -1;
+    memcpy(dst, (const uint8_t *)view->data + pos, n);
+    return (ptrdiff_t)n;
+}
+
+/* Check the finished file through the streaming reader used by games.
+   Every model and auxiliary layer must resolve against this one archive. */
+static int validate_pvm(pvr_chunk_asset_view_t *view,
+                        const pvr_chunk_layer_section_view_t *layers) {
+    pvr_txr_archive_t archive;
+    pvr_txr_archive_entry_t image;
+    size_t needed = 0;
+    if(pvr_txr_archive_open_chunk(&archive, chunk_read_at, view, view->size,
+                                  NULL, 0, &needed) != -1 || errno != ENOSPC)
+        return -1;
+    void *directory = malloc(needed);
+    if(!directory)
+        return -1;
+    int rv = -1;
+    if(pvr_txr_archive_open_chunk(&archive, chunk_read_at, view, view->size,
+                                  directory, needed, NULL) < 0)
+        goto out;
+    for(size_t i = 0; i < view->section_count; ++i) {
+        pvr_chunk_asset_section_t section;
+        if(pvr_chunk_asset_section_get(view, i, &section) < 0)
+            goto out;
+        if(section.type != PVR_CHUNK_ASSET_SECTION_RESOURCE_TABLE)
+            continue;
+        pvr_chunk_resource_section_view_t resources;
+        if(pvr_chunk_resource_section_open(section.stored_data, section.stored_bytes,
+                                           &resources) < 0)
+            goto out;
+        for(size_t j = 0; j < resources.entry_count; ++j) {
+            pvr_chunk_resource_entry_t entry;
+            if(pvr_chunk_resource_section_entry_get(&resources, j, &entry) < 0 ||
+               pvr_txr_archive_find(&archive, entry.identifier, &image) < 0)
+                goto out;
+        }
+    }
+    for(size_t i = 0; layers && i < layers->entry_count; ++i) {
+        pvr_chunk_layer_entry_t entry;
+        if(pvr_chunk_layer_section_entry_get(layers, i, &entry) < 0 ||
+           pvr_txr_archive_find(&archive, entry.layer.texture.identifier, &image) < 0)
+            goto out;
+    }
+    rv = 0;
+out:
+    free(directory);
+    return rv;
 }
 
 static int prepare_blob_output(const char *target, const void *data,
@@ -6768,7 +6871,11 @@ static int prepare_asset_output(const char *target,
         }
         else if(errno != ENOENT)
             goto out;
-        if(texture_section &&
+        if(texture_section && texture_type(texture_section) == PVR_CHUNK_ASSET_SECTION_PVM) {
+            if(validate_pvm(&asset_view, NULL) < 0)
+                goto out;
+        }
+        else if(texture_section &&
            (load_raw_section_type(
                 &asset_view, PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES,
                 &texture_image_section, &texture_image_data) < 0 ||
@@ -7279,7 +7386,8 @@ static int prepare_multi_asset_output(
     }
     table_view = scene_asset_view.model_table;
     hierarchy_view = scene_asset_view.hierarchy;
-    if(texture_section &&
+    bool has_pvm = texture_section && texture_type(texture_section) == PVR_CHUNK_ASSET_SECTION_PVM;
+    if(texture_section && !has_pvm &&
        (load_raw_section_type(
             &asset_view, PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES,
             &texture_image_section, &texture_image_data) < 0 ||
@@ -7331,7 +7439,11 @@ static int prepare_multi_asset_output(
            hierarchy_nodes, scene_asset_view.node_count, &hierarchy);
     if(loaded < 0)
         goto out;
-    if(layer_view.entry_count &&
+    if(has_pvm) {
+        if(validate_pvm(&asset_view, &layer_view) < 0)
+            goto out;
+    }
+    else if(layer_view.entry_count &&
        (!texture_section || pvr_chunk_layer_section_validate_images(
             &layer_view, &texture_image_view) < 0))
         goto out;
@@ -7919,6 +8031,7 @@ int main(int argc, char **argv) {
     const char *polygon_output = NULL;
     const char *c_output = NULL;
     const char *asset_output = NULL;
+    const char *pvm_path = NULL;
     const char *c_symbol = NULL;
     size_t asset_bytes = 0;
     size_t model_count = 1;
@@ -8039,6 +8152,13 @@ int main(int argc, char **argv) {
             }
             emit_asset = 1;
         }
+        else if(!strcmp(argv[argument], "--pvm")) {
+            if(pvm_path || ++argument == argc) {
+                fprintf(stderr, "supply one --pvm FILE\n");
+                goto out;
+            }
+            pvm_path = argv[argument];
+        }
         else if(!strcmp(argv[argument], "--lz4-vertices")) {
             if(lz4_vertices) {
                 usage(stderr, argv[0]);
@@ -8113,6 +8233,10 @@ int main(int argc, char **argv) {
             return 2;
         }
         ++argument;
+    }
+    if(pvm_path && !emit_asset) {
+        fprintf(stderr, "--pvm requires --emit-asset\n");
+        goto out;
     }
     if(lz4_vertices && !emit_asset) {
         fprintf(stderr, "--lz4-vertices requires --emit-asset\n");
@@ -8266,7 +8390,8 @@ int main(int argc, char **argv) {
 
     if((gltf_input ?
         load_gltf_source(input, &gltf_sources, flip_winding, flip_v,
-                         texture_identifier, pvr_emissive, &library, &scene,
+                         texture_identifier, pvr_emissive, pvm_path != NULL,
+                         &library, &scene,
                          &gltf_metadata) :
         load_obj_source(input, &source, flip_winding, flip_v,
                         texture_identifier, &materials, &library,
@@ -8434,6 +8559,11 @@ int main(int argc, char **argv) {
     else if(emit_asset) {
         int prepare_result;
 
+        if(pvm_path && read_pvm(pvm_path, &gltf_metadata.texture_section,
+                                &gltf_metadata.texture_section_bytes) < 0) {
+            fprintf(stderr, "%s: %s\n", pvm_path, strerror(errno));
+            goto out;
+        }
         if(gltf_input && (pvr_emissive || model_count > 1u ||
                           gltf_metadata.animation_count > 1u)) {
             prepare_result = prepare_multi_asset_output(

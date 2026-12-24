@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 
+converter = Path('../../utils/pvr-model-convert/pvr-model-convert').resolve()
 encoder = Path('../../utils/pvrtex/pvrtex-libvq').resolve()
 packer = Path('../../utils/pvrtex/pvm.py').resolve()
 afs = Path('../../addons/libkosdec/libAFS/.build/host/afs').resolve()
@@ -109,8 +110,26 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / 'invalid.pvm').write_bytes(bad)
         assert subprocess.run([sys.executable, packer, '--index', 'invalid.pvm', 'bad.pvm'],
                               cwd=root, capture_output=True).returncode == 2
+    (root / 'mesh.obj').write_text(
+        'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n'
+        'vn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n')
+    args = [converter, '--emit-asset', '--lz4-vertices', '--pvm', 'direct.pvm',
+            '--texture-id', '7', 'mesh.obj', 'mesh.chk']
+    subprocess.run(args, cwd=root, check=True)
+    model = (root / 'mesh.chk').read_bytes()
+    count, = struct.unpack_from('<I', model, 32)
+    rows = [struct.unpack_from('<7IHH', model, 64 + i * 32) for i in range(count)]
+    assert rows[0][7] == 1 and all(row[0] != 15 for row in rows)
+    row, = [row for row in rows if row[0] == 18]
+    start = row[2]
+    assert not start % 2048 and row[3] == row[4] == len(packed) and not row[7]
+    assert model[start:start + len(packed)] == packed
+    for bad in ('3', '71'):
+        args[-3] = bad
+        assert subprocess.run(args, cwd=root, capture_output=True).returncode != 0
+        assert (root / 'mesh.chk').read_bytes() == model
     subprocess.run([afs, 'pack', 'test.afs', 'grid.tga', 'all.pvm', 'basic.pvm', '7.dt',
-                    'direct.pvm', 'mapped.pvm'],
+                    'direct.pvm', 'mapped.pvm', 'mesh.chk'],
                    cwd=root, check=True)
     subprocess.run([afs, 'index', 'test.afs', 'archive-index.h', 'textures'],
                    cwd=root, check=True)

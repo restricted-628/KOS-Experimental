@@ -1106,6 +1106,8 @@ audio modes. PVM carries standard texture records and can add a KOSX index
 when native layouts or sparse IDs require it. Keep fast lookup and direct
 disc-to-VRAM loading inside PVM. Preserve plain PVM import and output.
 The optional direct layout owns entire sectors for each native image.
+Chunk models may embed a sector-aligned raw PVM shared by all models and
+material layers. Verify texture IDs on the PC and preserve direct reads.
 
 **Owner clarification, 2026-12-24.** Omit `isfinite()` from Dreamcast
 runtime libraries. Host tools check authored values. Live inputs and

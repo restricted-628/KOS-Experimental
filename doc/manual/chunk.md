@@ -342,7 +342,39 @@ section and binds every expanded triangle back to the model before publishing
 the file. Models without volume records gain no section and pay no file or
 runtime-memory cost.
 
-For glTF/GLB input, base-color images referenced by imported materials are
+### Embedded PVM textures
+
+Package one complete [PVM](textures.md#pvm-texture-archives) in the model.
+For example, these commands keep the geometry compressed and leave the
+texture data ready for direct disc reads.
+
+```sh
+python3 utils/pvrtex/pvm.py --direct wall.pvm 7=wall.dt
+utils/pvr-model-convert/pvr-model-convert --emit-asset --lz4-vertices \
+    --texture-id 7 --pvm wall.pvm wall.obj wall.chk
+```
+
+The converter embeds the PVM unchanged in a raw, sector-aligned
+`PVR_CHUNK_ASSET_SECTION_PVM`. It checks every model resource and every
+auxiliary layer against the archive before publishing. Use the same
+identifiers as the OBJ mappings or glTF texture ordinals. A single PVM
+serves every model in a scene. Plain and compact PVMs use staged reads.
+
+Use `pvr_txr_archive_open_chunk()` from `<dc/pvr_texture_archive.h>` with
+a reader relative to the start of the `.chk` and its exact length. Query
+the workspace size with NULL and zero, then open with that storage.
+Only directory and texture metadata are read. Lookup, palette, staging and
+[direct VRAM transfers](textures.md#direct-pvm-reads-from-disc-to-vram)
+work as for a standalone PVM. Pass zero as the direct read base for a
+standalone `.chk`, or the aligned AFS member offset for an uncompressed
+`.chk` member. Both direct calls add the PVM offset internally. For custom
+positioned reads add `archive.source_offset` to the PVM-relative range.
+Retain the reader and directory through the last use. The model continues
+to refer to IDs in the application's texture table.
+
+### glTF texture images
+
+Without `--pvm`, base-color images referenced by imported glTF/GLB materials are
 compiled into one pointer-free `TEXS` texture-image section. The host tool
 decodes external, buffer-view, or base64 image sources, requires exact
 power-of-two dimensions from 8 through 1024, selects RGB565 for opaque images,

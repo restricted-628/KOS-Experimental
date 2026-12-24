@@ -80,7 +80,9 @@ typedef enum pvr_chunk_asset_section_type {
     PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES = 15,
     PVR_CHUNK_ASSET_SECTION_MATERIAL_LAYERS = 16,
     /** Independent UV sources and LAYR entry associations (UVST). */
-    PVR_CHUNK_ASSET_SECTION_UV_SOURCES = 17
+    PVR_CHUNK_ASSET_SECTION_UV_SOURCES = 17,
+    /** Complete raw PVM at a sector boundary. IDs match model resources. */
+    PVR_CHUNK_ASSET_SECTION_PVM = 18
 } pvr_chunk_asset_section_type_t;
 
 /** Required rendering meaning; older readers reject this formerly zero bit.

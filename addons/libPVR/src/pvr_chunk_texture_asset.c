@@ -5,7 +5,7 @@
 */
 
 #include "pvr_asset_internal.h"
-#include <dc/pvr_chunk_model.h>
+#include <dc/pvr_chunk_asset.h>
 #include <dc/pvr_texture_archive.h>
 
 #include <errno.h>
@@ -536,7 +536,7 @@ static int pvm_palettes(pvr_txr_archive_t *a, uint8_t *rows, size_t at,
     return 0;
 }
 
-int pvr_txr_archive_open(pvr_txr_archive_t *archive,
+static int archive_open_at(pvr_txr_archive_t *archive, uint32_t start,
                          pvr_txr_archive_reader_t read_at, void *context,
                          size_t bytes, void *workspace, size_t capacity,
                          size_t *needed) {
@@ -547,7 +547,7 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
     }
     if(bytes < 28 || bytes > UINT32_MAX)
         return malformed();
-    if(read_exact(read_at, context, 0, h, 12))
+    if(read_exact(read_at, context, start, h, 12))
         return -1;
     unsigned flags = read_le16(h + 8), count = read_le16(h + 10);
     unsigned stride = 2 + !!(flags & NAMES) * 28 + !!(flags & CATEGORY) * 2 +
@@ -563,7 +563,7 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
     for(;;) {
         if(bytes - first < 16)
             return malformed();
-        if(read_exact(read_at, context, first, h, 16))
+        if(read_exact(read_at, context, start + first, h, 16))
             return -1;
         size_t n = read_le32(h + 4);
         if(n > bytes - first - 8)
@@ -593,13 +593,14 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
         return -1;
     }
     uint8_t *base = workspace;
-    if(read_exact(read_at, context, 0, base, first))
+    if(read_exact(read_at, context, start, base, first))
         return -1;
     uint8_t *rows = base + (indexed ? at + 16 : first);
     pvr_txr_archive_t a = {
         .read_at = read_at, .context = context, .entries = rows,
         .directory = base, .count = count, .stride = stride, .flags = flags,
-        .indexed = indexed, .bytes = bytes, .directory_bytes = size
+        .indexed = indexed, .bytes = bytes, .directory_bytes = size,
+        .source_offset = start
     };
     if(!indexed)
         memset(rows, 0, count * ROW_BYTES);
@@ -612,7 +613,7 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
         while(pos < bytes) {
             if(bytes - pos < 8)
                 return malformed();
-            if(read_exact(read_at, context, pos, h, 8))
+            if(read_exact(read_at, context, start + pos, h, 8))
                 return -1;
             size_t n = read_le32(h + 4);
             if(n > bytes - pos - 8)
@@ -620,7 +621,7 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
             if(!memcmp(h, "PVRT", 4)) {
                 if(id >= count || n < 8)
                     return malformed();
-                if(read_exact(read_at, context, pos + 8, h + 8, 8) ||
+                if(read_exact(read_at, context, start + pos + 8, h + 8, 8) ||
                    pvm_image(rows + ROW_BYTES * id++, h, pos))
                     return -1;
             }
@@ -634,6 +635,64 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
     }
     *archive = a;
     return 0;
+}
+
+int pvr_txr_archive_open(pvr_txr_archive_t *archive,
+                         pvr_txr_archive_reader_t read_at, void *context,
+                         size_t bytes, void *workspace, size_t capacity,
+                         size_t *needed) {
+    return archive_open_at(archive, 0, read_at, context, bytes, workspace,
+                           capacity, needed);
+}
+
+int pvr_txr_archive_open_chunk(pvr_txr_archive_t *archive,
+                               pvr_txr_archive_reader_t read_at, void *context,
+                               size_t bytes, void *workspace, size_t capacity,
+                               size_t *needed) {
+    enum { HEADER = PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES,
+           ENTRY = PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES };
+    uint8_t block[8 * ENTRY];
+    if(!archive || !read_at) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(bytes < HEADER || bytes > UINT32_MAX)
+        return malformed();
+    if(read_exact(read_at, context, 0, block, HEADER))
+        return -1;
+    size_t count = read_le32(block + 32);
+    if(read_le32(block) != PVR_CHUNK_ASSET_DIRECTORY_MAGIC ||
+       read_le16(block + 6) != HEADER || read_le32(block + 8) != bytes ||
+       read_le32(block + 36) != HEADER || count < 2 ||
+       count > (bytes - HEADER) / ENTRY || read_le32(block + 40) != count * ENTRY)
+        return malformed();
+
+    /* Only resolve the requested raw subrange. Model loading still owns
+       geometry, codec and feature admission. Batch adjacent descriptors. */
+    size_t end = HEADER + count * ENTRY;
+    for(size_t at = HEADER; at < end;) {
+        size_t n = end - at < sizeof(block) ? end - at : sizeof(block);
+        if(read_exact(read_at, context, at, block, n))
+            return -1;
+        for(size_t i = 0; i < n; i += ENTRY) {
+            const uint8_t *d = block + i;
+            if(read_le32(d) != PVR_CHUNK_ASSET_SECTION_PVM)
+                continue;
+            if(read_le16(d + 28) != PVR_CHUNK_ASSET_CODEC_RAW) {
+                errno = ENOTSUP;
+                return -1;
+            }
+            size_t start = read_le32(d + 8), size = read_le32(d + 12);
+            if(start < end || (start & 2047) || start > bytes ||
+               size > bytes - start || size != read_le32(d + 16))
+                return malformed();
+            return archive_open_at(archive, start, read_at, context, size,
+                                   workspace, capacity, needed);
+        }
+        at += n;
+    }
+    errno = ENOENT;
+    return -1;
 }
 
 int pvr_txr_archive_info(const pvr_txr_archive_t *archive, size_t ordinal,
@@ -797,7 +856,7 @@ int pvr_txr_archive_read(const pvr_txr_archive_t *archive, uint16_t id,
     size_t pos = read_le32(row + 12);
     if(row[31] > bytes || pos > archive->bytes || bytes - row[31] > archive->bytes - pos)
         return malformed();
-    if(read_exact(archive->read_at, archive->context, pos,
+    if(read_exact(archive->read_at, archive->context, archive->source_offset + pos,
                   (uint8_t *)staging + row[31], bytes - row[31]) < 0)
         return -1;
     if(row[31])

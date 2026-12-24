@@ -9,8 +9,9 @@
 __BEGIN_DECLS
 
 /** Read an image packed with --direct into an unused native texture surface.
-    Use a dedicated /cd descriptor. base is zero for a standalone PVM or
+    Use a dedicated /cd descriptor. base is zero for a standalone PVM or Chunk file, or
     the sector-aligned byte offset of its uncompressed member in this file.
+    The embedded PVM offset is added automatically.
     The file and archive must match. The destination must exclusively own
     entry.dma_bytes, including padding. The read changes the file cursor.
     No staging, conversion, palette change or publication occurs here.

@@ -239,6 +239,30 @@ int main(void) {
     assert(!pvr_txr_archive_find(&archive, 1, &entry) && entry.bank == 4 &&
            entry.color_count == 16 && entry.dma_bytes == 2048);
     assert(!pvr_txr_archive_info(&archive, 1, &info) && info.physical == 0);
+    assert(!kosdec_afs_find(&afs, "mesh.chk", &member));
+    lower = member.offset;
+    upper = lower + member.bytes;
+    assert(pvr_txr_archive_open_chunk(&archive, read_member, &member, member.bytes - 1,
+                                      directory, sizeof(directory), NULL) < 0 &&
+           errno == EILSEQ);
+    assert(pvr_txr_archive_open_chunk(&archive, read_member, &member, member.bytes,
+                                      NULL, 0, &needed) < 0 && errno == ENOSPC);
+    transferred = 0;
+    assert(needed <= sizeof(directory));
+    assert(!pvr_txr_archive_open_chunk(&archive, read_member, &member, member.bytes,
+                                       directory, needed, NULL));
+    assert(archive.source_offset && !(archive.source_offset & 2047));
+    assert(archive.count == 7 && transferred < archive.source_offset + needed);
+    for(size_t i = 0; i < archive.count; ++i) {
+        transferred = 0;
+        assert(!pvr_txr_archive_find(&archive, expected[i].id, &entry));
+        assert(!transferred && entry.dma_bytes);
+        assert(!pvr_txr_archive_read(&archive, expected[i].id, staging,
+                                     sizeof(staging), &entry));
+        assert(transferred == entry.image.data_size);
+        assert(!memcmp(staging, disc + lower + archive.source_offset + entry.offset,
+                       transferred));
+    }
     puts("PVM standalone and AFS PASS");
     return 0;
 }

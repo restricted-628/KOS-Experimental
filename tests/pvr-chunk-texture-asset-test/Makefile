@@ -30,6 +30,7 @@ AFS = ../../addons/libkosdec/libAFS
 ARCHIVE_FLAGS = -I$(AFS)/include -I.build
 .PHONY: archive-fixture test-archive archive-dreamcast
 archive-fixture:
+	$(MAKE) -C ../../utils/pvr-model-convert
 	$(MAKE) -C ../../utils/bin2c
 	$(MAKE) -C ../../utils/pvrtex KOS_BASE=$(abspath ../..) pvrtex-libvq
 	$(MAKE) -C $(AFS) host

@@ -9,7 +9,7 @@
 
 __BEGIN_DECLS
 
-/** Synchronous archive-relative reader, compatible with kosdec_afs_read_at.
+/** Synchronous source-relative reader, compatible with kosdec_afs_read_at.
     Return bytes copied (short reads allowed), zero for EOF or negative on error.
     Do not retain the destination. */
 typedef ptrdiff_t (*pvr_txr_archive_reader_t)(void *context, uint64_t offset,
@@ -24,6 +24,7 @@ typedef struct pvr_txr_archive {
     const uint8_t *directory;
     uint16_t flags, stride;
     bool indexed;
+    uint32_t source_offset; /**< PVM start in the source, zero for standalone. */
     size_t count, bytes, directory_bytes;
 } pvr_txr_archive_t;
 
@@ -59,6 +60,16 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
                          pvr_txr_archive_reader_t read_at, void *context,
                          size_t bytes, void *workspace, size_t capacity,
                          size_t *needed);
+
+/** Open the embedded PVM from a .chk reader, including an AFS member.
+    Pass the exact Chunk file size. Only the Chunk directory and PVM
+    metadata are read. Workspace and lifetime rules match pvr_txr_archive_open().
+    ENOENT means there is no PVM. Subsequent reads include source_offset.
+    Entry offsets and archive_range results stay relative to the PVM. */
+int pvr_txr_archive_open_chunk(pvr_txr_archive_t *archive,
+                               pvr_txr_archive_reader_t read_at, void *context,
+                               size_t bytes, void *workspace, size_t capacity,
+                               size_t *needed);
 
 /** Enumerate by ordinal in ascending texture identifier order. */
 int pvr_txr_archive_get(const pvr_txr_archive_t *archive, size_t index,

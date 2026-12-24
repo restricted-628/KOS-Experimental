@@ -105,6 +105,15 @@ def run(converter, root, invoke, png_rgba):
     assert struct.unpack_from("<I", blob, 12)[0] == 0  # Reserved, not features.
     parts = sections(blob)
     layers, uv, textures = parts[16][0], parts[17][0], parts[15][0]
+    # A plain PVM may replace TEXS. The second ID belongs only to LAYR.
+    archive = root / "images.pvm"
+    image = struct.pack("<4sIBB2xHH", b"PVRT", 136, 1, 1, 8, 8) + bytes(128)
+    archive.write_bytes(struct.pack("<4sIHHHH", b"PVMH", 8, 0, 2, 0, 1) + 2 * image)
+    embedded = sections(convert(document, "embedded", ("--pvm", archive)))
+    assert embedded[18] == [archive.read_bytes()] and 15 not in embedded
+    assert embedded[16] == [layers] and embedded[17] == [uv]
+    archive.write_bytes(struct.pack("<4sIHHH2x", b"PVMH", 8, 0, 1, 0) + image)
+    convert(document, "missing-layer", ("--pvm", archive), good=False)
     assert layers[:4] == b"LAYR" and len(layers) == 96
     assert struct.unpack_from("<IIIHH", layers, 32) == (0, 0, 1, 2, 1)
     assert layers[48:53] == bytes([0, 0, 1, 2, 4])

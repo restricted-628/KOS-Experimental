@@ -113,6 +113,9 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
    Publish the slot on success. Abort a reservation on submission failure or
    terminal failure. Unpin after the last render using it retires.
 
+The [Chunk converter](chunk.md#embedded-pvm-textures) also accepts
+`--pvm FILE`. Use `pvr_txr_archive_open_chunk()` on the containing model.
+
 ### Direct PVM reads from disc to VRAM
 
 Use this path for frequently loaded native images. It spends disc space on

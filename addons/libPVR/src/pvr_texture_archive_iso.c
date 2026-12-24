@@ -36,7 +36,10 @@ static int prepare(const pvr_txr_archive_t *archive, uint16_t id, file_t fd,
     ssize_t total = fs_total(fd);
     if(total < 0)
         return -1;
-    if(base > (size_t)total || archive->bytes > (size_t)total - base)
+    if(base > (size_t)total || archive->source_offset > (size_t)total - base)
+        return fail(EIO);
+    base += archive->source_offset;
+    if(archive->bytes > (size_t)total - base)
         return fail(EIO);
     off_t pos = base + entry.offset;
     off_t result = fs_seek(fd, pos, SEEK_SET);
