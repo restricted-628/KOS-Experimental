@@ -263,11 +263,11 @@ static int decode_key(const uint8_t *record, pvr_cell_key_t *key) {
     key->slot_index = read_le32(record + KEY_SLOT_OFFSET);
     key->fields = fields;
     decode_state(record + KEY_STATE_OFFSET, &key->value);
-    if(!isfinite(key->time) || !fields ||
+    if(PVR_ASSET_INVALID(!isfinite(key->time) || !fields ||
        (fields & ~PVR_CELL_KEY_ALL) ||
        read_le32(record + KEY_RESERVED_OFFSET) ||
        !unused_key_fields_zero(record + KEY_STATE_OFFSET, fields) ||
-       !state_fields_valid(&key->value, fields)) {
+       !state_fields_valid(&key->value, fields))) {
         errno = EILSEQ;
         return -1;
     }
@@ -566,7 +566,7 @@ int pvr_cell_asset_open(const void *data, size_t size,
     parsed.keys = (const uint8_t *)parsed.streams + stream_bytes;
     parsed.key_count = key_count;
 
-    for(index = 0; index < parsed.cell_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.cell_count; ++index) {
         pvr_cell_state_t state;
 
         decode_state((const uint8_t *)parsed.cells +
@@ -577,7 +577,7 @@ int pvr_cell_asset_open(const void *data, size_t size,
             return -1;
         }
     }
-    for(index = 0; index < parsed.stream_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.stream_count; ++index) {
         pvr_cell_asset_stream_t stream;
         float previous_time = 0.0f;
         size_t key;
@@ -610,7 +610,7 @@ int pvr_cell_asset_open(const void *data, size_t size,
         }
         next_key += stream.key_count;
     }
-    if(next_key != parsed.key_count) {
+    if(PVR_ASSET_INVALID(next_key != parsed.key_count)) {
         errno = EILSEQ;
         return -1;
     }
@@ -803,7 +803,11 @@ int pvr_cell_asset_materialize(
         source.time_offset = descriptor.time_offset;
         source.time_max = descriptor.time_max;
         source.repeat = descriptor.repeat;
-        if(pvr_cell_stream_open(&source, checked.cell_count,
+        if(!KOS_ASSET_CHECKS) {
+            streams[index].stream = source;
+            streams[index].slot_count = checked.cell_count;
+        }
+        else if(pvr_cell_stream_open(&source, checked.cell_count,
                                 &streams[index]) < 0) {
             errno = EPROTO;
             return -1;

@@ -66,8 +66,8 @@ typedef struct pvr_chunk_skeleton_section_view {
 
 /** \brief Open one skeleton section.
 
-    Framing, checksums, reserved bytes, joint/node counts, unique node
-    bindings, and every finite inverse-bind component are validated before
+    Host tools verify framing, checksums, reserved bytes, joint/node counts,
+    unique node bindings and finite inverse-bind components before
     \p view changes. The source bytes remain caller-owned and immutable.
 */
 int pvr_chunk_skeleton_section_open(

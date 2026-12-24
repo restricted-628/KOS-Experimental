@@ -110,11 +110,11 @@ int pvr_chunk_cache_section_ordinary_query(
     cancellation or terminal status alone does not establish readiness. Input
     stays live and immutable through validation and the last decode read.
 
-    Independently checks the current header and fully validates its payload
-    once, then constructs native layout and an admitted draw snapshot without
-    repeating native semantic scans. No query result or caller-created marker
-    confers admission. A different complete input after ordinary_query is
-    allowed; capacity is recalculated. Existing outer-container and codec
+    Reads the current header and builds native layout and a draw snapshot.
+    Host and diagnostic builds also validate the entire payload.
+    No query result or caller-created marker confers admission.
+    A different input after ordinary_query triggers a fresh capacity check.
+    Existing outer-container and codec
     checks remain the producer's responsibility, even if their byte spans or
     algorithms overlap. CACH header/payload CRCs do not replace those checks.
 
@@ -164,8 +164,8 @@ int pvr_chunk_model_cache_section_query(
 /** \brief Serialize one validated ordinary cache in pointer-free form.
 
     The destination may be unaligned but must not overlap the cache descriptor
-    or its caller-owned native storage. The completed bytes are reopened and
-    fully validated before success is returned.
+    or its caller-owned native storage. Host and diagnostic builds reopen
+    and validate the completed bytes before returning success.
 */
 int pvr_chunk_model_cache_section_serialize(
     const pvr_chunk_model_cache_t *cache, void *destination,

@@ -86,12 +86,12 @@ typedef struct pvr_chunk_scene_asset_workspace_requirements {
     size_t bytes;
 } pvr_chunk_scene_asset_workspace_requirements_t;
 
-/** \brief Parse and completely validate a serialized hierarchy section.
+/** \brief Open an immutable hierarchy section.
 
     Nodes must be in parent-before-child order, every matrix component must be
     finite, and both the header and node array must match their checksums. Only
-    documented node-policy bits are admitted. The entire section is admitted
-    before \a view is published.
+    documented node-policy bits are admitted. Host and diagnostic builds
+    check these conditions before \a view is published.
 
     \retval 0 Success.
     \retval -1 Failure with errno set to EINVAL or EILSEQ.
@@ -139,11 +139,11 @@ int pvr_chunk_scene_hierarchy_bind_models(
     pvr_chunk_hierarchy_node_t *nodes, size_t node_capacity,
     pvr_chunk_hierarchy_t *hierarchy);
 
-/** \brief Open and cross-validate a canonical CHNK scene asset.
+/** \brief Open a canonical CHNK scene asset.
 
     The asset must contain exactly one raw, naturally aligned model-table
     section and one raw, naturally aligned hierarchy section. The host verifies
-    both metadata CRCs. Every hierarchy model ordinal is checked
+    both metadata CRCs and every hierarchy model ordinal
     against the table before \p view is published. Model streams may use any
     codec supported by the caller's later decoder.
 
@@ -195,8 +195,7 @@ int pvr_chunk_scene_asset_load(
 
     This explicit opt-in has the ordinary loader's workspace/ownership rules.
     Exactly one raw, directly readable LAYR section is required. Host tools verify its
-    CRCs. Metadata is admitted before stream decoding, and every model/strip range
-    is validated before hierarchy publication. Failure preserves layers;
+    CRCs and every model and strip range. Failure preserves layers.
     layers must be disjoint from all inputs, outputs and used workspace.
 
     The returned immutable view borrows asset bytes. The caller must consume
@@ -219,8 +218,8 @@ int pvr_chunk_scene_asset_load_layers(
     Extends load_layers() with exactly one raw, directly readable UVST section.
     Missing metadata reports ENOENT, duplicate sections EILSEQ, and compressed
     or non-direct metadata ENOTSUP. LAYR/UVST framing is admitted before geometry
-    decoding. All source counts and bound model/layer identities are checked
-    before hierarchy publication. Failure preserves both metadata outputs;
+    decoding. The converter checks source counts and bound model/layer
+    identities before publication. Failure preserves both metadata outputs;
     model/node arrays follow the ordinary loader's preflight/rollback rules.
 
     Both outputs borrow immutable asset bytes and must be disjoint from each

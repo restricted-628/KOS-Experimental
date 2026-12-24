@@ -166,7 +166,7 @@ int pvr_chunk_shape_section_open(
     parsed.delta_count = delta_count;
     parsed.reserved = PVR_CHUNK_SHAPE_SECTION_RESERVED;
 
-    for(target_index = 0; target_index < parsed.target_count;
+    for(target_index = 0; KOS_ASSET_CHECKS && target_index < parsed.target_count;
         ++target_index) {
         pvr_chunk_shape_section_target_t target;
         uint16_t previous_vertex = 0;
@@ -197,7 +197,7 @@ int pvr_chunk_shape_section_open(
         }
         next_delta += target.delta_count;
     }
-    if(next_delta != parsed.delta_count) {
+    if(PVR_ASSET_INVALID(next_delta != parsed.delta_count)) {
         errno = EILSEQ;
         return -1;
     }

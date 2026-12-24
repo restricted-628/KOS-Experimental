@@ -21,7 +21,7 @@ include $(KOS_BASE)/Makefile.rules
 clean:
 	-rm -f $(TARGET) $(OBJS) $(MODEL_ASSET) $(GENERATED_MODEL)
 
-$(MODEL_CONVERTER):
+$(MODEL_CONVERTER): $(MODEL_CONVERTER).c $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
 	$(MAKE) -C $(KOS_BASE)/utils/pvr-model-convert CC="$(HOST_CC)"
 
 $(BIN2C):

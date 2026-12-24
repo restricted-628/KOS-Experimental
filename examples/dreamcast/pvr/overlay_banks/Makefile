@@ -12,7 +12,7 @@ BANKS = a.bin b.bin bad.bin indexed.bin
 all: $(TARGET) $(BANKS)
 include $(KOS_BASE)/Makefile.rules
 
-$(CONVERT):
+$(CONVERT): $(CONVERT).c $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
 	$(MAKE) -C $(KOS_BASE)/utils/pvr-model-convert CC="$(HOST_CC)"
 
 assets.h $(BANKS) &: cook.py $(CONVERT) $(KOS_BASE)/utils/kos-overlay/bank.py \

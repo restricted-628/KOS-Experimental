@@ -145,7 +145,7 @@ int pvr_chunk_skin_general_section_open(
     parsed.joint_count = joint_count;
     parsed.reserved = PVR_CHUNK_SKIN_GENERAL_RESERVED;
 
-    for(index = 0; index < parsed.span_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.span_count; ++index) {
         pvr_chunk_skin_span_t span;
         uint32_t total = 0;
         size_t slot;
@@ -179,7 +179,7 @@ int pvr_chunk_skin_general_section_open(
         previous_vertex = span.vertex_index;
         next_weight += span.weight_count;
     }
-    if(next_weight != parsed.weight_count) {
+    if(PVR_ASSET_INVALID(next_weight != parsed.weight_count)) {
         errno = EILSEQ;
         return -1;
     }

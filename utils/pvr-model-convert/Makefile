@@ -52,7 +52,8 @@ SOURCES = pvr-model-convert.c pvr-scene-ir.c pvr-skeleton-ir.c \
 all: $(TARGET)
 
 $(TARGET): $(SOURCES) $(LZ4_HOST_HEADERS) ../../addons/libLZ4/lz4_frame_internal.h \
-           pvr-uv-ir.h pvr-reference-ir.h
+           ../../addons/include/dc/pvr_chunk_model_table.h \
+           ../../addons/libPVR/src/pvr_chunk_packed.h pvr-uv-ir.h pvr-reference-ir.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
 test: $(TARGET)

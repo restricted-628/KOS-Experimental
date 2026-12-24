@@ -2,7 +2,21 @@
 
 [Manual](../README.md) · [Previous · Transforms, lighting and animation](geometry.md)
 
-A Chunk model separates the geometry stream from material bindings, animation and draw policy. Existing `pvr_chunk_*` interfaces and serialized assets retain their formats. The word *compact* still describes specific storage choices such as a skinning palette or VQ codebook.
+A Chunk model separates the geometry stream from material bindings, animation and draw policy. The word *compact* still describes specific storage choices such as a skinning palette or VQ codebook.
+
+## Packaging contract
+
+Rebuild the converter, libPVR and its consumers together. Regenerate `.chk`
+files from source. The converter reopens the assembled asset and checks the
+decoded geometry, section contents and relationships before writing it.
+Host builds always perform these checks. For the same diagnostics on Dreamcast,
+rebuild libPVR with `-DKOS_ASSET_CHECKS=1`.
+
+The default SH-4 build expects immutable converter output. It reads model and
+volume counts directly and binds the scene without scanning animation keys,
+joint bindings, skin weights, morph deltas or cooked packets to validate them.
+Keep the bytes and any borrowed workspace alive. I/O, decode results, alignment,
+capacity and live resource ownership still depend on the running game.
 
 ## Bring up a model
 
@@ -100,8 +114,8 @@ records and remains the zero-preparation path.
 Frequently rendered models can replace repeated record scans with an optional
 caller-owned `pvr_chunk_model_plan_t`. `pvr_chunk_model_plan_query()` reports
 the exact index storage before any caller buffer is modified, and
-`pvr_chunk_model_plan_build()` admits the complete model again before
-publishing the plan.
+`pvr_chunk_model_plan_build()` indexes the vertex pages of the admitted model.
+Skin and shape preparation reuse that immutable plan.
 
 The direct index divides the 16-bit vertex namespace into 256 pages of 256
 indices. Only pages containing defined vertices consume caller storage. Lookup
@@ -165,7 +179,7 @@ operation allocates nothing, ignores normals, and leaves output unchanged on
 empty, malformed, overflowing, or nonfinite input.
 
 CHNK can carry that same representation in a pointer-free little-endian `SKIN`
-section. `pvr_chunk_skin_general_section_open()` verifies its framing,
+section. On the host, `pvr_chunk_skin_general_section_open()` verifies framing,
 checksums, reserved fields, ordered gapless spans, joint bounds, nonzero
 weights, and exact normalized totals before publishing a borrowed view. The
 indexed accessors decode individual records, while
@@ -178,7 +192,7 @@ authority. Applications that do not load a skin section allocate nothing.
 An optional pointer-free `SKEL` skeleton section completes the authored skin
 contract without embedding target pointers. Each fixed record binds one skin
 joint ordinal to one unique hierarchy-node ordinal and carries its finite
-column-major inverse-bind matrix. The parser validates both CRCs, exact sizes,
+column-major inverse-bind matrix. The host validates both CRCs, exact sizes,
 reserved bytes, node bounds, duplicate bindings, and every matrix component
 before publishing a borrowed view. Materialization fills caller-owned joint
 records only after all capacities, alignments, and overlaps are preflighted.
@@ -195,7 +209,7 @@ temporary palette, worker, or allocator is hidden inside the PVR runtime.
 `pvr_chunk_shape_bind()` associates one or more sparse morph targets with a
 prepared model. Each target is a strictly ordered set of canonical position
 and normal deltas keyed by the original 16-bit model vertex index. Binding
-re-admits the model, validates the caller-owned plan, rejects duplicate or
+uses the immutable caller-owned plan, rejects duplicate or
 absent indices and non-finite deltas, and proves every target-to-base
 relationship before modifying the caller's sparse-page lookup.
 
@@ -222,7 +236,7 @@ CHNK stores the same sparse representation in a pointer-free little-endian
 `MRPH` section. Each target names one gapless span in a packed delta array;
 each delta stores a 16-bit model vertex index and finite XYZ position/normal
 changes, with canonical zero W components reconstructed by the loader.
-`pvr_chunk_shape_section_open()` checks framing, checksums, ordered target
+On the host, `pvr_chunk_shape_section_open()` checks framing, checksums, ordered target
 spans, finite records, and strictly increasing indices before publishing a
 borrowed view. Indexed accessors decode individual spans and deltas, while
 `pvr_chunk_shape_section_materialize()` fills caller-owned target and delta
@@ -233,7 +247,7 @@ authority for proving every sparse index exists in the selected model.
 Scene-instance morph weights are stored separately in pointer-free
 little-endian `WGHT`. Ordered bindings name a hierarchy node and its model,
 then own one finite STEP, LINEAR, or explicit cubic Hermite scalar channel per
-target. Admission checks
+target. Host validation checks
 gapless channel and key spans, strict key times, CRCs, and the exact aggregate
 interval. `pvr_chunk_morph_animation_section_validate_scene()` proves each
 node/model association against `HIER` and `MODL`, then proves the referenced
@@ -252,9 +266,10 @@ checked for overflow, overlap, and natural word alignment before it is exposed.
 
 Raw sections are borrowed directly when the container address permits it. A
 compressed or unaligned section is materialized into exact caller-owned
-workspace, then passed through the normal complete Chunk
-model admission boundary. The core container API allocates nothing and does
-not create a thread, fiber, callback worker, or decompression dependency.
+workspace. The loader reads statistics for the exact vertex and polygon
+pair from a directly readable `MODL` table. For a pair assembled by the game
+without a matching record, it calls `pvr_chunk_model_open()` on those streams.
+The core container API allocates nothing and creates no worker or codec dependency.
 
 CHNK uses a fixed
 64-byte header and a checksummed directory of 32-byte descriptors. At least
@@ -268,13 +283,17 @@ conservative for every model, so multi-model loading is correct even before a
 pipeline supplies narrower per-model metadata.
 
 Host-produced CHNK files additionally carry one pointer-free `MODL` model
-table. Its fixed 64-byte record maps each model ordinal to required vertex and
+table. Its fixed 112-byte record maps each model ordinal to required vertex and
 polygon streams, an exact finite local sphere, and zero-based ordinals for
 that model's optional resource, volume, compact skin, general skin, skeleton,
 morph, and cooked-cache sections. The table selects the two required streams
 independently and admits shared streams. `UINT32_MAX` denotes an absent optional
-section. Header and payload CRCs, reserved fields, bounds, and every referenced
-section type are admitted before a record can be used.
+section. Bytes 56 through 111 hold the fourteen fields of
+`pvr_chunk_model_info_t` in declaration order, each as a little-endian
+unsigned 32-bit word. The converter checks field widths, CRCs, reserved
+fields, bounds and typed references. It recomputes the summary from the
+decoded pair and compares every field before publishing the file.
+
 `pvr_chunk_model_table_workspace_query()` and
 `pvr_chunk_model_table_load()` remain allocation-free and replace the
 container-wide conservative sphere with the selected model's exact bounds.
@@ -288,8 +307,9 @@ identifiers remain queryable for forward compatibility.
 Volume data uses a pointer-free little-endian `VOLM` section containing exact
 compact triangle, quad, or strip volume records. The descriptor table only
 names gapless record spans; it does not flatten topology into a second
-collision format. `pvr_chunk_volume_section_open()` checks the section CRC,
-record boundaries, and every payload before publication.
+collision format. The header stores the total triangle count at byte 36.
+The host checks this count against the decoded records along with the section
+CRC and record boundaries.
 `pvr_chunk_volume_section_record_get()` returns an ordinary
 `pvr_chunk_record_t`, and the flattened section iterator delegates each record
 to the existing `pvr_chunk_volume_iterator_t`. Consequently collision queries,
@@ -299,7 +319,7 @@ checked against an admitted model with
 `pvr_chunk_volume_section_validate_model()`, which rejects every unresolved
 vertex index before the application uses the data.
 
-Directory descriptors are ordered by increasing stored-data offset. Admission
+Directory descriptors are ordered by increasing stored-data offset. Host validation
 proves the complete directory checksum, each section span and codec, decoded
 alignment, raw-size identity, and nonoverlap before publishing either core
 stream. `pvr_chunk_asset_section_get()` and
@@ -515,7 +535,7 @@ decomposition for reflection, negative scale, or shear.
 CHNK hierarchy sections use fixed little-endian, pointer-free `HIER` records.
 Every node stores one parent index, model ordinal, policy word, and 4x4 local
 transform. HIER admits only documented policy bits.
-`pvr_chunk_scene_hierarchy_open()` verifies framing, reserved fields, header
+On the host, `pvr_chunk_scene_hierarchy_open()` verifies framing, reserved fields, header
 and node checksums, finite matrices, and parent-before-child order before
 publishing a view. `pvr_chunk_scene_hierarchy_bind()` then resolves ordinals
 through an explicit caller-owned model table into caller-owned runtime nodes.
@@ -527,7 +547,9 @@ Canonical CHNK scene assets can join those pieces without application-side
 pointer reconstruction. `pvr_chunk_scene_asset_open()` requires one directly
 readable model table and hierarchy. The host verifies both payload CRCs and every
 typed model-table ordinal against the enclosing container. It checks every
-hierarchy model ordinal before publishing a coherent view.
+hierarchy model ordinal and verifies layer strip ranges, UV source counts
+and layer associations against the decoded geometry. The default target
+loader uses these bindings directly.
 `pvr_chunk_scene_asset_workspace_query()` combines all unique persistent stream
 decode requirements into one aligned nonoverlapping span, while
 `pvr_chunk_scene_asset_load()` fills caller-owned contiguous model and node
@@ -925,7 +947,7 @@ sorted entries contain only the same stable 13-bit texture identifiers used by
 the polygon stream plus primary/secondary usage bits. It deliberately stores
 no path, live pointer, VRAM address, palette policy, or allocator state.
 
-`pvr_chunk_resource_section_open()` checks framing, reserved bytes, ordering,
+On the host, `pvr_chunk_resource_section_open()` checks framing, reserved bytes, ordering,
 identifier ranges, and both checksums. The indexed accessor and binary search
 then allow loaders to enumerate requirements before model rendering.
 `pvr_chunk_resource_section_validate_model()` proves that the manifest exactly
@@ -1260,24 +1282,21 @@ loading reject required layers with `ENOTSUP` before decoding model streams.
 Section loading remains available for custom consumers and tools.
 
 `pvr_chunk_scene_asset_load_layers()` is the explicit scene entry point. It
-requires exactly one raw/directly readable LAYR section, checks both container
-and LAYR checksums, loads the existing shared geometry workspace, and validates
-all model/strip ranges before publishing the hierarchy and borrowed layer view.
-Missing, duplicate or compressed layer metadata is rejected. Invalid ranges
-after geometry decode clear model/node outputs as in ordinary scene loading;
-the layer output is preserved on every failure. There is no extra persistent
+requires one directly readable LAYR section and loads the shared geometry
+workspace. The host checks both checksums and every model and strip range.
+Missing, duplicate or compressed layer metadata is rejected. Failure preserves
+the layer output. There is no extra persistent
 workspace, allocation or scene manager. The caller still chooses recipes and
 pins auxiliary resources; accepting the layer-aware API promises to use them.
 
 For independent coordinates, `pvr_chunk_scene_asset_load_layers_uv()` additionally
-admits one raw/direct UVST section and validates the combined associations before
-publication. It returns both borrowed metadata views without eagerly expanding
-UV arrays. The LAYR-only loader still rejects required UVST. Coordinate selection,
+requires one raw UVST section. The converter verifies the associations.
+The loader returns both borrowed views without expanding UV arrays. The LAYR-only loader still rejects required UVST. Coordinate selection,
 decode and runtime binding remain explicit; see the [UVST loading contract](#independent-chunk-uv-source-sections).
 
 ### Load and preparation
 
-1. Open immutable decoded bytes with `pvr_chunk_layer_section_open()`. It
+1. Open immutable decoded bytes with `pvr_chunk_layer_section_open()`. The host
    verifies framing, CRCs, ordering, nonoverlapping ranges, reserved fields,
    finite affine UV rows, tint, sampler limits and texture-ID range.
 2. Call `validate_models()` against the loader's ordered model-view array

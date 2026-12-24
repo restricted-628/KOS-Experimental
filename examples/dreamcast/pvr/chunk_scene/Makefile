@@ -13,7 +13,7 @@ all: $(TARGET) chunk-workload.elf chunk-skin-grid.elf chunk-skin-clip.elf chunk-
 
 include $(KOS_BASE)/Makefile.rules
 
-$(MODEL_CONVERTER): $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert.c
+$(MODEL_CONVERTER): $(MODEL_CONVERTER).c $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
 	$(MAKE) -C $(KOS_BASE)/utils/pvr-model-convert CC="$(HOST_CC)"
 
 $(BIN2C):
@@ -93,6 +93,11 @@ chunk-workload-unprepared.elf: chunk-workload-unprepared.o chunk-scene-asset.o $
 
 $(TARGET): $(OBJS) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a $(KOS_BASE)/addons/lib/$(KOS_ARCH)/libPVR.a
 	kos-cc -o $@ $(OBJS)
+
+# All variants allocate the decoded MODL record in chunk-scene.c.
+chunk-scene.o chunk-workload.o chunk-workload-unprepared.o \
+chunk-skin-grid.o chunk-skin-clip.o chunk-skin-compact.o \
+animated-showcase.o animated-showcase-smoke.o: $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
 
 run: $(TARGET)
 	$(KOS_LOADER) $(TARGET)

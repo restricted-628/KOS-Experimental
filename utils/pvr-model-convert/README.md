@@ -293,9 +293,11 @@ directory with independently stored vertex and polygon streams. Use
 
 Every converter-produced CHNK also carries one pointer-free `MODL` model
 table. Each record associates a model ordinal with its exact local bounding
-sphere and the typed optional-section ordinals owned by that model. The
-converter reopens and cross-validates this table against the complete CHNK
-directory before publishing the asset. Optional resource, cooked-cache,
+sphere, typed optional-section ordinals and the decoded stream statistics.
+The converter reopens the finished asset and compares each 112-byte record
+with its geometry. It also checks volume triangle totals, layer ranges and
+UV bindings before publishing the asset. Rebuild the converter and libPVR
+together and regenerate the `.chk` files. Optional resource, cooked-cache,
 general-skin, skeleton, and morph sections are resolved independently per
 model; section ordinals remain correct when only some models own a given
 section type. Target-side table query and load calls use caller-owned workspace

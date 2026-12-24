@@ -66,11 +66,11 @@ int pvr_chunk_layer_section_query(size_t count, size_t *bytes);
 int pvr_chunk_layer_section_write(const pvr_chunk_layer_entry_t *entries,
                                   size_t count, void *data, size_t capacity);
 
-/** \brief Validate exact framing, CRCs, ranges, reserved fields and metadata.
+/** \brief Open a layer section from a packaged asset.
 
     The layer uses the draw's canonical UVs plus the layer's affine transform.
-    Independent UV selectors are rejected, not discarded. This validates the
-    section, not a concrete model array or VRAM table. Failure preserves view;
+    The converter checks CRCs, ranges, reserved fields and metadata. Runtime
+    VRAM bindings are checked separately. Failure preserves view.
     view must not overlap source bytes.
 */
 int pvr_chunk_layer_section_open(const void *data, size_t size,

@@ -118,6 +118,25 @@ int pvr_scene_ir_serialize_model_table(
         store_float(destination + 44, record->center[1]);
         store_float(destination + 48, record->center[2]);
         store_float(destination + 52, record->radius);
+        /* Wire fields are always 32-bit, including on a 64-bit host. */
+        const size_t fields[] = {
+            record->info.vertex_records, record->info.vertex_entries,
+            record->info.shape_records, record->info.polygon_records,
+            record->info.material_records, record->info.strip_records,
+            record->info.strips, record->info.triangles,
+            record->info.index_references, record->info.polygon_cache_records,
+            record->info.polygon_draw_records, record->info.maximum_strip_vertices,
+            record->info.maximum_vertex_index, record->info.requirements,
+        };
+        _Static_assert(56 + 4 * (sizeof(fields) / sizeof(fields[0])) ==
+                       PVR_CHUNK_MODEL_TABLE_RECORD_BYTES, "MODL field count");
+        for(size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+            if(fields[i] > UINT32_MAX) {
+                errno = EOVERFLOW;
+                goto fail;
+            }
+            store_le32(destination + 56 + 4 * i, (uint32_t)fields[i]);
+        }
     }
 
     store_le32(bytes, PVR_CHUNK_MODEL_TABLE_MAGIC);

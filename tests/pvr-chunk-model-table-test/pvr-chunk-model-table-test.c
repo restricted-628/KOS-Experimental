@@ -109,6 +109,11 @@ static void init_record(pvr_chunk_model_table_record_t *record,
     record->cooked_cache_ordinal = PVR_CHUNK_MODEL_SECTION_NONE;
     record->center[0] = center;
     record->radius = radius;
+    pvr_chunk_model_t model = {
+        vertices0, sizeof(vertices0) / sizeof(vertices0[0]),
+        polygons, sizeof(polygons) / sizeof(polygons[0]), {center, 0, 0}, radius
+    };
+    assert(!pvr_chunk_model_validate(&model, &record->info));
 }
 
 static void refresh_table_checksums(uint8_t *table, size_t table_bytes) {
@@ -270,6 +275,18 @@ static void test_model_table(void) {
     assert(model.model.vertex_words == section.stored_data);
     assert(model.model.center[0] == 2.0f && model.model.radius == 2.5f);
 
+    assert(model.info.strips == 1 && model.info.triangles == 1);
+    /* An unmatched runtime pairing must still parse the selected streams. */
+    assert(!pvr_chunk_asset_pair_load(&asset_view, 1, 0, NULL, NULL, NULL, 0, &model));
+    assert(model.info.vertex_entries == 3 && model.info.triangles == 1);
+
+    /* Correct both levels of CRC. Only recomputing the summary can catch this. */
+    write_le32(table + PVR_CHUNK_MODEL_TABLE_HEADER_BYTES + 56 + 7 * 4, 99);
+    refresh_table_checksums(table, table_bytes);
+    asset_bytes = build_asset(asset, sizeof(asset), table, table_bytes);
+    assert(!pvr_chunk_asset_open(asset, asset_bytes, &asset_view));
+    assert(pvr_chunk_asset_load(&asset_view, NULL, NULL, NULL, 0, &model) < 0);
+    assert(errno == EILSEQ && !model.model.vertex_words);
     free(table);
 }
 

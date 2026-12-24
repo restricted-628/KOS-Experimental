@@ -167,24 +167,24 @@ int pvr_chunk_uv_section_open(const void *data, size_t size,
     if(pvr_chunk_uv_section_query(sources, bindings, uvs, &bytes) < 0 ||
        bytes != size || PVR_ASSET_INVALID(get32(p + 32) != crc(p + 40, bytes - 40)))
         return invalid();
-    for(size_t i = 0; i < sources; ++i) {
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < sources; ++i) {
         const uint8_t *s = p + 40 + i * 16;
         size_t count = get32(s + 8);
         if(get32(s + 4) != first || !count || count > uvs - first || get32(s + 12))
             return invalid();
         first += count;
     }
-    if(first != uvs)
+    if(PVR_ASSET_INVALID(first != uvs))
         return invalid();
     uint32_t previous = 0;
-    for(size_t i = 0; i < bindings; ++i) {
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < bindings; ++i) {
         const uint8_t *b = p + 40 + sources * 16 + i * 8;
         if(get32(b + 4) >= sources || (i && get32(b) <= previous))
             return invalid();
         previous = get32(b);
     }
     const uint8_t *coordinates = p + 40 + sources * 16 + bindings * 8;
-    for(size_t i = 0; i < uvs; ++i) {
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < uvs; ++i) {
         if(!isfinite(get_float(coordinates + i * 8)) ||
            !isfinite(get_float(coordinates + i * 8 + 4)))
             return invalid();
@@ -246,6 +246,8 @@ int pvr_chunk_uv_section_decode(const pvr_chunk_uv_section_view_t *view,
         return -1;
     const uint8_t *p = view->data;
     size_t first = get32(p + 40 + source * 16 + 4);
+    if(first > view->uv_count || info.uv_count > view->uv_count - first)
+        return invalid();
     p += 40 + view->source_count * 16 + view->binding_count * 8 + first * 8;
     for(size_t i = 0; i < info.uv_count; ++i)
         uv[i] = (pvr_chunk_uv_t){get_float(p + i * 8), get_float(p + i * 8 + 4)};

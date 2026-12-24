@@ -288,7 +288,7 @@ int pvr_chunk_texture_section_open(
         errno = EILSEQ;
         return -1;
     }
-    if(check_entries(entries, count, start, size, bytes) < 0)
+    if(PVR_ASSET_INVALID(check_entries(entries, count, start, size, bytes) < 0))
         return -1;
     *view = (pvr_chunk_texture_section_view_t){
         .data = data, .size = size, .entries = entries,
@@ -604,7 +604,7 @@ int pvr_txr_archive_open(pvr_txr_archive_t *archive,
     else if(PVR_ASSET_INVALID(read_le32(base + at + 12) !=
                 crc32_bytes(rows, first - at - 16)))
         return malformed();
-    if(pvm_directory(&a, rows, first, bytes, indexed))
+    if((!indexed || KOS_ASSET_CHECKS) && pvm_directory(&a, rows, first, bytes, indexed))
         return -1;
 
     if(!indexed) {
@@ -645,7 +645,7 @@ int pvr_txr_archive_info(const pvr_txr_archive_t *archive, size_t ordinal,
     }
     const uint8_t *p = archive->directory + 12 + ordinal * archive->stride;
     unsigned flags = archive->flags;
-    *info = (pvr_txr_archive_info_t){.physical = read_le16(p)};
+    *info = (pvr_txr_archive_info_t){.physical = archive->indexed ? ordinal : read_le16(p)};
     info->identifier = read_le16(archive->entries + ROW_BYTES * info->physical);
     p += 2;
     if(flags & NAMES) {

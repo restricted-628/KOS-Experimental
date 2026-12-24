@@ -193,7 +193,7 @@ int pvr_chunk_layer_section_open(const void *data, size_t size,
     if(pvr_chunk_layer_section_query(count, &bytes) < 0 || bytes != size ||
        PVR_ASSET_INVALID(read32(p + 20) != crc32(p + 32, size - 32)))
         return invalid();
-    for(size_t i = 0; i < count; ++i) {
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < count; ++i) {
         const uint8_t *r = p + 32 + i * 64;
         pvr_chunk_layer_entry_t entry;
         if((read16(r + 12) != 1 && read16(r + 12) != 2) ||

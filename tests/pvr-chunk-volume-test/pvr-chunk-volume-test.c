@@ -174,6 +174,13 @@ int main(void) {
     corrupt = malloc(serialized_bytes);
     assert(corrupt);
     memcpy(corrupt, serialized, serialized_bytes);
+    store_le32(corrupt + 36, 5);
+    refresh_crc(corrupt, serialized_bytes);
+    errno = 0;
+    assert(pvr_chunk_volume_section_open(
+        corrupt, serialized_bytes, &view) == -1 && errno == EILSEQ);
+
+    memcpy(corrupt, serialized, serialized_bytes);
     corrupt[serialized_bytes - 1] ^= UINT8_C(0x01);
     errno = 0;
     assert(pvr_chunk_volume_section_open(

@@ -201,10 +201,24 @@ static void state_apply(pvr_cell_state_t *state,
         memcpy(state->oargb, key->value.oargb, sizeof(state->oargb));
 }
 
+/* Stream open validates every key. The list path checks the base cells
+   once, and applying those keys preserves their valid fields. */
+static size_t apply_stream(const pvr_cell_stream_view_t *stream, float time,
+                           pvr_cell_state_t *cells) {
+    float mapped_time;
+    size_t applied, i;
+
+    mapped_time = stream_time_map(&stream->stream, time);
+    applied = stream_key_upper_bound(&stream->stream, mapped_time);
+    for(i = 0; i < applied; ++i)
+        state_apply(&cells[stream->stream.keys[i].slot_index],
+                    &stream->stream.keys[i]);
+    return applied;
+}
+
 int pvr_cell_stream_sample(const pvr_cell_stream_view_t *stream, float time,
                            pvr_cell_state_t *cells, size_t cell_count,
                            size_t *applied_keys) {
-    float mapped_time;
     size_t applied;
     size_t i;
 
@@ -222,11 +236,7 @@ int pvr_cell_stream_sample(const pvr_cell_stream_view_t *stream, float time,
         }
     }
 
-    mapped_time = stream_time_map(&stream->stream, time);
-    applied = stream_key_upper_bound(&stream->stream, mapped_time);
-    for(i = 0; i < applied; ++i)
-        state_apply(&cells[stream->stream.keys[i].slot_index],
-                    &stream->stream.keys[i]);
+    applied = apply_stream(stream, time, cells);
     if(applied_keys)
         *applied_keys = applied;
     return 0;
@@ -282,11 +292,8 @@ int pvr_cell_stream_list_sample(const pvr_cell_sprite_t *sprite,
 
     memcpy(workspace, sprite->base_cells, bytes);
     for(i = 0; i < streams->stream_count; ++i) {
-        size_t applied;
+        size_t applied = apply_stream(&streams->streams[i], time, workspace);
 
-        if(pvr_cell_stream_sample(&streams->streams[i], time, workspace,
-                                  sprite->cell_count, &applied) < 0)
-            return -1;
         if(SIZE_MAX - sampled.applied_keys < applied) {
             errno = ERANGE;
             return -1;

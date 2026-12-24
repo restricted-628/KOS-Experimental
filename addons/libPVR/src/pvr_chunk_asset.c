@@ -4,7 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
-#include "pvr_asset_internal.h"
+#include "pvr_chunk_packed.h"
 #include <dc/pvr_chunk_asset.h>
 
 #include <errno.h>
@@ -595,6 +595,19 @@ int pvr_chunk_asset_pair_load(
     pvr_chunk_asset_decoder_t decoder, void *decoder_data,
     void *workspace, size_t workspace_bytes,
     pvr_chunk_model_view_t *model_view) {
+    return pvr_chunk_asset_load_selected(NULL, NULL, view, vertex_ordinal,
+        polygon_ordinal, decoder, decoder_data, workspace, workspace_bytes,
+        model_view);
+}
+
+int pvr_chunk_asset_load_selected(
+    const pvr_chunk_model_table_view_t *selected,
+    const pvr_chunk_model_info_t *info,
+    const pvr_chunk_asset_view_t *view, size_t vertex_ordinal,
+    size_t polygon_ordinal,
+    pvr_chunk_asset_decoder_t decoder, void *decoder_data,
+    void *workspace, size_t workspace_bytes,
+    pvr_chunk_model_view_t *model_view) {
     pvr_chunk_asset_workspace_requirements_t requirements;
     pvr_chunk_asset_view_t checked;
     pvr_chunk_asset_section_t vertex_section;
@@ -651,6 +664,34 @@ int pvr_chunk_asset_pair_load(
                                sizeof(uint16_t);
     memcpy(model.center, checked.center, sizeof(model.center));
     model.radius = checked.radius;
+    /* Only the exact stream pair has a packaged summary. The explicit
+       pair API can also combine streams never paired by the converter. */
+    pvr_chunk_asset_section_t section;
+    if(pvr_chunk_asset_section_find(&checked, PVR_CHUNK_ASSET_SECTION_MODEL_TABLE,
+                                    0, &section) == 0) {
+        if(section.codec == PVR_CHUNK_ASSET_CODEC_RAW) {
+            /* A table-selected load already has the exact decoded record.
+               A table from another asset cannot supply this pair's info. */
+            if(selected && selected->data == section.stored_data)
+                return chunk_open_packed(&model, info, model_view);
+
+            pvr_chunk_model_table_view_t table;
+            if(pvr_chunk_model_table_open(section.stored_data, section.decoded_bytes,
+                                          &table) < 0)
+                return -1;
+            for(size_t i = 0; i < table.model_count; ++i) {
+                const uint8_t *r = (const uint8_t *)table.records + i * table.record_stride;
+                if(read_le32(r) == vertex_ordinal && read_le32(r + 4) == polygon_ordinal) {
+                    pvr_chunk_model_table_record_t record;
+                    if(pvr_chunk_model_table_record_get(&table, i, &record) < 0)
+                        return -1;
+                    return chunk_open_packed(&model, &record.info, model_view);
+                }
+            }
+        }
+    }
+    else if(errno != ENOENT)
+        return -1;
     return pvr_chunk_model_open(&model, model_view);
 }
 

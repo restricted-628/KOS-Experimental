@@ -219,7 +219,7 @@ int pvr_chunk_morph_animation_section_open(
         return -1;
     }
 
-    for(index = 0; index < parsed.binding_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.binding_count; ++index) {
         pvr_chunk_morph_animation_section_binding_t binding;
 
         decode_binding((const uint8_t *)parsed.bindings + index *
@@ -244,11 +244,11 @@ int pvr_chunk_morph_animation_section_open(
         }
         next_channel += binding.channel_count;
     }
-    if(next_channel != parsed.channel_count) {
+    if(PVR_ASSET_INVALID(next_channel != parsed.channel_count)) {
         errno = EILSEQ;
         return -1;
     }
-    for(index = 0; index < parsed.channel_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.channel_count; ++index) {
         const uint8_t *record = (const uint8_t *)parsed.channels + index *
             PVR_CHUNK_MORPH_ANIMATION_CHANNEL_BYTES;
 
@@ -258,7 +258,7 @@ int pvr_chunk_morph_animation_section_open(
             return -1;
         }
     }
-    for(index = 0; index < parsed.track_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.track_count; ++index) {
         const uint8_t *record = (const uint8_t *)parsed.tracks + index *
             PVR_CHUNK_MORPH_ANIMATION_TRACK_BYTES;
         pvr_chunk_morph_animation_section_track_t track;
@@ -303,8 +303,9 @@ int pvr_chunk_morph_animation_section_open(
         }
         next_key += track.key_count;
     }
-    if(next_key != parsed.key_count || observed_start != parsed.start_time ||
-       observed_end != parsed.end_time) {
+    if(PVR_ASSET_INVALID(next_key != parsed.key_count ||
+                         observed_start != parsed.start_time ||
+                         observed_end != parsed.end_time)) {
         errno = EILSEQ;
         return -1;
     }

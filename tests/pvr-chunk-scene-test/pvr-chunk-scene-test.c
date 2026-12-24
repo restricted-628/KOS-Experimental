@@ -133,6 +133,12 @@ static void write_section(uint8_t *descriptor, uint32_t type,
     write_le16(descriptor + 30, alignment);
 }
 
+static const uint16_t textured_polygons[] = {
+        PVR_CHUNK_TEXTURE | (4u << 8), 7,
+        PVR_CHUNK_STRIP_UV8_FIXED, 11, 1, 3,
+        0, 0, 0, 1, 256, 0, 2, 0, 256, 255
+    };
+
 static void init_model_record(pvr_chunk_model_table_record_t *record,
                               size_t ordinal, float center,
                               float radius) {
@@ -148,6 +154,12 @@ static void init_model_record(pvr_chunk_model_table_record_t *record,
     record->cooked_cache_ordinal = PVR_CHUNK_MODEL_SECTION_NONE;
     record->center[0] = center;
     record->radius = radius;
+    pvr_chunk_model_t model = {
+        scene_vertices0, sizeof(scene_vertices0) / sizeof(scene_vertices0[0]),
+        scene_polygons, sizeof(scene_polygons) / sizeof(scene_polygons[0]),
+        {center, 0, 0}, radius
+    };
+    assert(!pvr_chunk_model_validate(&model, &record->info));
 }
 
 static size_t build_scene_asset_extended(uint8_t *asset, size_t capacity,
@@ -158,11 +170,6 @@ static size_t build_scene_asset_extended(uint8_t *asset, size_t capacity,
                                 const void *layers, size_t layer_bytes,
                                 const void *uv, size_t uv_bytes,
                                 const void *images, size_t image_bytes) {
-    static const uint16_t textured_polygons[] = {
-        PVR_CHUNK_TEXTURE | (4u << 8), 7,
-        PVR_CHUNK_STRIP_UV8_FIXED, 11, 1, 3,
-        0, 0, 0, 1, 256, 0, 2, 0, 256, 255
-    };
     const void *polygon_data = images ? (const void *)textured_polygons :
                                        (const void *)scene_polygons;
     const size_t polygon_bytes = images ? sizeof(textured_polygons) :
@@ -1031,7 +1038,19 @@ static void test_scene_asset(void) {
                &scene, 0, 1, child_transform) == 0);
     assert(pvr_scene_ir_serialize_hierarchy(
                &scene, &hierarchy_bytes, &hierarchy_size) == 0);
-    test_scene_uv(table, table_bytes, hierarchy_bytes, hierarchy_size);
+    pvr_chunk_model_table_record_t textured[2] = {records[0], records[1]};
+    pvr_chunk_model_t uv_model = {
+        scene_vertices0, sizeof(scene_vertices0) / sizeof(scene_vertices0[0]),
+        textured_polygons, sizeof(textured_polygons) / sizeof(textured_polygons[0]),
+        {0, 0, 0}, 2
+    };
+    assert(!pvr_chunk_model_validate(&uv_model, &textured[0].info));
+    textured[1].info = textured[0].info;
+    uint8_t *uv_table;
+    size_t uv_table_bytes;
+    assert(!pvr_scene_ir_serialize_model_table(textured, 2, &uv_table, &uv_table_bytes));
+    test_scene_uv(uv_table, uv_table_bytes, hierarchy_bytes, hierarchy_size);
+    free(uv_table);
     asset_bytes = build_scene_asset(
         asset, sizeof(asset), table, table_bytes,
         hierarchy_bytes, hierarchy_size, 1, NULL, 0);

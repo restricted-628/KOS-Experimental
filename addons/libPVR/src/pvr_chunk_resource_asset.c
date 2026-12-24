@@ -151,7 +151,7 @@ int pvr_chunk_resource_section_open(
     parsed.entries = bytes + PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES;
     parsed.entry_count = entry_count;
     parsed.reserved = PVR_CHUNK_RESOURCE_SECTION_RESERVED;
-    for(index = 0; index < parsed.entry_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.entry_count; ++index) {
         const uint8_t *encoded = (const uint8_t *)parsed.entries +
             index * PVR_CHUNK_RESOURCE_SECTION_ENTRY_BYTES;
         pvr_chunk_resource_entry_t entry;

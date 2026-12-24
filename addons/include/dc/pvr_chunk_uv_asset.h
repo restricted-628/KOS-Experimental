@@ -62,7 +62,7 @@ int pvr_chunk_uv_section_write(const pvr_chunk_uv_asset_source_t *sources,
     size_t source_count, const pvr_chunk_uv_asset_binding_t *bindings,
     size_t binding_count, void *data, size_t capacity);
 
-/** \brief Open UV bindings. Host tools also verify the CRCs.
+/** \brief Open UV bindings. Host tools check CRCs, spans, ordering and coordinates.
     Allows unaligned bytes. Failure preserves view; it cannot overlap input.
     This is structural admission, not model/layer semantic validation.
 */

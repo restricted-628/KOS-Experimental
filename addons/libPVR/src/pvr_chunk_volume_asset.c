@@ -13,7 +13,7 @@
 
 enum {
     HEADER_PAYLOAD_CRC_OFFSET = 32,
-    HEADER_RESERVED0_OFFSET = 36,
+    HEADER_TRIANGLE_COUNT_OFFSET = 36,
     HEADER_RESERVED1_OFFSET = 40,
     HEADER_CRC_OFFSET = 44,
     HEADER_CRC_BYTES = 44
@@ -104,7 +104,6 @@ int pvr_chunk_volume_section_open(
        read_le16(bytes + 6) != PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_VOLUME_SECTION_RECORD_BYTES ||
        read_le16(bytes + 22) != sizeof(uint16_t) ||
-       read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
@@ -146,7 +145,7 @@ int pvr_chunk_volume_section_open(
     parsed.word_count = word_count;
     parsed.reserved = PVR_CHUNK_VOLUME_SECTION_RESERVED;
 
-    for(record_index = 0; record_index < parsed.record_count;
+    for(record_index = 0; KOS_ASSET_CHECKS && record_index < parsed.record_count;
         ++record_index) {
         pvr_chunk_volume_section_record_t span;
         pvr_chunk_record_t record;
@@ -170,11 +169,14 @@ int pvr_chunk_volume_section_open(
         parsed.triangle_count += triangles;
         next_word += span.word_count;
     }
-    if(next_word != parsed.word_count) {
+    size_t triangles = read_le32(bytes + HEADER_TRIANGLE_COUNT_OFFSET);
+    if(PVR_ASSET_INVALID(next_word != parsed.word_count ||
+                         parsed.triangle_count != triangles)) {
         errno = EILSEQ;
         return -1;
     }
 
+    parsed.triangle_count = triangles;
     *view = parsed;
     return 0;
 }

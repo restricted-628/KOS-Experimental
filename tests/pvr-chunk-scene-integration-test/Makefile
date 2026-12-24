@@ -63,7 +63,7 @@ fixture.chk: $(EXAMPLE)/chunk-scene.gltf ../../utils/pvr-model-convert/pvr-model
 	../../utils/pvr-model-convert/pvr-model-convert --emit-asset \
 		--cooked-cache $< $@
 
-../../utils/pvr-model-convert/pvr-model-convert: ../../utils/pvr-model-convert/pvr-model-convert.c
+../../utils/pvr-model-convert/pvr-model-convert: ../../utils/pvr-model-convert/pvr-model-convert.c ../../addons/include/dc/pvr_chunk_model_table.h
 	$(MAKE) -C ../../utils/pvr-model-convert
 
 test: $(TARGET) fixture.chk $(GRID_TARGET) skin-grid.chk $(CLIP_TARGET) $(COMPACT_TARGET)

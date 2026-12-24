@@ -77,9 +77,9 @@ static int decode_node(const uint8_t *record, size_t index,
     uint32_t flags = read_le32(record + NODE_FLAGS_OFFSET);
     size_t component;
 
-    if((flags & ~PVR_CHUNK_NODE_FLAGS_MASK) ||
+    if(PVR_ASSET_INVALID((flags & ~PVR_CHUNK_NODE_FLAGS_MASK) ||
        read_le32(record + NODE_RESERVED_OFFSET) ||
-       (parent != UINT32_MAX && parent >= index)) {
+       (parent != UINT32_MAX && parent >= index))) {
         errno = EILSEQ;
         return -1;
     }
@@ -92,7 +92,7 @@ static int decode_node(const uint8_t *record, size_t index,
         float value = read_le_float(
             record + NODE_MATRIX_OFFSET + component * sizeof(uint32_t));
 
-        if(!isfinite(value)) {
+        if(PVR_ASSET_INVALID(!isfinite(value))) {
             errno = EILSEQ;
             return -1;
         }
@@ -156,7 +156,7 @@ int pvr_chunk_scene_hierarchy_open(
         return -1;
     }
 
-    for(index = 0; index < node_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < node_count; ++index) {
         if(decode_node(bytes + PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES +
                            index * node_stride,
                        index, &node) < 0)
@@ -237,15 +237,12 @@ static int hierarchy_bind(
 
     /* Validate every model reference before publishing or modifying output. */
     for(index = 0; index < checked.node_count; ++index) {
-        pvr_chunk_scene_node_t node;
+        const uint8_t *record = (const uint8_t *)checked.nodes +
+                                index * checked.node_stride;
+        uint32_t ordinal = read_le32(record + NODE_MODEL_OFFSET);
 
-        if(decode_node((const uint8_t *)checked.nodes +
-                           index * checked.node_stride,
-                       index, &node) < 0)
-            return -1;
-        if(node.model_ordinal != PVR_CHUNK_NODE_NONE &&
-           (node.model_ordinal >= model_count ||
-            (!model_array && !model_pointers[node.model_ordinal]))) {
+        if(ordinal != PVR_CHUNK_SCENE_MODEL_NONE &&
+           (ordinal >= model_count || (!model_array && !model_pointers[ordinal]))) {
             errno = EILSEQ;
             return -1;
         }

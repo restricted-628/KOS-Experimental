@@ -267,13 +267,14 @@ int pvr_chunk_asset_pair_workspace_query(
     size_t polygon_ordinal,
     pvr_chunk_asset_workspace_requirements_t *requirements);
 
-/** \brief Materialize and fully admit a Chunk model from an asset.
+/** \brief Materialize a Chunk model from an asset.
 
     Workspace may be NULL only when the query reports zero bytes. It must be
     32-byte aligned otherwise. Host and diagnostic builds check decoded CRCs before
     the loader publishes \a model_view. No hidden memory,
     thread, fiber, or service is created. Workspace may not overlap the source
-    asset.
+    asset. Default SH-4 builds use the matching MODL statistics when available.
+    A runtime stream pair without packaged statistics is parsed at load time.
 */
 int pvr_chunk_asset_load(const pvr_chunk_asset_view_t *view,
                          pvr_chunk_asset_decoder_t decoder,
@@ -281,7 +282,7 @@ int pvr_chunk_asset_load(const pvr_chunk_asset_view_t *view,
                          size_t workspace_bytes,
                          pvr_chunk_model_view_t *model_view);
 
-/** \brief Materialize and fully admit one model ordinal from an asset.
+/** \brief Materialize one model ordinal from an asset.
 
     This has the same decoder, workspace, CRC, ownership, and no-allocation
     contract as pvr_chunk_asset_load(). The original API remains an

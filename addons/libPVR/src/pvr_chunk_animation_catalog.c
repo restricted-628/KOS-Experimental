@@ -145,7 +145,7 @@ int pvr_chunk_animation_catalog_open(
     parsed.strings = (const char *)parsed.records + records_bytes;
     parsed.clip_count = clip_count;
     parsed.string_bytes = string_bytes;
-    for(index = 0; index < parsed.clip_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.clip_count; ++index) {
         const uint8_t *record = (const uint8_t *)parsed.records +
             index * PVR_CHUNK_ANIMATION_CATALOG_RECORD_BYTES;
         uint32_t transform = read_le32(record + RECORD_TRANSFORM_OFFSET);
@@ -182,7 +182,7 @@ int pvr_chunk_animation_catalog_open(
         }
         expected_name_offset += name_bytes;
     }
-    if(expected_name_offset != parsed.string_bytes) {
+    if(PVR_ASSET_INVALID(expected_name_offset != parsed.string_bytes)) {
         errno = EILSEQ;
         return -1;
     }

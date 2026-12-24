@@ -173,7 +173,7 @@ int pvr_chunk_skeleton_section_open(
     parsed.node_count = node_count;
     parsed.reserved = PVR_CHUNK_SKELETON_SECTION_RESERVED;
 
-    for(index = 0; index < parsed.joint_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.joint_count; ++index) {
         const uint8_t *record = (const uint8_t *)parsed.joints +
             index * PVR_CHUNK_SKELETON_SECTION_JOINT_BYTES;
         matrix_t inverse_bind;

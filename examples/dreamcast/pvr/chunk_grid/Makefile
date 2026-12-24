@@ -12,7 +12,7 @@ BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
 all: $(TARGET)
 include $(KOS_BASE)/Makefile.rules
 
-$(CONVERTER):
+$(CONVERTER): $(CONVERTER).c $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
 	$(MAKE) -C $(KOS_BASE)/utils/pvr-model-convert CC="$(HOST_CC)"
 
 $(BIN2C):

@@ -155,13 +155,13 @@ static int decode_track(const uint8_t *record,
     uint16_t interpolation = read_le16(
         record + TRACK_INTERPOLATION_OFFSET);
 
-    if(kind > ANIM_VALUE_BOOLEAN ||
+    if(PVR_ASSET_INVALID(kind > ANIM_VALUE_BOOLEAN ||
        interpolation > ANIM_INTERPOLATION_CUBIC_HERMITE ||
        (kind == ANIM_VALUE_BOOLEAN &&
         interpolation != ANIM_INTERPOLATION_STEP) ||
        ((kind == ANIM_VALUE_QUATERNION || kind == ANIM_VALUE_BOOLEAN) &&
         interpolation == ANIM_INTERPOLATION_CATMULL_ROM) ||
-       read_le32(record + TRACK_RESERVED_OFFSET)) {
+       read_le32(record + TRACK_RESERVED_OFFSET))) {
         errno = EILSEQ;
         return -1;
     }
@@ -177,7 +177,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                       pvr_chunk_animation_key_t *key) {
     float time = read_float(record + KEY_TIME_OFFSET);
 
-    if(!isfinite(time) || read_le32(record + KEY_RESERVED_OFFSET)) {
+    if(PVR_ASSET_INVALID(!isfinite(time) || read_le32(record + KEY_RESERVED_OFFSET))) {
         errno = EILSEQ;
         return -1;
     }
@@ -186,10 +186,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
     switch(kind) {
         case ANIM_VALUE_SCALAR:
             key->value.scalar = read_float(record + KEY_VALUE_OFFSET);
-            if(!isfinite(key->value.scalar) ||
+            if(PVR_ASSET_INVALID(!isfinite(key->value.scalar) ||
                read_le32(record + KEY_VALUE_OFFSET + 4) ||
                read_le32(record + KEY_VALUE_OFFSET + 8) ||
-               read_le32(record + KEY_VALUE_OFFSET + 12)) {
+               read_le32(record + KEY_VALUE_OFFSET + 12))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -200,10 +200,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
             key->value.vector.y = read_float(record + KEY_VALUE_OFFSET + 4);
             key->value.vector.z = read_float(record + KEY_VALUE_OFFSET + 8);
             key->value.vector.w = read_float(record + KEY_VALUE_OFFSET + 12);
-            if(!isfinite(key->value.vector.x) ||
+            if(PVR_ASSET_INVALID(!isfinite(key->value.vector.x) ||
                !isfinite(key->value.vector.y) ||
                !isfinite(key->value.vector.z) ||
-               !isfinite(key->value.vector.w)) {
+               !isfinite(key->value.vector.w))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -217,7 +217,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                 record + KEY_VALUE_OFFSET + 8);
             key->value.quaternion.z = read_float(
                 record + KEY_VALUE_OFFSET + 12);
-            if(!quaternion_valid(&key->value.quaternion)) {
+            if(PVR_ASSET_INVALID(!quaternion_valid(&key->value.quaternion))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -225,10 +225,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
 
         case ANIM_VALUE_BOOLEAN:
             key->value.boolean = read_le32(record + KEY_VALUE_OFFSET);
-            if(key->value.boolean > 1u ||
+            if(PVR_ASSET_INVALID(key->value.boolean > 1u ||
                read_le32(record + KEY_VALUE_OFFSET + 4) ||
                read_le32(record + KEY_VALUE_OFFSET + 8) ||
-               read_le32(record + KEY_VALUE_OFFSET + 12)) {
+               read_le32(record + KEY_VALUE_OFFSET + 12))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -252,9 +252,9 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
 
             if(kind == ANIM_VALUE_SCALAR) {
                 tangents[tangent]->scalar = read_float(source);
-                if(!isfinite(tangents[tangent]->scalar) ||
+                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->scalar) ||
                    read_le32(source + 4) || read_le32(source + 8) ||
-                   read_le32(source + 12)) {
+                   read_le32(source + 12))) {
                     errno = EILSEQ;
                     return -1;
                 }
@@ -264,10 +264,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                 tangents[tangent]->vector.y = read_float(source + 4);
                 tangents[tangent]->vector.z = read_float(source + 8);
                 tangents[tangent]->vector.w = read_float(source + 12);
-                if(!isfinite(tangents[tangent]->vector.x) ||
+                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->vector.x) ||
                    !isfinite(tangents[tangent]->vector.y) ||
                    !isfinite(tangents[tangent]->vector.z) ||
-                   !isfinite(tangents[tangent]->vector.w)) {
+                   !isfinite(tangents[tangent]->vector.w))) {
                     errno = EILSEQ;
                     return -1;
                 }
@@ -277,10 +277,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                 tangents[tangent]->quaternion.x = read_float(source + 4);
                 tangents[tangent]->quaternion.y = read_float(source + 8);
                 tangents[tangent]->quaternion.z = read_float(source + 12);
-                if(!isfinite(tangents[tangent]->quaternion.w) ||
+                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->quaternion.w) ||
                    !isfinite(tangents[tangent]->quaternion.x) ||
                    !isfinite(tangents[tangent]->quaternion.y) ||
-                   !isfinite(tangents[tangent]->quaternion.z)) {
+                   !isfinite(tangents[tangent]->quaternion.z))) {
                     errno = EILSEQ;
                     return -1;
                 }
@@ -294,7 +294,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
     else {
         size_t offset;
 
-        for(offset = KEY_IN_TANGENT_OFFSET;
+        for(offset = KEY_IN_TANGENT_OFFSET; KOS_ASSET_CHECKS &&
             offset < KEY_RESERVED_OFFSET; offset += 4) {
             if(read_le32(record + offset)) {
                 errno = EILSEQ;
@@ -341,10 +341,10 @@ static int decode_transform(
         record + TRANSFORM_FALLBACK_VISIBLE_OFFSET);
     transform->rotation_mode = (anim_rotation_mode_t)read_le32(
         record + TRANSFORM_ROTATION_MODE_OFFSET);
-    if(transform->rotation_mode < ANIM_ROTATION_QUATERNION ||
+    if(PVR_ASSET_INVALID(transform->rotation_mode < ANIM_ROTATION_QUATERNION ||
        transform->rotation_mode > ANIM_ROTATION_EULER_ZXY ||
        transform->fallback_visible > 1u ||
-       !transform_fallback_valid(&transform->fallback)) {
+       !transform_fallback_valid(&transform->fallback))) {
         errno = EILSEQ;
         return -1;
     }
@@ -475,7 +475,7 @@ int pvr_chunk_animation_section_open(
         return -1;
     }
 
-    for(index = 0; index < parsed.track_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.track_count; ++index) {
         pvr_chunk_animation_section_track_t track;
         float previous_time = 0.0f;
         size_t key_index;
@@ -504,12 +504,12 @@ int pvr_chunk_animation_section_open(
         }
         next_key += track.key_count;
     }
-    if(next_key != parsed.key_count) {
+    if(PVR_ASSET_INVALID(next_key != parsed.key_count)) {
         errno = EILSEQ;
         return -1;
     }
 
-    for(index = 0; index < parsed.transform_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.transform_count; ++index) {
         pvr_chunk_animation_section_transform_t transform;
         anim_value_kind_t rotation_kind;
 

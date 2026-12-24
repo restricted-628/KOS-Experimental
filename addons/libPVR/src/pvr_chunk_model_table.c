@@ -4,7 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
-#include "pvr_asset_internal.h"
+#include "pvr_chunk_packed.h"
 #include <dc/pvr_chunk_model_table.h>
 
 #include <errno.h>
@@ -28,9 +28,7 @@ enum {
     RECORD_COOKED_CACHE_OFFSET = 32,
     RECORD_FLAGS_OFFSET = 36,
     RECORD_CENTER_OFFSET = 40,
-    RECORD_RADIUS_OFFSET = 52,
-    RECORD_RESERVED_OFFSET = 56,
-    RECORD_RESERVED_BYTES = 8
+    RECORD_RADIUS_OFFSET = 52
 };
 
 static uint16_t read_le16(const uint8_t *bytes) {
@@ -67,16 +65,6 @@ static uint32_t crc32_bytes(const void *data, size_t size) {
     return ~crc;
 }
 
-static int bytes_are_zero(const uint8_t *bytes, size_t size) {
-    size_t index;
-
-    for(index = 0; index < size; ++index) {
-        if(bytes[index])
-            return 0;
-    }
-    return 1;
-}
-
 static void decode_record(const uint8_t *bytes,
                           pvr_chunk_model_table_record_t *record) {
     record->vertex_ordinal = read_le32(bytes + RECORD_VERTEX_OFFSET);
@@ -94,6 +82,20 @@ static void decode_record(const uint8_t *bytes,
     record->center[1] = read_float(bytes + RECORD_CENTER_OFFSET + 4);
     record->center[2] = read_float(bytes + RECORD_CENTER_OFFSET + 8);
     record->radius = read_float(bytes + RECORD_RADIUS_OFFSET);
+    record->info.vertex_records = read_le32(bytes + 56);
+    record->info.vertex_entries = read_le32(bytes + 60);
+    record->info.shape_records = read_le32(bytes + 64);
+    record->info.polygon_records = read_le32(bytes + 68);
+    record->info.material_records = read_le32(bytes + 72);
+    record->info.strip_records = read_le32(bytes + 76);
+    record->info.strips = read_le32(bytes + 80);
+    record->info.triangles = read_le32(bytes + 84);
+    record->info.index_references = read_le32(bytes + 88);
+    record->info.polygon_cache_records = read_le32(bytes + 92);
+    record->info.polygon_draw_records = read_le32(bytes + 96);
+    record->info.maximum_strip_vertices = read_le32(bytes + 100);
+    record->info.maximum_vertex_index = read_le32(bytes + 104);
+    record->info.requirements = read_le32(bytes + 108);
 }
 
 static int record_is_valid(const uint8_t *bytes) {
@@ -103,8 +105,6 @@ static int record_is_valid(const uint8_t *bytes) {
     return record.vertex_ordinal != PVR_CHUNK_MODEL_SECTION_NONE &&
            record.polygon_ordinal != PVR_CHUNK_MODEL_SECTION_NONE &&
            !read_le32(bytes + RECORD_FLAGS_OFFSET) &&
-           bytes_are_zero(bytes + RECORD_RESERVED_OFFSET,
-                          RECORD_RESERVED_BYTES) &&
            isfinite(record.center[0]) && isfinite(record.center[1]) &&
            isfinite(record.center[2]) && isfinite(record.radius) &&
            record.radius >= 0.0f;
@@ -161,7 +161,7 @@ int pvr_chunk_model_table_open(
         errno = EILSEQ;
         return -1;
     }
-    for(index = 0; index < model_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < model_count; ++index) {
         if(!record_is_valid(bytes + PVR_CHUNK_MODEL_TABLE_HEADER_BYTES +
                             index * record_stride)) {
             errno = EILSEQ;
@@ -314,8 +314,8 @@ int pvr_chunk_model_table_load(
     if(PVR_ASSET_INVALID(pvr_chunk_model_table_validate_asset(view, asset) < 0) ||
        pvr_chunk_model_table_record_get(
            view, model_ordinal, &record) < 0 ||
-       pvr_chunk_asset_pair_load(
-           asset, record.vertex_ordinal, record.polygon_ordinal,
+       pvr_chunk_asset_load_selected(
+           view, &record.info, asset, record.vertex_ordinal, record.polygon_ordinal,
            decoder, decoder_data,
            workspace, workspace_bytes, &loaded) < 0)
         return -1;

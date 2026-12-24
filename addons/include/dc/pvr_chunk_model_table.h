@@ -40,7 +40,7 @@ __BEGIN_DECLS
 #define PVR_CHUNK_MODEL_TABLE_HEADER_BYTES 32u
 
 /** \brief Fixed serialized model-record size. */
-#define PVR_CHUNK_MODEL_TABLE_RECORD_BYTES 64u
+#define PVR_CHUNK_MODEL_TABLE_RECORD_BYTES 112u
 
 /** \brief Stable marker for an absent optional section. */
 #define PVR_CHUNK_MODEL_SECTION_NONE UINT32_MAX
@@ -58,6 +58,8 @@ typedef struct pvr_chunk_model_table_record {
     size_t cooked_cache_ordinal;
     float center[3];
     float radius;
+    /** Statistics for this exact vertex and polygon stream pair. */
+    pvr_chunk_model_info_t info;
 } pvr_chunk_model_table_record_t;
 
 /** \brief Checked immutable view of one serialized model table. */
@@ -70,10 +72,10 @@ typedef struct pvr_chunk_model_table_view {
     uint16_t reserved;
 } pvr_chunk_model_table_view_t;
 
-/** \brief Parse and completely validate a serialized model table.
+/** \brief Open the model table of an immutable Chunk asset.
 
-    Host checks cover both CRCs. Exact sizes, reserved fields, required stream
-    ordinals, and finite nonnegative bounds are verified before \p view
+    Host checks cover both CRCs, sizes, reserved fields, required stream
+    ordinals and finite nonnegative bounds before \p view
     changes. All section ordinals are checked against a concrete CHNK directory
     by pvr_chunk_model_table_validate_asset().
 */
@@ -103,7 +105,7 @@ int pvr_chunk_model_table_workspace_query(
 /** \brief Load one table-selected model with its exact local bounds.
 
     Stream decoding and ownership follow pvr_chunk_asset_pair_load(). The
-    fully validated table bounds replace the container-wide conservative
+    table bounds replace the container-wide conservative
     bounds in the resulting immutable model view.
 */
 int pvr_chunk_model_table_load(

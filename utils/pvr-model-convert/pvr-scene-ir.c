@@ -418,6 +418,7 @@ int pvr_scene_ir_serialize_volumes(
     pvr_chunk_record_t record;
     uint8_t *bytes = NULL;
     size_t record_count = 0;
+    size_t triangle_count = 0;
     size_t word_count = 0;
     size_t record_bytes;
     size_t stream_bytes;
@@ -445,12 +446,17 @@ int pvr_scene_ir_serialize_volumes(
             break;
         if(record.record_class != PVR_CHUNK_RECORD_VOLUME)
             continue;
-        if(record_count == UINT32_MAX ||
+        size_t triangles;
+        if(pvr_chunk_volume_triangle_count(&record, &triangles) < 0)
+            return -1;
+        if(triangles > UINT32_MAX - triangle_count ||
+           record_count == UINT32_MAX ||
            record.word_count > UINT32_MAX - word_count) {
             errno = EOVERFLOW;
             return -1;
         }
         ++record_count;
+        triangle_count += triangles;
         word_count += record.word_count;
     }
     if(rv < 0)
@@ -530,6 +536,7 @@ int pvr_scene_ir_serialize_volumes(
     store_le32(bytes + 32, crc32_bytes(
         bytes + PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES,
         file_bytes - PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES));
+    store_le32(bytes + 36, (uint32_t)triangle_count);
     store_le32(bytes + 44, crc32_bytes(bytes, 44));
     {
         pvr_chunk_volume_section_view_t checked;

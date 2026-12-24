@@ -10,7 +10,7 @@ LDLIBS += -lm
 TARGET = pvr-chunk-asset-test
 SOURCES = pvr-chunk-asset-test.c \
           ../../addons/libPVR/src/pvr_chunk_model.c \
-          ../../addons/libPVR/src/pvr_chunk_asset.c \
+          ../../addons/libPVR/src/pvr_chunk_asset.c ../../addons/libPVR/src/pvr_chunk_model_table.c \
           ../../addons/libLZ4/pvr_chunk_asset_lz4.c \
           ../../addons/libLZ4/lz4_frame_direct.c \
           $(LZ4_HOST_SOURCES)

@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_shape.h>
 
 #include <errno.h>
@@ -204,12 +205,13 @@ int pvr_chunk_shape_query(const pvr_chunk_model_plan_t *plan,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_plan_query(&plan->view, &plan_requirements) < 0)
+    if(PVR_ASSET_INVALID(pvr_chunk_model_plan_query(
+           &plan->view, &plan_requirements) < 0))
         return -1;
-    if(!plan_pages_valid(plan) ||
-       plan->indexed_page_count != plan_requirements.indexed_pages ||
-       plan->vertex_index_count != plan_requirements.vertex_index_entries ||
-       !plan->view.info.vertex_entries) {
+    if(!plan->view.info.vertex_entries ||
+       PVR_ASSET_INVALID(!plan_pages_valid(plan) ||
+                         plan->indexed_page_count != plan_requirements.indexed_pages ||
+                         plan->vertex_index_count != plan_requirements.vertex_index_entries)) {
         errno = EILSEQ;
         return -1;
     }
@@ -483,7 +485,7 @@ int pvr_chunk_shape_source_build(
     if(pvr_chunk_shape_query(&binding->plan,
                              binding->shapes.target_count,
                              &requirements) < 0 ||
-       validate_targets(&binding->plan, &binding->shapes) < 0)
+       PVR_ASSET_INVALID(validate_targets(&binding->plan, &binding->shapes) < 0))
         return -1;
     if(binding->dense_lookup_count != requirements.lookup_entries) {
         errno = EILSEQ;

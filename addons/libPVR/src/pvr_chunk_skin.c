@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_skin.h>
 
 #include <errno.h>
@@ -134,11 +135,12 @@ int pvr_chunk_skin_query(const pvr_chunk_model_plan_t *plan,
         return -1;
     }
 
-    if(pvr_chunk_model_plan_query(&plan->view, &plan_requirements) < 0)
+    if(PVR_ASSET_INVALID(pvr_chunk_model_plan_query(
+           &plan->view, &plan_requirements) < 0))
         return -1;
-    if(plan->indexed_page_count != plan_requirements.indexed_pages ||
-       plan->vertex_index_count != plan_requirements.vertex_index_entries ||
-       plan->view.info.vertex_entries == 0) {
+    if(!plan->view.info.vertex_entries ||
+       PVR_ASSET_INVALID(plan->indexed_page_count != plan_requirements.indexed_pages ||
+                         plan->vertex_index_count != plan_requirements.vertex_index_entries)) {
         errno = EILSEQ;
         return -1;
     }
@@ -420,7 +422,7 @@ int pvr_chunk_skin_source_build(
         size_t mapped;
         size_t slot;
 
-        if(validate_influence(compact, binding->skin.joint_count) < 0 ||
+        if(PVR_ASSET_INVALID(validate_influence(compact, binding->skin.joint_count) < 0) ||
            plan_slot(&binding->plan, compact->vertex_index, &mapped) < 0 ||
            mapped >= binding->dense_lookup_count ||
            binding->dense_lookup[mapped] != index ||
@@ -588,10 +590,10 @@ static int general_skin_validate(const pvr_chunk_model_plan_t *plan,
     return 0;
 }
 
-int pvr_chunk_skin_general_query(
+static int general_requirements(
     const pvr_chunk_model_plan_t *plan,
     const pvr_chunk_skin_general_t *skin,
-    pvr_chunk_skin_general_requirements_t *requirements) {
+    pvr_chunk_skin_general_requirements_t *requirements, int validate) {
     pvr_chunk_skin_general_requirements_t result = { 0 };
     pvr_chunk_skin_requirements_t base;
     size_t vertex_bytes;
@@ -606,7 +608,7 @@ int pvr_chunk_skin_general_query(
         return -1;
     }
     if(pvr_chunk_skin_query(plan, &base) < 0 ||
-       general_skin_validate(plan, skin, base.source_vertices) < 0)
+       (validate && general_skin_validate(plan, skin, base.source_vertices) < 0))
         return -1;
 
     result.alignment = 32u;
@@ -628,6 +630,13 @@ int pvr_chunk_skin_general_query(
 
     *requirements = result;
     return 0;
+}
+
+int pvr_chunk_skin_general_query(
+    const pvr_chunk_model_plan_t *plan,
+    const pvr_chunk_skin_general_t *skin,
+    pvr_chunk_skin_general_requirements_t *requirements) {
+    return general_requirements(plan, skin, requirements, 1);
 }
 
 int pvr_chunk_skin_general_bind(
@@ -747,8 +756,8 @@ int pvr_chunk_skin_general_source_build(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skin_general_query(&binding->plan, &binding->skin,
-                                    &requirements) < 0)
+    if(general_requirements(&binding->plan, &binding->skin, &requirements,
+                            KOS_ASSET_CHECKS) < 0)
         return -1;
     if(binding->dense_lookup_count != requirements.lookup_entries) {
         errno = EILSEQ;

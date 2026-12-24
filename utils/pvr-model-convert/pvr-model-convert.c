@@ -5417,6 +5417,7 @@ static int build_asset_blob(const output_streams_t *streams,
     uint8_t *volume_raw = NULL;
     uint8_t *resource_raw = NULL;
     uint8_t *cooked_raw = NULL;
+    pvr_chunk_model_info_t model_info;
     uint8_t *model_table_raw = NULL;
     const uint8_t *vertex_stored;
     uint8_t *blob = NULL;
@@ -5478,6 +5479,7 @@ static int build_asset_blob(const output_streams_t *streams,
         if(include_cooked_cache && serialize_cooked_cache(
                &source_view, &cooked_raw, &cooked_bytes) < 0)
             goto fail;
+        model_info = source_view.info;
     }
     if(scene && pvr_scene_ir_serialize_hierarchy(
                     scene, &hierarchy_raw, &hierarchy_bytes) < 0)
@@ -5518,6 +5520,7 @@ static int build_asset_blob(const output_streams_t *streams,
             PVR_CHUNK_MODEL_SECTION_NONE;
         memcpy(record.center, streams->center, sizeof(record.center));
         record.radius = streams->radius;
+        record.info = model_info;
         if(pvr_scene_ir_serialize_model_table(
                &record, 1, &model_table_raw, &model_table_bytes) < 0)
             goto fail;
@@ -6292,6 +6295,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
            serialize_resource_manifest(
                &source_view, &resource, &resource_bytes) < 0)
             goto fail;
+        record->info = source_view.info;
         if(include_cooked_cache && serialize_cooked_cache(
                &source_view, &cooked, &cooked_bytes) < 0)
             goto fail;

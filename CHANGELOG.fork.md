@@ -17,6 +17,9 @@ it is a historical index, not evidence that those changes passed tests.
   Rebuild affected assets from their sources, including cells, KVX movies,
   seekable LZ4 streams, overlay packages, sound packs, stems and DSP presets.
   Regenerate multiplayer recordings when needed.
+- Pack model statistics and volume triangle totals into Chunk. Check scene
+  bindings and immutable section contents during conversion. Rebuild libPVR
+  and its consumers and regenerate `.chk` files with the matching converter.
 - Keep content checks in host tools. Dreamcast builds reuse immutable views
   and skip redundant scans. Build with `-DKOS_ASSET_CHECKS=1` for diagnostics.
 - Check overlay layout, hook targets, bank dependencies, compressed blocks

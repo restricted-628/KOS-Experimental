@@ -4,7 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
-#include "pvr_asset_internal.h"
+#include "pvr_chunk_packed.h"
 #include <dc/pvr_chunk_scene.h>
 #include <dc/pvr_chunk_layer_asset.h>
 #include <dc/pvr_chunk_uv_asset.h>
@@ -208,14 +208,14 @@ int pvr_chunk_scene_asset_open(
     memset(&parsed, 0, sizeof(parsed));
     if(pvr_chunk_model_table_open(
            table_data, table_bytes, &parsed.model_table) < 0 ||
-       pvr_chunk_model_table_validate_asset(
-           &parsed.model_table, &checked_asset) < 0 ||
+       PVR_ASSET_INVALID(pvr_chunk_model_table_validate_asset(
+           &parsed.model_table, &checked_asset) < 0) ||
        pvr_chunk_scene_hierarchy_open(
            hierarchy_data, hierarchy_bytes, &parsed.hierarchy) < 0)
         return -1;
 
     /* The admitted hierarchy makes fixed-width model fields safe to read. */
-    for(index = 0; index < parsed.hierarchy.node_count; ++index) {
+    for(index = 0; KOS_ASSET_CHECKS && index < parsed.hierarchy.node_count; ++index) {
         const uint8_t *record =
             (const uint8_t *)parsed.hierarchy.nodes +
             index * parsed.hierarchy.node_stride;
@@ -256,16 +256,15 @@ int pvr_chunk_scene_asset_workspace_query(
     memset(&result, 0, sizeof(result));
     result.alignment = PVR_CHUNK_ASSET_ALIGNMENT;
     for(model = 0; model < checked.model_count; ++model) {
-        pvr_chunk_model_table_record_t record;
-
-        if(pvr_chunk_model_table_record_get(
-               &checked.model_table, model, &record) < 0 ||
-           workspace_add_stream(
+        /* Workspace depends only on the two stream ordinals. */
+        const uint8_t *record = (const uint8_t *)checked.model_table.records +
+                                model * checked.model_table.record_stride;
+        if(workspace_add_stream(
                &checked, model, PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
-               record.vertex_ordinal, &cursor) < 0 ||
+               read_le32(record + MODEL_VERTEX_OFFSET), &cursor) < 0 ||
            workspace_add_stream(
                &checked, model, PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
-               record.polygon_ordinal, &cursor) < 0)
+               read_le32(record + MODEL_POLYGON_OFFSET), &cursor) < 0)
             return -1;
     }
     result.bytes = cursor;
@@ -447,8 +446,7 @@ static int scene_asset_load(
             return -1;
     }
     /* Like the model table and LAYR, UVST is immutable borrowed metadata.
-       Admit framing before invoking a geometry decoder; model-dependent
-       coordinate counts are checked only once the models have been loaded. */
+       The converter checks coordinate counts against the loaded models. */
     if(uv) {
         const void *data;
         size_t bytes;
@@ -491,7 +489,7 @@ static int scene_asset_load(
         source.polygon_word_count = polygon_bytes / sizeof(uint16_t);
         memcpy(source.center, record.center, sizeof(source.center));
         source.radius = record.radius;
-        if(pvr_chunk_model_open(&source, &models[model]) < 0)
+        if(chunk_open_packed(&source, &record.info, &models[model]) < 0)
             goto fail;
         /* Canonical scene assets publish only runtime-ready model streams.
            Import-only execution controls must be resolved by the host before
@@ -505,11 +503,11 @@ static int scene_asset_load(
         errno = EILSEQ;
         goto fail;
     }
-    /* Do not publish a hierarchy whose required material ranges are invalid. */
-    if(layers && !uv && pvr_chunk_layer_section_validate_models(
+    /* The converter loads the finished file here before publishing it. */
+    if(KOS_ASSET_CHECKS && layers && !uv && pvr_chunk_layer_section_validate_models(
            &parsed_layers, models, checked.model_count) < 0)
         goto fail;
-    if(uv && admission->validate(
+    if(KOS_ASSET_CHECKS && uv && admission->validate(
            &parsed_uv, &parsed_layers, models, checked.model_count) < 0)
         goto fail;
     if(pvr_chunk_scene_hierarchy_bind_models(
@@ -571,7 +569,8 @@ int pvr_chunk_scene_asset_load_layers_uv(
     pvr_chunk_layer_section_view_t *layers,
     pvr_chunk_uv_section_view_t *uv) {
     static const scene_uv_admission_t admission = {
-        pvr_chunk_uv_section_open, pvr_chunk_uv_section_validate_layers
+        pvr_chunk_uv_section_open,
+        KOS_ASSET_CHECKS ? pvr_chunk_uv_section_validate_layers : NULL
     };
     if(!layers || !uv) {
         errno = EINVAL;

@@ -463,7 +463,7 @@ f 1/1/1 2/2/1 3/3/1
         ]
         assert model_table[:4] == b"MODL"
         assert struct.unpack_from("<HHIIH", model_table, 4) == (
-            0, 32, 96, 1, 64
+            0, 32, 144, 1, 112
         )
         assert zlib.crc32(model_table[32:]) == struct.unpack_from(
             "<I", model_table, 20
@@ -475,6 +475,9 @@ f 1/1/1 2/2/1 3/3/1
             0, 0, 0, 0xffffffff, 0xffffffff, 0xffffffff,
             0xffffffff, 0xffffffff, 0xffffffff, 0,
         )
+        info = struct.unpack_from("<14I", model_table, 32 + 56)
+        assert info[1] == 3 and info[6:9] == (1, 1, 3)
+        assert info[11:] == (3, 2, 0)
         cooked_asset = root / "triangle-cooked.chk"
         result = invoke(
             converter,
@@ -1305,15 +1308,15 @@ f 1/1/1 2/2/1 3/3/1
         assert struct.unpack_from("<3I", multi_table, 32) == (
             0, 0, 0
         )
-        assert struct.unpack_from("<3I", multi_table, 96) == (
+        assert struct.unpack_from("<3I", multi_table, 32 + 112 + 0) == (
             0, 1, 1
         )
         assert struct.unpack_from("<I", multi_table, 64)[0] == 0
-        assert struct.unpack_from("<I", multi_table, 128)[0] == 1
+        assert struct.unpack_from("<I", multi_table, 32 + 112 + 32)[0] == 1
         assert struct.unpack_from("<I", multi_table, 60)[0] == 0
-        assert struct.unpack_from("<I", multi_table, 124)[0] == 1
+        assert struct.unpack_from("<I", multi_table, 32 + 112 + 28)[0] == 1
         assert struct.unpack_from("<II", multi_table, 52) == (0, 0)
-        assert struct.unpack_from("<II", multi_table, 116) == (1, 1)
+        assert struct.unpack_from("<II", multi_table, 32 + 112 + 20) == (1, 1)
         multi_hierarchy = multi_bytes[
             multi_descriptors[13][2]:
             multi_descriptors[13][2] + multi_descriptors[13][3]
@@ -1765,9 +1768,9 @@ f 1/1/1 2/2/1 3/3/1
         ]
         assert struct.unpack_from("<I", specialized_table, 12)[0] == 2
         assert struct.unpack_from("<2I", specialized_table, 32) == (0, 0)
-        assert struct.unpack_from("<2I", specialized_table, 96) == (0, 0)
+        assert struct.unpack_from("<2I", specialized_table, 32 + 112 + 0) == (0, 0)
         assert struct.unpack_from("<2I", specialized_table, 52) == (0, 0)
-        assert struct.unpack_from("<2I", specialized_table, 116) == (1, 1)
+        assert struct.unpack_from("<2I", specialized_table, 32 + 112 + 20) == (1, 1)
 
         many_joints_0 = bytes((
             0, 1, 2, 3,

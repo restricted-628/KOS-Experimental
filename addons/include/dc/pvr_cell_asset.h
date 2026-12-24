@@ -98,7 +98,7 @@ int pvr_cell_asset_encode(const pvr_cell_state_t *base_cells,
                           void *output, size_t output_size,
                           size_t *written_bytes);
 
-/** \brief Parse and completely validate one serialized cell asset. */
+/** \brief Open a cell asset. Host and diagnostic builds check every cell and key. */
 int pvr_cell_asset_open(const void *data, size_t size,
                         pvr_cell_asset_view_t *view);
 

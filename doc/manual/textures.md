@@ -165,9 +165,10 @@ for dense IDs starting at zero and layouts representable without KOSX.
 A reader that skips unknown chunks can still extract standard images.
 External engines cannot be assumed to sample private layouts.
 
-Host builds verify indexed directory and image CRCs. Target builds trust
-packaged checksums and still handle short reads, staging capacity and
-transfer retirement. A `.chk` file can also carry `TEXS` as an embedded
+The packer checks image layouts and writes the index in physical order.
+Host and diagnostic builds verify indexed rows and CRCs. The default SH-4
+loader uses the index directly. Plain archives still require a directory scan.
+Both paths handle short reads, staging capacity and transfer retirement. A `.chk` file can also carry `TEXS` as an embedded
 texture section. Standalone texture archives use `.pvm`.
 
 Run `gmake -C tests/pvr-chunk-texture-asset-test test-archive` for the host

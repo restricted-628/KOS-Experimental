@@ -565,7 +565,7 @@ static int section_parse(const void *data, size_t size,
             errno = EILSEQ;
         return -1;
     }
-    if(payload) {
+    if(KOS_ASSET_CHECKS && payload) {
         if(kind == PVR_CHUNK_CACHE_SECTION_MODIFIER) {
             if(validate_modifiers(bytes + layout.descriptors_offset, primary,
                                   secondary, tertiary, user_words) < 0)
@@ -593,11 +593,11 @@ static int section_parse(const void *data, size_t size,
             }
         }
     }
-    if(!isfinite(read_float(bytes + HEADER_CENTER_OFFSET)) ||
+    if(PVR_ASSET_INVALID(!isfinite(read_float(bytes + HEADER_CENTER_OFFSET)) ||
        !isfinite(read_float(bytes + HEADER_CENTER_OFFSET + 4)) ||
        !isfinite(read_float(bytes + HEADER_CENTER_OFFSET + 8)) ||
        !isfinite(read_float(bytes + HEADER_RADIUS_OFFSET)) ||
-       read_float(bytes + HEADER_RADIUS_OFFSET) < 0.0f) {
+       read_float(bytes + HEADER_RADIUS_OFFSET) < 0.0f)) {
         errno = EILSEQ;
         return -1;
     }
