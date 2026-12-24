@@ -23,7 +23,7 @@ static int image_surface_init(const pvr_chunk_texture_image_t *image,
 
     if(surface)
         memset(surface, 0, sizeof(*surface));
-    if(!image || !surface || !image->data || !image->data_size) {
+    if(!image || !surface || !image->data_size) {
         errno = EINVAL;
         return -1;
     }
@@ -76,7 +76,7 @@ static int check_destination(const pvr_chunk_texture_image_t *image,
                              const pvr_txr_surface_t *surface) {
     pvr_txr_surface_t expected;
 
-    if(!surface) {
+    if(!image || !image->data || !surface) {
         errno = EINVAL;
         return -1;
     }

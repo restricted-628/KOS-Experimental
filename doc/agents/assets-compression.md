@@ -16,7 +16,8 @@ and rendering integration contracts.
 - `addons/libPVR/src/pvr_chunk_resource_asset.c`
 - `addons/libPVR/src/pvr_chunk_texture_asset.c`
 - PVM archives and AFS integration in `utils/pvrtex/pvm.py`,
-  `dc/pvr_texture_archive.h` and [the archive guide](../manual/textures.md#pvm-texture-archives)
+  `dc/pvr_texture_archive.h`, `dc/pvr_texture_archive_iso.h`,
+  `addons/libPVR/src/pvr_texture_archive_iso.c` and [the archive guide](../manual/textures.md#pvm-texture-archives)
 - `addons/libPVR/src/pvr_texture_residency.c`
 - `addons/libLZ4` including [compressed VM swap](../manual/virtual.md#compressed-ram-swap)
 - [`addons/libVQ`](../../addons/libVQ/README.md) host and optional SH-4 encoders and the `utils/pvrtex` frontends

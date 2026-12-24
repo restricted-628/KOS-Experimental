@@ -198,12 +198,7 @@ int main(void) {
         memcpy(staging, pvm + offset, bytes);
         assert(pvr_txr_archive_finish(&archive, id, staging, bytes - 1, &entry) < 0 &&
                errno == EILSEQ && !entry.image.data);
-#ifndef __sh__
-        staging[0] ^= 1;
-        assert(pvr_txr_archive_finish(&archive, id, staging, bytes, &entry) < 0 &&
-               errno == EILSEQ && !entry.image.data);
-        staging[0] ^= 1;
-#endif
+        assert(entry.offset == offset && !entry.dma_bytes);
         assert(!pvr_txr_archive_finish(&archive, id, staging, bytes, &entry));
         assert(entry.image.data == staging && !transferred);
         assert(!pvr_txr_archive_read(&archive, id, staging, sizeof(staging), &entry));
@@ -221,17 +216,9 @@ int main(void) {
 #endif
     }
 
-#ifndef __sh__
-    pvm[member.bytes - 32] ^= 1;
-    assert(pvr_txr_archive_read(&archive, 72, staging, sizeof(staging), &entry) < 0 &&
-           errno == EILSEQ);
-    assert(!pvr_txr_archive_read(&archive, 7, staging, sizeof(staging), &entry));
-    pvm[member.bytes - 32] ^= 1;
-    pvm[needed - 1] ^= 1;
-    assert(pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
+    assert(pvr_txr_archive_open(&archive, read_member, &member, member.bytes - 1,
                                 directory, sizeof(directory), NULL) < 0 &&
            errno == EILSEQ);
-#endif
     lower = 0;
     upper = sizeof(disc);
     assert(!kosdec_afs_find(&afs, "basic.pvm", &member));
@@ -243,6 +230,15 @@ int main(void) {
     assert(entry.bank == 4 && entry.color_count == 16);
     assert(!pvr_txr_archive_read(&archive, 2, staging, sizeof(staging), &entry));
     assert(entry.bank == 3 && entry.color_count == 256);
+    assert(!kosdec_afs_find(&afs, "mapped.pvm", &member));
+    assert(!pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
+                                 directory, sizeof(directory), NULL));
+    assert(archive.indexed && archive.count == 3);
+    assert(!pvr_txr_archive_info(&archive, 0, &info) && info.physical == 1 &&
+           info.identifier == 1 && !strcmp(info.name, "19"));
+    assert(!pvr_txr_archive_find(&archive, 1, &entry) && entry.bank == 4 &&
+           entry.color_count == 16 && entry.dma_bytes == 2048);
+    assert(!pvr_txr_archive_info(&archive, 1, &info) && info.physical == 0);
     puts("PVM standalone and AFS PASS");
     return 0;
 }

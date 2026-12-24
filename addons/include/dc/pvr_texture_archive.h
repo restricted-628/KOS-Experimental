@@ -24,7 +24,7 @@ typedef struct pvr_txr_archive {
     const uint8_t *directory;
     uint16_t flags, stride;
     bool indexed;
-    size_t count;
+    size_t count, bytes, directory_bytes;
 } pvr_txr_archive_t;
 
 /** Model-list order and physical image order can differ. Names are the
@@ -45,6 +45,8 @@ typedef struct pvr_txr_archive_entry {
     const uint8_t *colors;
     uint16_t color_count;
     uint8_t bank;
+    uint32_t offset;     /**< Image start in bytes relative to this PVM. */
+    uint32_t dma_bytes;  /**< Full destination span for --direct, otherwise zero. */
 } pvr_txr_archive_entry_t;
 
 /** Read PVMH and the optional KOSX index. Plain PVM scans chunk headers.
@@ -71,14 +73,14 @@ int pvr_txr_archive_find(const pvr_txr_archive_t *archive, uint16_t id,
 int pvr_txr_archive_range(const pvr_txr_archive_t *archive, uint16_t id,
                           uint32_t *offset, size_t *bytes);
 
-/** Verify a completed range without reading the source again. Pass the
+/** Attach a completed range without reading the payload. Pass the
     exact byte count, not the capacity. On success entry borrows staging
     and the directory under the same rules as pvr_txr_archive_read(). */
 int pvr_txr_archive_finish(const pvr_txr_archive_t *archive, uint16_t id,
                            const void *staging, size_t bytes,
                            pvr_txr_archive_entry_t *entry);
 
-/** Read one image by identifier. Host builds verify indexed CRCs. On error the staging
+/** Read one image by identifier. On error the staging
     contents are unspecified and no entry is published. For asynchronous DMA
     both the staging address and the encoded length must be 32-byte aligned.
     Keep staging immutable through terminal completion. */

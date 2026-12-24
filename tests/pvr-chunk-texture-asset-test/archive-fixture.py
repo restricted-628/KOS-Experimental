@@ -61,11 +61,63 @@ with tempfile.TemporaryDirectory() as tmp:
     for args in (['--standard', 'bad.pvm', '0:5=20.dt'], ['bad.pvm', '0=2.dt', '0=7.dt']):
         failed = subprocess.run([sys.executable, packer, *args], cwd=root, capture_output=True)
         assert failed.returncode == 2 and not (root / 'bad.pvm').exists()
-    subprocess.run([afs, 'pack', 'test.afs', 'grid.tga', 'all.pvm', 'basic.pvm', '7.dt'],
+    # Exercise both the packer and the importer, preserving model-list order.
+    direct = [sys.executable, packer, '--direct', 'direct.pvm', *specs]
+    subprocess.run(direct, cwd=root, check=True)
+    verify = direct[:2] + ['--verify'] + direct[2:]
+    subprocess.run(verify, cwd=root, check=True)
+    path = root / 'direct.pvm'
+    packed = path.read_bytes()
+    assert len(packed) % 2048 == 0 and len(listing('direct.pvm')['textures']) == 7
+    table = 8 + struct.unpack_from('<I', packed, 4)[0] + 16
+    for i, key in enumerate((2, 7, 19, 20, 45, 46, 72)):
+        start, size, span = struct.unpack_from('<III', packed, table + i * 32 + 12)
+        assert start % 2048 == 0 and span == (size + 2047) & ~2047
+        assert start + span <= len(packed) and packed[start-16:start-12] == b'PVRT'
+        image = (root / f'{key}.dt').read_bytes()[32:32 + size]
+        assert packed[start:start + size] == image
+        pad = -size % 8 if key in (20, 46) else 0
+        assert packed[start + size:start + size + pad] == image[-1:] * pad
+        assert not any(packed[start + size + pad:start + span])
+    changed = bytearray(packed)
+    changed[start] ^= 1
+    path.write_bytes(changed)
+    assert subprocess.run(verify, cwd=root, capture_output=True).returncode == 2
+    path.write_bytes(packed)
+    plain = bytearray((root / 'basic.pvm').read_bytes())
+    plain[12:50], plain[50:88] = plain[50:88], plain[12:50]
+    (root / 'reversed.pvm').write_bytes(plain)
+    subprocess.run([sys.executable, packer, '--index', 'reversed.pvm', '--direct',
+                    'mapped.pvm'], cwd=root, check=True)
+    assert [r['id'] for r in listing('mapped.pvm')['textures']] == [1, 0, 2]
+    for mode, word, expected in ((0, 0xfc00, 0xffff0000), (1, 0x07e0, 0xff00ff00),
+                                 (2, 0x1234, 0x11223344)):
+        def chunk(tag, body):
+            return struct.pack('<4sI', tag, len(body)) + body
+        src = (chunk(b'PVMH', struct.pack('<HHHI', 0xd00, 1, 0, 4 << 26) + bytes(2)) +
+               chunk(b'PVPL', struct.pack('<5H', mode, 4, 0, 1, word) + bytes(12)) +
+               chunk(b'PVRT', struct.pack('<BB2xHH', 5, 5, 8, 8) + bytes(32)))
+        (root / 'colors.pvm').write_bytes(src)
+        name = f'colors-{mode}.pvm'
+        subprocess.run([sys.executable, packer, '--index', 'colors.pvm', name], cwd=root,
+                       check=True)
+        raw = (root / name).read_bytes()
+        row = 8 + struct.unpack_from('<I', raw, 4)[0] + 16
+        color, = struct.unpack_from('<I', raw, row + 24)
+        assert struct.unpack_from('<I', raw, color)[0] == expected
+    for bad in (plain[:-1], plain[:50] + plain[12:50] + plain[88:], packed):
+        (root / 'invalid.pvm').write_bytes(bad)
+        assert subprocess.run([sys.executable, packer, '--index', 'invalid.pvm', 'bad.pvm'],
+                              cwd=root, capture_output=True).returncode == 2
+    subprocess.run([afs, 'pack', 'test.afs', 'grid.tga', 'all.pvm', 'basic.pvm', '7.dt',
+                    'direct.pvm', 'mapped.pvm'],
                    cwd=root, check=True)
     subprocess.run([afs, 'index', 'test.afs', 'archive-index.h', 'textures'],
                    cwd=root, check=True)
     data = (root / 'test.afs').read_bytes()
+    outdir = Path(sys.argv[1]).parent
+    (outdir / 'direct.pvm').write_bytes(packed)
+    (outdir / 'test.afs').write_bytes(data)
     with Path(sys.argv[1]).open('w') as out:
         out.write((root / 'archive-index.h').read_text())
         print('static uint8_t disc[] = {', file=out)

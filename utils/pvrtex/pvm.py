@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 from struct import pack, unpack_from
-from zlib import crc32
+from hashlib import sha256
 
 
 def dimension(n):
@@ -111,7 +111,42 @@ def category(fmt, layout, w, h, mips, entries):
     return 0x80
 
 
-def archive(specs, standard=False):
+def assemble(header, metadata, images, direct):
+    """One sorted KOSX row per physical PVRT. All offsets are PVM-relative."""
+    table_bytes = 16 + 32 * len(images)
+    # Include padding in chunk lengths. The following PVRT header must
+    # stay outside the previous image's DMA range, even for exact sectors.
+    alignment = 2048 if direct else 32
+    prefix = chunk(b'PVMH', header, alignment, -(table_bytes + len(metadata) + 16))
+    base = len(prefix) + table_bytes
+    first = base + len(metadata)
+    payload = bytearray()
+    rows = bytearray()
+    for i, (ident, fields, kind, data, pal, colors, bank) in enumerate(images):
+        fmt, layout, w, h, mip, entries = fields
+        pos = first + len(payload) + 16
+        span = (len(data) + 2047) & ~2047 if direct else 0
+        if pos + max(len(data), span) > 0xffffffff:
+            raise ValueError('PVM exceeds 32-bit offsets')
+        rows += pack('<HBBHHHHIIIIHBx', ident, *fields, pos, len(data), span,
+                     base + pal if pal else 0, colors, bank)
+        if direct:
+            # Native indexed VQ fetches a complete final 64-bit word.
+            if fmt >= 5 and layout == 3 and mip:
+                data += data[-1:] * (-len(data) % 8)
+            data += bytes(span - len(data))
+        body = pack('<BB2xHH', fmt, kind, w, h) + data
+        payload += chunk(b'PVRT', body, 1 if direct and i + 1 == len(images) else alignment)
+    total = first + len(payload)
+    if total > 0xffffffff:
+        raise ValueError('PVM exceeds 32-bit offsets')
+    index = pack('<4sIII', b'KOSX', 8 + len(rows), first, total)
+    return prefix + index + rows + metadata + payload
+
+
+def archive(specs, standard=False, direct=False):
+    if not specs or (standard and direct):
+        raise ValueError('expected textures and a compatible PVM mode')
     inputs = {}
     for spec in specs:
         key, sep, path = spec.partition('=')
@@ -145,39 +180,132 @@ def archive(specs, standard=False):
             palettes += chunk(b'PVPN', name + b'\0')
             pal = len(palettes) + 16
             palettes += chunk(b'PVPL', pack('<4H', 3, bank16, 0, len(colors)//4) + colors)
-        rows.append((ident, *fields, len(payload)+16, len(image), crc32(image),
-                     pal, len(colors)//4, bank or 0))
-        payload += chunk(b'PVRT', pack('<BB2xHH', fmt, kind, w, h) + image)
+        if standard:
+            payload += chunk(b'PVRT', pack('<BB2xHH', fmt, kind, w, h) + image)
+        else:
+            rows.append((ident, fields, kind, image, pal, len(colors)//4, bank or 0))
 
     if palettes and largest_index >= 1 << 26:
         raise ValueError('PVM palette banks share the upper six global index bits')
     flags = 0x10f | (0x1c00 if palettes else 0)
-    header = chunk(b'PVMH', pack('<HH', flags, count) + names, bias=16 if standard else 0)
+    header = pack('<HH', flags, count) + names
     if standard:
-        return header + palettes + payload
-    # One optional index points into the actual PVRT and PVPL records.
-    base = len(header) + 16 + 32 * count
-    start = base + len(palettes)
-    if start + len(payload) > 0xffffffff:
-        raise ValueError('PVM exceeds 32-bit offsets')
-    table = b''.join(pack('<HBBHHHHIIIIHBx', *fields, start + pos, size, checksum,
-                          base + pal if pal else 0, colors, bank)
-                     for *fields, pos, size, checksum, pal, colors, bank in rows)
-    index = pack('<4sIII', b'KOSX', 8 + len(table), start, crc32(table + palettes))
-    return header + index + table + palettes + payload
+        return chunk(b'PVMH', header, bias=16) + palettes + payload
+    return assemble(header, palettes, rows, direct)
+
+
+def palette32(mode, value):
+    if mode == 2:  # ARGB4444
+        return sum(((value >> (4 * i)) & 15) * 17 << (8 * i) for i in range(4))
+    green = 63 if mode == 1 else 31
+    alpha = 255 if mode == 1 or value & 0x8000 else 0
+    r = (value >> (11 if mode == 1 else 10)) & 31
+    g, b = (value >> 5) & green, value & 31
+    return alpha << 24 | (r * 255 // 31) << 16 | (g * 255 // green) << 8 | b * 255 // 31
+
+
+def index_pvm(source, direct=False):
+    """Index a plain PVM without renumbering or decoding its images."""
+    raw = source.read_bytes()
+    if len(raw) < 12 or raw[:4] != b'PVMH':
+        raise ValueError('expected PVMH')
+    length, flags, count = unpack_from('<IHH', raw, 4)
+    stride = 2 + 28 * bool(flags & 1) + 2 * bool(flags & 2) + 2 * bool(flags & 4)
+    stride += 4 * bool(flags & 0x408)
+    end = 4 + count * stride
+    if flags & ~0x1fff or not 0 < count <= 8192 or not end <= length <= len(raw) - 8:
+        raise ValueError('invalid model list')
+    header = bytearray(raw[8:8 + end])
+    slots = {}
+    for i in range(count):
+        at = 4 + i * stride
+        physical, = unpack_from('<H', header, at)
+        if physical >= count or physical in slots:
+            raise ValueError('invalid or duplicate PVRT ordinal')
+        slots[physical] = at
+
+    meta, palettes, images = bytearray(), {}, []
+    pos = length + 8
+    while pos < len(raw):
+        if len(raw) - pos < 8:
+            raise ValueError('truncated chunk')
+        tag, n = unpack_from('<4sI', raw, pos)
+        stop = pos + 8 + n
+        if stop > len(raw) or tag in (b'PVMH', b'KOSX'):
+            raise ValueError('expected a complete plain PVM')
+        record = raw[pos:stop]
+        pos = stop
+        if tag != b'PVRT':
+            if images:
+                raise ValueError('expected metadata before images')
+            if tag == b'PVPL':
+                if n < 8:
+                    raise ValueError('short palette')
+                mode, bank, start, colors = unpack_from('<4H', record, 8)
+                width = 4 if mode in (3, 6) else 2
+                if (mode not in (0, 1, 2, 3, 6) or bank >= 64 or start or not colors or
+                        8 + colors * width > n or bank in palettes or bank * 16 + colors > 1024):
+                    raise ValueError('expected distinct palettes starting at color zero')
+                if width == 2:
+                    values = unpack_from(f'<{colors}H', record, 16)
+                    argb = b''.join(pack('<I', palette32(mode, c)) for c in values)
+                    record = chunk(tag, pack('<4H', 3, bank, 0, colors) + argb)
+                palettes[bank] = (len(meta) + 16, colors)
+            meta += record
+            continue
+        i = len(images)
+        if i >= count or n < 8:
+            raise ValueError('invalid PVRT count or length')
+        at = slots[i]
+        fmt, kind, w, h = unpack_from('<BB2xHH', record, 8)
+        bank = colors = pal = 0
+        if fmt in (5, 6):
+            if kind not in (5, 7) or not dimension(w) or not dimension(h):
+                raise ValueError('unsupported indexed layout')
+            unit = 1 if fmt == 5 else 16
+            bank16 = header[at + stride - 1] >> 2 if flags & 0x400 else 0
+            pal, colors = palettes.get(bank16, (0, 0))
+            if bank16 % unit or not 0 < colors <= unit * 16:
+                raise ValueError('missing or incompatible palette')
+            bank = bank16 // unit
+            size = w * h // (2 if fmt == 5 else 1)
+            if not size <= n - 8 < size + 32:
+                raise ValueError('bad indexed image length')
+            data = record[16:16 + size]
+            fields = (fmt, 0, w, h, False, 0)
+        else:
+            fields, data, _, _ = pvr(source, record, None, i)
+            if kind == 2:
+                kind = 18  # pvr() restored the missing four mip bytes.
+                if flags & 2:
+                    header[at + 3 + 28 * bool(flags & 1)] = kind
+        images.append((i, fields, kind, data, pal, colors, bank))
+    if len(images) != count:
+        raise ValueError('missing PVRT records')
+    return assemble(header, meta, images, direct)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--standard', action='store_true', help='omit KOSX, require standard layouts')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--standard', action='store_true', help='omit KOSX, require standard layouts')
+    mode.add_argument('--direct', action='store_true', help='reserve sector-aligned DMA ranges')
+    parser.add_argument('--index', type=Path, help='index an existing plain PVM')
+    parser.add_argument('--verify', action='store_true', help='compare existing output to the inputs')
     parser.add_argument('output', type=Path)
-    parser.add_argument('textures', nargs='+', metavar='ID[:BANK]=FILE')
+    parser.add_argument('textures', nargs='*', metavar='ID[:BANK]=FILE')
     args = parser.parse_args()
     try:
         if args.output.suffix != '.pvm':
             raise ValueError('expected .pvm output')
-        data = archive(args.textures, args.standard)
-        with args.output.open('xb') as output:
-            output.write(data)
+        if args.index and (args.textures or args.standard):
+            raise ValueError('--index replaces texture arguments and requires KOSX')
+        data = (index_pvm(args.index, args.direct) if args.index else
+                archive(args.textures, args.standard, args.direct))
+        if not args.verify:
+            with args.output.open('xb') as output:
+                output.write(data)
+        if sha256(args.output.read_bytes()).digest() != sha256(data).digest():
+            raise ValueError('staged PVM differs from the source build')
     except (ValueError, OSError) as error:
         parser.error(str(error))

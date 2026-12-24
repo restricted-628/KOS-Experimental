@@ -92,6 +92,7 @@ int pvr_chunk_texture_section_find(
 
 /** \brief Initialize an unbound checked surface from an admitted image.
 
+    Both prototype functions accept metadata with a NULL data pointer.
     The returned descriptor owns no VRAM. It can be allocated, bound to a
     reservation, or used as a fixed-residency prototype through the ordinary
     checked texture-surface APIs. For PAL4/PAL8 VQ mip chains the prototype

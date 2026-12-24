@@ -1103,7 +1103,9 @@ identifiers. Do not add revision numbers without explicit owner direction.
 Maintain just the current encoding in SDK documentation and tools. Use
 only .chk for packaged Chunk files. KVX carries a layout field for its two
 audio modes. PVM carries standard texture records and can add a KOSX index
-when native layouts or sparse IDs require it.
+when native layouts or sparse IDs require it. Keep fast lookup and direct
+disc-to-VRAM loading inside PVM. Preserve plain PVM import and output.
+The optional direct layout owns entire sectors for each native image.
 
 **Owner clarification, 2026-12-24.** Verify authored bytes on the development
 PC only, including overlays, banks, graphics, compressed assets, sound and

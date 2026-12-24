@@ -45,3 +45,5 @@ archive-dreamcast: archive-fixture
 	$(MAKE) -C $(AFS) sh4
 	kos-cc -Wall -Wextra -Werror $(ARCHIVE_FLAGS) archive-test.c \
 	    $(AFS)/.build/sh4/libAFS.a -o .build/archive-test.elf
+	kos-cc -Wall -Wextra -Werror $(ARCHIVE_FLAGS) archive-direct.c \
+	    $(AFS)/.build/sh4/libAFS.a -o .build/archive-direct.elf

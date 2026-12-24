@@ -7,7 +7,7 @@ Start with the final surface layout. The bytes on disc, the VRAM allocation and 
 ## From host file to renderable surface
 
 1. Cook the image with [libVQ](../../addons/libVQ/README.md) or [pvrtex](../../utils/pvrtex). Record the format, dimensions, palette bank, mip chain and codebook size.
-2. Initialize a [surface](../../kernel/arch/dreamcast/include/dc/pvr/pvr_txr.h) or inspect a [texture archive](../../addons/include/dc/pvr_texture_archive.h) entry. Allocate VRAM using the destination layout's `byte_size`. Use a [managed heap](../../kernel/arch/dreamcast/include/dc/pvr/pvr_texture_heap.h) for movable allocations or a fixed reservation for predictable placement.
+2. Initialize a [surface](../../kernel/arch/dreamcast/include/dc/pvr/pvr_txr.h) or inspect a [texture archive](../../addons/include/dc/pvr_texture_archive.h) entry. Use the destination layout's `byte_size` for ordinary uploads and the full `entry.dma_bytes` for direct disc reads. Use a [managed heap](../../kernel/arch/dreamcast/include/dc/pvr/pvr_texture_heap.h) for movable allocations or a fixed reservation for predictable placement.
 3. Upload once. Publish a cache entry only after a successful upload. Keep indexed palettes valid for all draws sharing those entries.
 4. Bind the resolved surface, pin it for outstanding draws and wait for the last [render ticket](video.md) before eviction. When using a compact codebook, free the original allocation address.
 
@@ -21,11 +21,11 @@ Start with the final surface layout. The bytes on disc, the VRAM allocation and 
 For external writes to a movable texture, reserve an unpublished slot with
 `pvr_texture_heap_begin_write`. Its physical address and capacity bound the
 entire DMA span, including any padding. Keep the token until the request
-and callback retire. Commit only verified bytes, otherwise abort. Never use
+and callback retire. Commit after an exact successful transfer, otherwise abort. Never use
 the write pointer for sampling. See [fiber-vram](../../examples/dreamcast/cdrom/fiber-vram)
 and the [libPVR bank adapter](../../addons/libPVR/README.md#movable-bank-textures).
 
-For packed PVM chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
+For staged palettized VQ mip chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
 
 ## Detailed reference
 
@@ -69,8 +69,9 @@ residency layout when initializing the surface prototype.
   need verification and Flycast expects different offsets.
 
 For both paths size VRAM from the prototype's `byte_size`, use separate caches
-for different layouts and upload with `PVR_TXR_TRANSFER_CPU`. Packed archive
-chains require padding or expansion, so SQ, DMA and async return `ENOTSUP`.
+for different layouts and upload staged chains with `PVR_TXR_TRANSFER_CPU`.
+Staged chains require padding or expansion. For direct disc DMA the packer
+prepares the final native fetch word on the host.
 
 ### Load by ID
 
@@ -111,6 +112,48 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
    including after a timeout. Destroy the completed request.
    Publish the slot on success. Abort a reservation on submission failure or
    terminal failure. Unpin after the last render using it retires.
+
+### Direct PVM reads from disc to VRAM
+
+Use this path for frequently loaded native images. It spends disc space on
+sector alignment to avoid a RAM copy. For many small textures the compact
+indexed layout and staged reads may be a better fit.
+
+```sh
+python3 utils/pvrtex/pvm.py --direct level.pvm 7=wall.dt 19:4=icons.dt
+python3 utils/pvrtex/pvm.py --direct --verify level.pvm 7=wall.dt 19:4=icons.dt
+python3 utils/pvrtex/pvm.py --index original.pvm --direct converted.pvm
+```
+
+`--index` imports a plain PVM, preserving model order, names, global indices
+and physical IDs. It accepts the supported direct-color PVRT layouts and
+non-mipmapped PAL4/PAL8 images with distinct bank palettes starting at color
+zero. Supply metadata before the images. The host converts 16-bit palettes to
+ARGB8888. Omit `--direct` for a compact indexed copy. Keep the original when
+an external reader needs a plain PVM.
+
+Include [dc/pvr_texture_archive_iso.h](../../addons/include/dc/pvr_texture_archive_iso.h).
+Open the directory as above. Once open, binary search by ID uses no disc I/O.
+
+1. Call `pvr_txr_archive_find` and use `entry.dma_bytes`. Zero means the
+   image requires the staged path. The sector span can exceed the native
+   surface's `byte_size`. Reserve the whole span for this image alone.
+2. Create a native surface from the entry's metadata. Bind a 32-byte-aligned
+   allocation with `pvr_txr_surface_bind` or `pvr_txr_surface_bind_vq`. Use
+   the stored codebook start for VQ. Leave the surface unpublished.
+3. Call `pvr_txr_archive_read_vram(&archive, id, fd, base, &surface)` with a
+   dedicated direct ISO9660 descriptor. Use zero for a standalone file or
+   the sector-aligned byte offset of an uncompressed AFS member. Success
+   means an exact transfer. No CPU texture readback or hash pass follows.
+4. For async I/O call `pvr_txr_archive_read_vram_async` with a timeout in
+   milliseconds. It returns a disc request. Serialize use of that descriptor
+   and keep the destination reserved through request and callback retirement.
+   Check completion and all byte counts against `entry.dma_bytes`. Destroy
+   the request successfully before publication or reuse, including after
+   cancellation or timeout. Apply palettes and manage draw pins separately.
+
+The [direct probe](../../tests/pvr-chunk-texture-asset-test/archive-direct.c)
+shows both paths. A compressed container still needs the decoder below.
 
 ### Streaming a compressed archive to VRAM
 
@@ -169,15 +212,23 @@ for dense IDs starting at zero and layouts representable without KOSX.
 A reader that skips unknown chunks can still extract standard images.
 External engines cannot be assumed to sample private layouts.
 
-The packer checks image layouts and writes the index in physical order.
-Host builds verify indexed rows and CRCs. The SH-4
-loader uses the index directly. Plain archives still require a directory scan.
-Both paths handle short reads, staging capacity and transfer retirement. A `.chk` file can also carry `TEXS` as an embedded
-texture section. Standalone texture archives use `.pvm`.
+The packer checks image layouts and verifies the written archive against
+the generated bytes on the PC. Repeat with `--verify` and the original inputs.
+KOSX stores the first PVRT offset and total archive length. Each sorted
+32-byte row includes the image offset, logical size and optional DMA span at
+byte offsets 12, 16 and 20. Direct payloads begin on 2,048-byte boundaries.
+Each transfer ends before the next PVRT header. The format reserves a
+separate sector between transfers for alignment and the next header.
+Regenerate older KOSX files and rebuild consumers. Plain PVMs still open
+by scanning chunk headers. A `.chk` file may contain an embedded `TEXS`
+section. Standalone texture archives use `.pvm`.
 
 Run `gmake -C tests/pvr-chunk-texture-asset-test test-archive` for the host
 round trip. With the Dreamcast environment active and KOS rebuilt, the
-`archive-dreamcast` target builds `.build/archive-test.elf` for VRAM readback.
+`archive-dreamcast` target builds `.build/archive-test.elf` for staged uploads
+and `.build/archive-direct.elf` for direct DMA. Boot the latter with
+`.build/direct.pvm` and `.build/test.afs` at the disc root. It checks
+standalone and AFS transfers without reading VRAM back.
 
 ## Contiguous PVR memory reservations
 
