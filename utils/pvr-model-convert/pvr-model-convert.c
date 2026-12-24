@@ -282,12 +282,12 @@ static void usage(FILE *stream, const char *program) {
             "usage: %s [--flip-winding] [--flip-v] [--texture-id ID | "
             "--material NAME=ID ...] [--material-library FILE ...] "
             "[--join-strips | --no-join-strips] [--pvr-emissive] [--emit-c SYMBOL | --emit-asset "
-            "[--section-directory [--scene-root] [--rigid-skin] "
+            "[--scene-root] [--rigid-skin] "
             "[--morph-target DX DY DZ] [--animation-offset DX DY DZ] "
-            "[--cooked-cache]] "
+            "[--cooked-cache] "
             "[--lz4-vertices]] "
             "[--] INPUT.{obj,gltf,glb} "
-            "{VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.pcm}\n",
+            "{VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.chk}\n",
             program);
 }
 
@@ -1001,7 +1001,7 @@ static int gltf_scene_collect_meshes(const cgltf_node *node,
                                      node->mesh, node->skin);
         if(ordinal == SIZE_MAX) {
             /* A mesh/skin pair is one model specialization. Distinct skins
-               may reuse the same immutable geometry streams in PCM2. */
+               may reuse the same immutable geometry streams in CHNK. */
             if(*model_count >= model_capacity) {
                 errno = EILSEQ;
                 return -1;
@@ -2369,7 +2369,7 @@ fail:
 
 static int gltf_matrix_fallback(const float matrix[16],
                                 anim_transform_t *fallback) {
-    /* PCH1 retains an arbitrary local matrix, but PAT1 evaluates TRS. Accept
+    /* HIER retains an arbitrary local matrix, but ANIM evaluates TRS. Accept
        a static matrix in an animated scene only when its column axes are
        orthogonal, preserve a reflection as signed X scale, and rebuild the
        matrix before publishing the fallback. */
@@ -3152,7 +3152,7 @@ static int gltf_build_animation(const cgltf_data *data,
     if(morph_binding_count) {
         size_t left;
 
-        /* PMW1 orders bindings by hierarchy node, while glTF channel order is
+        /* WGHT orders bindings by hierarchy node, while glTF channel order is
            intentionally irrelevant. Each binding owns a stable channel span,
            so sorting the small descriptor array does not move track data. */
         for(left = 1; left < morph_binding_count; ++left) {
@@ -4724,7 +4724,7 @@ static uint8_t *allocate_asset_blob(size_t file_bytes) {
     size_t allocation;
     if(align_size_32(file_bytes, &allocation) < 0)
         return NULL;
-    /* PTX1 descriptors promise 32-byte direct-load alignment. Relative
+    /* TEXS descriptors promise 32-byte direct-load alignment. Relative
        offsets alone do not satisfy it when malloc returns a 16-byte base.
        Keep allocation padding out of the serialized file size/CRCs. */
     uint8_t *blob = aligned_alloc(PVR_CHUNK_ASSET_ALIGNMENT, allocation);
@@ -5132,7 +5132,7 @@ static int serialize_gltf_textures(
         file_bytes += images[texture].data_size;
     }
     store_le32(bytes, PVR_CHUNK_TEXTURE_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)image_count);
@@ -5201,7 +5201,7 @@ static int serialize_words(const void *words, size_t word_count,
     return 0;
 }
 
-static void store_pcm2_section(uint8_t *descriptor, uint32_t type,
+static void store_chunk_section(uint8_t *descriptor, uint32_t type,
                                size_t offset, size_t stored_bytes,
                                size_t decoded_bytes, uint32_t decoded_crc32,
                                pvr_chunk_asset_codec_t codec,
@@ -5303,7 +5303,7 @@ static int serialize_resource_manifest(
         goto fail;
     }
     store_le32(bytes, PVR_CHUNK_RESOURCE_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_RESOURCE_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_RESOURCE_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)count);
@@ -5393,7 +5393,7 @@ fail:
 }
 
 static int build_asset_blob(const output_streams_t *streams,
-                            int lz4_vertices, int section_directory,
+                            int lz4_vertices,
                             int include_cooked_cache,
                             const pvr_scene_ir_t *scene,
                             const pvr_chunk_skin_general_t *skin,
@@ -5451,12 +5451,6 @@ static int build_asset_blob(const output_streams_t *streams,
     size_t file_bytes;
     int saved_errno;
 
-    if((scene || skin || skeleton || shapes || animation ||
-        morph_animation || texture_section) &&
-       !section_directory) {
-        errno = EINVAL;
-        goto fail;
-    }
     if((texture_section == NULL) != (texture_section_bytes == 0)) {
         errno = EINVAL;
         goto fail;
@@ -5466,7 +5460,7 @@ static int build_asset_blob(const output_streams_t *streams,
        serialize_words(streams->polygon_words, streams->polygon_word_count,
                        sizeof(uint16_t), &polygon_raw, &polygon_bytes) < 0)
         goto fail;
-    if(section_directory) {
+    {
         pvr_chunk_model_t source_model = {
             streams->vertex_words, streams->vertex_word_count,
             streams->polygon_words, streams->polygon_word_count,
@@ -5505,7 +5499,7 @@ static int build_asset_blob(const output_streams_t *streams,
                                morph_animation, &morph_animation_raw,
                                &morph_animation_bytes) < 0)
         goto fail;
-    if(section_directory) {
+    {
         pvr_chunk_model_table_record_t record;
 
         memset(&record, 0, sizeof(record));
@@ -5577,9 +5571,7 @@ static int build_asset_blob(const output_streams_t *streams,
     }
     directory_bytes = section_count *
         PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES;
-    vertex_offset = section_directory ?
-        PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES + directory_bytes :
-        PVR_CHUNK_ASSET_HEADER_BYTES;
+    vertex_offset = PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES + directory_bytes;
     if(vertex_bytes > UINT32_MAX || polygon_bytes > UINT32_MAX ||
        vertex_stored_bytes > UINT32_MAX ||
        vertex_offset > SIZE_MAX - vertex_stored_bytes ||
@@ -5720,18 +5712,18 @@ static int build_asset_blob(const output_streams_t *streams,
     store_le32(blob + 20, float_word(streams->center[1]));
     store_le32(blob + 24, float_word(streams->center[2]));
     store_le32(blob + 28, float_word(streams->radius));
-    if(section_directory) {
+    {
         uint8_t *directory = blob +
             PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES;
         size_t descriptor_index = 0;
 
         store_le32(blob, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-        store_le16(blob + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+        store_le16(blob + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
         store_le16(blob + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
         store_le32(blob + 32, (uint32_t)section_count);
         store_le32(blob + 36, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
         store_le32(blob + 40, (uint32_t)directory_bytes);
-        store_pcm2_section(
+        store_chunk_section(
             directory + descriptor_index++ *
                 PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
             PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
@@ -5740,7 +5732,7 @@ static int build_asset_blob(const output_streams_t *streams,
             lz4_vertices ? PVR_CHUNK_ASSET_CODEC_LZ4_FRAME :
                            PVR_CHUNK_ASSET_CODEC_RAW,
             sizeof(uint32_t));
-        store_pcm2_section(
+        store_chunk_section(
             directory + descriptor_index++ *
                 PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
             PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
@@ -5748,7 +5740,7 @@ static int build_asset_blob(const output_streams_t *streams,
             crc32_bytes(polygon_raw, polygon_bytes),
             PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint16_t));
         if(resource_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_RESOURCE_TABLE,
@@ -5757,7 +5749,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(texture_section) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES,
@@ -5767,7 +5759,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, PVR_CHUNK_ASSET_ALIGNMENT);
         }
         if(volume_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_VOLUME_DATA,
@@ -5776,7 +5768,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint16_t));
         }
         if(cooked_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_COOKED_CACHE,
@@ -5785,7 +5777,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(hierarchy_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_HIERARCHY,
@@ -5794,7 +5786,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(skin_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_SKIN_GENERAL,
@@ -5803,7 +5795,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(skeleton_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_SKELETON,
@@ -5812,7 +5804,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(shape_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_MORPH_TARGETS,
@@ -5821,7 +5813,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(animation_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_ANIMATION,
@@ -5830,7 +5822,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(morph_animation_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_MORPH_ANIMATION,
@@ -5840,7 +5832,7 @@ static int build_asset_blob(const output_streams_t *streams,
                 PVR_CHUNK_ASSET_CODEC_RAW, sizeof(uint32_t));
         }
         if(model_table_raw) {
-            store_pcm2_section(
+            store_chunk_section(
                 directory + descriptor_index++ *
                     PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
                 PVR_CHUNK_ASSET_SECTION_MODEL_TABLE,
@@ -5856,24 +5848,6 @@ static int build_asset_blob(const output_streams_t *streams,
             directory, directory_bytes));
         store_le32(blob + 60, crc32_bytes(blob, 60));
     }
-    else {
-        store_le32(blob, PVR_CHUNK_ASSET_MAGIC);
-        store_le16(blob + 4, PVR_CHUNK_ASSET_VERSION);
-        store_le16(blob + 6, PVR_CHUNK_ASSET_HEADER_BYTES);
-        store_le32(blob + 32, PVR_CHUNK_ASSET_HEADER_BYTES);
-        store_le32(blob + 36, (uint32_t)vertex_stored_bytes);
-        store_le32(blob + 40, (uint32_t)vertex_bytes);
-        store_le32(blob + 44, crc32_bytes(vertex_raw, vertex_bytes));
-        store_le16(blob + 48, lz4_vertices ?
-            PVR_CHUNK_ASSET_CODEC_LZ4_FRAME : PVR_CHUNK_ASSET_CODEC_RAW);
-        store_le32(blob + 56, (uint32_t)polygon_offset);
-        store_le32(blob + 60, (uint32_t)polygon_bytes);
-        store_le32(blob + 64, (uint32_t)polygon_bytes);
-        store_le32(blob + 68, crc32_bytes(polygon_raw, polygon_bytes));
-        store_le16(blob + 72, PVR_CHUNK_ASSET_CODEC_RAW);
-        store_le32(blob + 80, crc32_bytes(blob, 80));
-    }
-
     free(vertex_compressed);
     free(hierarchy_raw);
     free(skin_raw);
@@ -5911,7 +5885,7 @@ fail:
     return -1;
 }
 
-typedef struct pcm2_host_section {
+typedef struct chunk_host_section {
     uint32_t type;
     uint8_t *decoded;
     const uint8_t *stored;
@@ -5921,9 +5895,9 @@ typedef struct pcm2_host_section {
     size_t offset;
     pvr_chunk_asset_codec_t codec;
     uint16_t alignment;
-} pcm2_host_section_t;
+} chunk_host_section_t;
 
-static void pcm2_host_sections_free(pcm2_host_section_t *sections,
+static void chunk_host_sections_free(chunk_host_section_t *sections,
                                     size_t count) {
     size_t index;
 
@@ -5934,13 +5908,13 @@ static void pcm2_host_sections_free(pcm2_host_section_t *sections,
     free(sections);
 }
 
-static int pcm2_host_section_add(pcm2_host_section_t *sections,
+static int chunk_host_section_add(chunk_host_section_t *sections,
                                  size_t capacity, size_t *count,
                                  uint32_t type, uint8_t *decoded,
                                  size_t decoded_bytes,
                                  uint16_t alignment,
                                  int compress) {
-    pcm2_host_section_t *section;
+    chunk_host_section_t *section;
 
     if(*count >= capacity || !decoded || !decoded_bytes) {
         errno = EINVAL;
@@ -5997,8 +5971,8 @@ static int multi_asset_bounds(const output_streams_t *streams,
     size_t model;
     size_t component;
 
-    /* The PCM2 header needs one conservative fallback sphere even though
-       PMT1 supplies the exact local sphere used after table admission. */
+    /* The CHNK header needs one conservative fallback sphere even though
+       MODL supplies the exact local sphere used after table admission. */
     for(component = 0; component < 3; ++component) {
         minimum[component] = (double)streams[0].center[component] -
                              streams[0].radius;
@@ -6185,7 +6159,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                                   int pvr_emissive,
                                   uint8_t **blob_out,
                                   size_t *blob_bytes_out) {
-    pcm2_host_section_t *sections = NULL;
+    chunk_host_section_t *sections = NULL;
     pvr_chunk_model_table_record_t *records = NULL;
     pvr_scene_ir_animation_clip_t *catalog_clips = NULL;
     uint8_t *blob = NULL;
@@ -6264,7 +6238,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
 
         memset(record, 0, sizeof(*record));
         /* Model specializations share immutable geometry by type-relative
-           PCM2 ordinal. Skin, skeleton, morph and resource bindings remain
+           CHNK ordinal. Skin, skeleton, morph and resource bindings remain
            independently selectable by the model table. */
         for(shared = 0; shared < model; ++shared) {
             if(streams[shared].vertex_word_count ==
@@ -6282,7 +6256,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                    streams[model].vertex_words,
                    streams[model].vertex_word_count, sizeof(uint32_t),
                    &vertex, &vertex_bytes) < 0 ||
-               pcm2_host_section_add(
+               chunk_host_section_add(
                    sections, section_capacity, &section_count,
                    PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM, vertex,
                    vertex_bytes, sizeof(uint32_t), lz4_vertices) < 0)
@@ -6306,7 +6280,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                    streams[model].polygon_words,
                    streams[model].polygon_word_count, sizeof(uint16_t),
                    &polygon, &polygon_bytes) < 0 ||
-               pcm2_host_section_add(
+               chunk_host_section_add(
                    sections, section_capacity, &section_count,
                    PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM, polygon,
                    polygon_bytes, sizeof(uint16_t), 0) < 0)
@@ -6350,27 +6324,27 @@ static int build_multi_asset_blob(const output_streams_t *streams,
         memcpy(record->center, streams[model].center,
                sizeof(record->center));
         record->radius = streams[model].radius;
-        if(resource && pcm2_host_section_add(
+        if(resource && chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_RESOURCE_TABLE, resource,
                resource_bytes, sizeof(uint32_t), 0) < 0)
             goto fail;
-        if(cooked && pcm2_host_section_add(
+        if(cooked && chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_COOKED_CACHE, cooked,
                cooked_bytes, sizeof(uint32_t), 0) < 0)
             goto fail;
-        if(skin && pcm2_host_section_add(
+        if(skin && chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_SKIN_GENERAL, skin,
                skin_bytes, sizeof(uint32_t), 0) < 0)
             goto fail;
-        if(skeleton && pcm2_host_section_add(
+        if(skeleton && chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_SKELETON, skeleton,
                skeleton_bytes, sizeof(uint32_t), 0) < 0)
             goto fail;
-        if(morph && pcm2_host_section_add(
+        if(morph && chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_MORPH_TARGETS, morph,
                morph_bytes, sizeof(uint32_t), 0) < 0)
@@ -6382,7 +6356,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
 
         if(pvr_scene_ir_serialize_hierarchy(
                scene, &hierarchy, &hierarchy_bytes) < 0 ||
-           pcm2_host_section_add(
+           chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_HIERARCHY, hierarchy,
                hierarchy_bytes, sizeof(uint32_t), 0) < 0)
@@ -6413,7 +6387,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                 if(pvr_scene_ir_serialize_animation(
                        &source->animation, &data, &bytes) < 0)
                     goto fail;
-                if(pcm2_host_section_add(
+                if(chunk_host_section_add(
                        sections, section_capacity, &section_count,
                        PVR_CHUNK_ASSET_SECTION_ANIMATION, data, bytes,
                        sizeof(uint32_t), 0) < 0) {
@@ -6431,7 +6405,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                 if(pvr_scene_ir_serialize_morph_animation(
                        &source->morph_animation, &data, &bytes) < 0)
                     goto fail;
-                if(pcm2_host_section_add(
+                if(chunk_host_section_add(
                        sections, section_capacity, &section_count,
                        PVR_CHUNK_ASSET_SECTION_MORPH_ANIMATION,
                        data, bytes, sizeof(uint32_t), 0) < 0) {
@@ -6455,7 +6429,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
                    catalog_clips, animation_count, &catalog,
                    &catalog_bytes) < 0)
                 goto fail;
-            if(pcm2_host_section_add(
+            if(chunk_host_section_add(
                    sections, section_capacity, &section_count,
                    PVR_CHUNK_ASSET_SECTION_ANIMATION_CATALOG,
                    catalog, catalog_bytes, sizeof(uint32_t), 0) < 0) {
@@ -6470,7 +6444,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
 
         if(pvr_scene_ir_serialize_model_table(
                records, model_count, &table, &table_bytes) < 0 ||
-           pcm2_host_section_add(
+           chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_MODEL_TABLE, table,
                table_bytes, sizeof(uint32_t), 0) < 0)
@@ -6484,7 +6458,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
             goto fail;
         }
         memcpy(texture_copy, texture_section, texture_section_bytes);
-        if(pcm2_host_section_add(
+        if(chunk_host_section_add(
                sections, section_capacity, &section_count,
                PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES, texture_copy,
                texture_section_bytes, PVR_CHUNK_ASSET_ALIGNMENT, 0) < 0) {
@@ -6502,14 +6476,14 @@ static int build_multi_asset_blob(const output_streams_t *streams,
         if(layers) {
             /* Capacity reserved above; uncompressed additions cannot fail
                after ownership is transferred to the section list. */
-            if(pcm2_host_section_add(sections, section_capacity, &section_count,
+            if(chunk_host_section_add(sections, section_capacity, &section_count,
                 PVR_CHUNK_ASSET_SECTION_MATERIAL_LAYERS, layers, layer_size,
                 sizeof(uint32_t), 0) < 0) {
                 free(layers);
                 free(uv);
                 goto fail;
             }
-            if(pcm2_host_section_add(sections, section_capacity, &section_count,
+            if(chunk_host_section_add(sections, section_capacity, &section_count,
                 PVR_CHUNK_ASSET_SECTION_UV_SOURCES, uv, uv_size,
                 sizeof(uint32_t), 0) < 0) {
                 free(uv);
@@ -6542,7 +6516,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
     if(!blob)
         goto fail;
     store_le32(blob, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    store_le16(blob + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    store_le16(blob + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     store_le16(blob + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     store_le32(blob + 8, (uint32_t)file_bytes);
     store_le32(blob + 16, float_word(center[0]));
@@ -6553,14 +6527,14 @@ static int build_multi_asset_blob(const output_streams_t *streams,
     store_le32(blob + 36, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     store_le32(blob + 40, (uint32_t)directory_bytes);
     for(index = 0; index < section_count; ++index) {
-        pcm2_host_section_t *section = &sections[index];
+        chunk_host_section_t *section = &sections[index];
         uint8_t *descriptor = blob +
             PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES +
             index * PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES;
 
         memcpy(blob + section->offset, section->stored,
                section->stored_bytes);
-        store_pcm2_section(
+        store_chunk_section(
             descriptor, section->type, section->offset,
             section->stored_bytes, section->decoded_bytes,
             crc32_bytes(section->decoded, section->decoded_bytes),
@@ -6572,7 +6546,7 @@ static int build_multi_asset_blob(const output_streams_t *streams,
     store_le32(blob + 60, crc32_bytes(blob, 60));
     free(records);
     free(catalog_clips);
-    pcm2_host_sections_free(sections, section_count);
+    chunk_host_sections_free(sections, section_count);
     *blob_out = blob;
     *blob_bytes_out = file_bytes;
     return 0;
@@ -6582,7 +6556,7 @@ fail:
     free(blob);
     free(records);
     free(catalog_clips);
-    pcm2_host_sections_free(sections, section_count);
+    chunk_host_sections_free(sections, section_count);
     errno = saved_errno;
     return -1;
 }
@@ -6665,7 +6639,7 @@ fail:
 
 static int prepare_asset_output(const char *target,
                                 const output_streams_t *streams,
-                                int lz4_vertices, int section_directory,
+                                int lz4_vertices,
                                 int include_cooked_cache,
                                 const pvr_scene_ir_t *scene,
                                 const pvr_chunk_skin_general_t *skin,
@@ -6744,7 +6718,7 @@ static int prepare_asset_output(const char *target,
     size_t workspace_allocation = 0;
     int result = -1;
 
-    if(build_asset_blob(streams, lz4_vertices, section_directory,
+    if(build_asset_blob(streams, lz4_vertices,
                         include_cooked_cache, scene, skin, skeleton, shapes,
                         animation, morph_animation, texture_section,
                         texture_section_bytes,
@@ -6766,7 +6740,7 @@ static int prepare_asset_output(const char *target,
                             workspace, workspace_allocation,
                             &model_view) < 0)
         goto out;
-    if(section_directory) {
+    {
         if(load_raw_section_type(
                &asset_view, PVR_CHUNK_ASSET_SECTION_MODEL_TABLE,
                &model_table_section, &model_table_data) < 0 ||
@@ -7955,7 +7929,6 @@ int main(int argc, char **argv) {
     int pvr_emissive = 0;
     int emit_asset = 0;
     int lz4_vertices = 0;
-    int section_directory = 0;
     int cooked_cache = 0;
     int scene_root = 0;
     int rigid_skin = 0;
@@ -8073,15 +8046,6 @@ int main(int argc, char **argv) {
             }
             lz4_vertices = 1;
         }
-        else if(!strcmp(argv[argument], "--section-directory")) {
-            if(section_directory) {
-                usage(stderr, argv[0]);
-                material_table_free(&materials);
-                material_library_free(&library);
-                return 2;
-            }
-            section_directory = 1;
-        }
         else if(!strcmp(argv[argument], "--cooked-cache")) {
             if(cooked_cache) {
                 usage(stderr, argv[0]);
@@ -8154,37 +8118,30 @@ int main(int argc, char **argv) {
         material_library_free(&library);
         return 2;
     }
-    if(section_directory && !emit_asset) {
-        fprintf(stderr, "--section-directory requires --emit-asset\n");
+    if(cooked_cache && !emit_asset) {
+        fprintf(stderr,
+                "--cooked-cache requires --emit-asset\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
     }
-    if(cooked_cache && !section_directory) {
+    if(scene_root && !emit_asset) {
         fprintf(stderr,
-                "--cooked-cache requires --emit-asset "
-                "--section-directory\n");
+                "--scene-root requires --emit-asset\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
     }
-    if(scene_root && !section_directory) {
+    if(rigid_skin && !emit_asset) {
         fprintf(stderr,
-                "--scene-root requires --emit-asset --section-directory\n");
+                "--rigid-skin requires --emit-asset\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
     }
-    if(rigid_skin && !section_directory) {
+    if(morph_target && !emit_asset) {
         fprintf(stderr,
-                "--rigid-skin requires --emit-asset --section-directory\n");
-        material_table_free(&materials);
-        material_library_free(&library);
-        return 2;
-    }
-    if(morph_target && !section_directory) {
-        fprintf(stderr,
-                "--morph-target requires --emit-asset --section-directory\n");
+                "--morph-target requires --emit-asset\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
@@ -8192,7 +8149,7 @@ int main(int argc, char **argv) {
     if(animation_offset_set && !scene_root) {
         fprintf(stderr,
                 "--animation-offset requires --emit-asset "
-                "--section-directory --scene-root\n");
+                "--scene-root\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
@@ -8215,9 +8172,9 @@ int main(int argc, char **argv) {
     if(pvr_emissive)
         fprintf(stderr, "PVR emissive profile: display-space additive "
                 "approximation; opaque surfaces only\n");
-    if(gltf_input && (!emit_asset || !section_directory)) {
+    if(gltf_input && !emit_asset) {
         fprintf(stderr,
-                "glTF input requires --emit-asset --section-directory\n");
+                "glTF input requires --emit-asset\n");
         material_table_free(&materials);
         material_library_free(&library);
         return 2;
@@ -8233,8 +8190,17 @@ int main(int argc, char **argv) {
     }
     if(c_symbol)
         c_output = argv[argument + 1];
-    else if(emit_asset)
+    else if(emit_asset) {
         asset_output = argv[argument + 1];
+        const char *name = strrchr(asset_output, '/');
+        name = name ? name + 1 : asset_output;
+        if(strlen(name) <= 4 || strcmp(name + strlen(name) - 4, ".chk")) {
+            fprintf(stderr, "Chunk output must use .chk\n");
+            material_table_free(&materials);
+            material_library_free(&library);
+            return 2;
+        }
+    }
     else {
         vertex_output = argv[argument + 1];
         polygon_output = argv[argument + 2];
@@ -8482,7 +8448,7 @@ int main(int argc, char **argv) {
         else {
             prepare_result = prepare_asset_output(
                 asset_output, &model_streams[0], lz4_vertices,
-                section_directory, cooked_cache,
+                cooked_cache,
                 scene.node_count ? &scene : NULL,
                 gltf_metadata.model_count &&
                     gltf_metadata.models[0].skin.span_count ?
@@ -8549,8 +8515,7 @@ int main(int argc, char **argv) {
     if(emit_asset) {
         printf("asset_bytes=%zu\n", asset_bytes);
         printf("vertex_codec=%s\n", lz4_vertices ? "lz4-frame" : "raw");
-        if(section_directory)
-            printf("asset_container=pcm2\n");
+        printf("asset_container=chunk\n");
         if(scene.node_count)
             printf("hierarchy_nodes=%zu\n", scene.node_count);
         if(rigid_skin) {

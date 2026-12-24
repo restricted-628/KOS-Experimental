@@ -31,11 +31,11 @@ struct pvr_chunk_residency_binding;
     @{
 */
 
-/** \brief Little-endian bytes `PRT1` at the start of a resource section. */
-#define PVR_CHUNK_RESOURCE_SECTION_MAGIC UINT32_C(0x31545250)
+/** \brief Little-endian bytes `RSRC` at the start of a resource section. */
+#define PVR_CHUNK_RESOURCE_SECTION_MAGIC UINT32_C(0x43525352)
 
-/** \brief Current serialized resource-section version. */
-#define PVR_CHUNK_RESOURCE_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_RESOURCE_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized resource-section header size. */
 #define PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES 48u
@@ -61,14 +61,14 @@ typedef struct pvr_chunk_resource_section_view {
     size_t size;
     const void *entries;
     size_t entry_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_resource_section_view_t;
 
-/** \brief Parse and completely validate one resource section.
+/** \brief Open one resource section.
 
     Entries must be strictly increasing, unique, in the Chunk 13-bit
     identifier range, and carry at least one known usage bit. Reserved bytes,
-    framing, and both checksums are verified before the view changes.
+    framing, and both checksums are verified by the host tools.
     Source bytes must remain immutable while the view is used.
 */
 int pvr_chunk_resource_section_open(

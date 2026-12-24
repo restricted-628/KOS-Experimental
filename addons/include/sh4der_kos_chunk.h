@@ -13,7 +13,7 @@ __BEGIN_DECLS
 /** Prepare a runtime, linear PAL4 image for a Chunk texture binding.
     Source rows are tightly packed, even X in the low nibble. Width and height
     are powers of two, 8..1024. Supply disjoint RAM and a 32-byte aligned
-    destination. The returned image borrows that destination. Existing PTX1
+    destination. The returned image borrows that destination. Existing TEXS
     images are already encoded: pass them directly to the upload API. */
 int sh4der_kos_chunk_pal4(pvr_chunk_texture_image_t *image, uint16_t id,
                           unsigned width, unsigned height,

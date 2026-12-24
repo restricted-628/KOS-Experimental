@@ -8,12 +8,12 @@ same assertions against KOS for SH-4.
 
 The suite checks:
 
-- An independent 88-byte PUV1 golden with fixed header/payload CRCs.
+- An independent 88-byte UVST golden with fixed header/payload CRCs.
 - Unaligned byte input, every truncation and single-byte corruption,
   repaired-CRC invalid fields, NaN coordinates and trailing data.
 - Multiple sources, shared layer bindings, lookup gaps, dense source ranges,
   capacity/alias rejection and untouched outputs on failure.
-- PML1 entry/model/count validation against real admitted Chunk models.
+- LAYR entry/model/count validation against real admitted Chunk models.
 - Final-reference provenance resolution against literal signed UV8/UV10,
   float-UV and untextured strips. Shared positions retain distinct corner
   tags; reversed strips retain raw order. Late index/tag errors, count and
@@ -23,9 +23,9 @@ The suite checks:
   on shared position IDs and reversed-strip coordinate order.
 - Decoded final references feeding host compiler storage selection with a
   collapsed base mapping, followed by
-  independent-coordinate baking, PML1/PUV1 serialization and rendering. Literal
+  independent-coordinate baking, LAYR/UVST serialization and rendering. Literal
   expected UVs verify that the layer transform is baked once, with identity
-  PML1 rows afterward. The SH-4 fixture links the host helper for this test only;
+  LAYR rows afterward. The SH-4 fixture links the host helper for this test only;
   it is not added to the target KOS library.
 
 No graphics hardware calls are made: the renderer writes a memory sink. Host

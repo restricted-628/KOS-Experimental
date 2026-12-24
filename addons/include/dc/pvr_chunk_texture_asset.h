@@ -30,11 +30,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PTX1` at the start of a texture section. */
-#define PVR_CHUNK_TEXTURE_SECTION_MAGIC UINT32_C(0x31585450)
+/** \brief Little-endian bytes `TEXS` at the start of a texture section. */
+#define PVR_CHUNK_TEXTURE_SECTION_MAGIC UINT32_C(0x53584554)
 
-/** \brief Current serialized texture-section version. */
-#define PVR_CHUNK_TEXTURE_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_TEXTURE_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized texture-section header size. */
 #define PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES 64u
@@ -66,14 +66,14 @@ typedef struct pvr_chunk_texture_section_view {
     size_t size;
     const void *entries;
     size_t entry_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_texture_section_view_t;
 
-/** \brief Parse and completely validate one texture-image section.
+/** \brief Open one texture-image section.
 
     Entries must be strictly increasing and unique. Every image is bounded,
     naturally aligned within the section, non-overlapping, individually
-    checksummed, and sized according to its encoded layout.
+    checksummed at packaging and sized according to its encoded layout.
     Source bytes must remain immutable while the view is used.
 */
 int pvr_chunk_texture_section_open(

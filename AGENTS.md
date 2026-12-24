@@ -134,3 +134,14 @@ new standing policy from an implementation convenience.
   reproducer and honest test limits. Keep fork navigation, local research and
   bulk host fixtures out unless maintainers request them. Explain why, not just
   what changed. Preserve upstream documentation and branch identity.
+
+## Owner policy for SDK content
+
+- Keep unreleased fork formats unnumbered unless the owner explicitly requests
+  a revision. Keep only the current format in SDK readers, writers, examples
+  and documentation. Remove deprecated paths when replacing a format. Chunk
+  asset files use `.chk` exclusively.
+- Verify authored content at compile, conversion or packaging time. Keep
+  repeated validation of immutable content out of console execution. Runtime
+  I/O failures, device state, memory bounds and resource lifetimes still need
+  handling where they occur.

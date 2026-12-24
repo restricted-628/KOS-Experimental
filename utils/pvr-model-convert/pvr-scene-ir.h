@@ -119,7 +119,7 @@ int pvr_scene_ir_canonicalize_deformation(
 /* Lower a resolved draw schedule into ordinary parent-before-child nodes.
    Source nodes become stable transform-only pose anchors. Scheduled model
    draws become identity children in exact command order, so animation remains
-   bound once to the source topology. Capture operations never reach PCM2. */
+   bound once to the source topology. Capture operations never reach CHNK. */
 int pvr_scene_ir_canonicalize_draw_schedule(
     const pvr_scene_ir_t *source,
     const pvr_scene_ir_draw_command_t *commands, size_t command_count,

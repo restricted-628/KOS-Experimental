@@ -25,17 +25,17 @@ and callback retire. Commit only verified bytes, otherwise abort. Never use
 the write pointer for sampling. See [fiber-vram](../../examples/dreamcast/cdrom/fiber-vram)
 and the [libPVR bank adapter](../../addons/libPVR/README.md#movable-bank-textures).
 
-For packed PTX1 chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
+For packed PVM chains use `PVR_TXR_TRANSFER_CPU`, keep layout-specific caches and check `ENOTSUP` before assuming an async upload was queued. Compare [compact VQ](../../examples/dreamcast/pvr/vq_compact), [texture residency](../../examples/dreamcast/pvr/texture_residency) and [surface layout](../../examples/dreamcast/pvr/texture_surface).
 
 ## Detailed reference
 
-- [Standalone PTX1 texture archives](#standalone-ptx1-texture-archives)
+- [PVM texture archives](#pvm-texture-archives)
 - [Contiguous PVR memory reservations](#contiguous-pvr-memory-reservations)
 - [Fixed-slot texture residency](#fixed-slot-texture-residency)
 - [Compact VQ codebooks](#compact-vq-codebooks)
 - [Per-texture palettes through VQ](#per-texture-palettes-through-vq)
 
-## Standalone PTX1 texture archives
+## PVM texture archives
 
 Use a standalone archive for sprites, UI or shared textures. It needs no
 model. The same bytes work as an AFS member or a file. For example, from the
@@ -44,18 +44,20 @@ repository root with the host tools built, run
 ```sh
 utils/pvrtex/pvrtex-libvq -i wall.png -o wall.dt -f rgb565 -c 64
 utils/pvrtex/pvrtex-libvq -i icons.png -o icons.dt -f pal4bpp
-python3 utils/pvrtex/ptx.py level.ptx 7=wall.dt 19:4=icons.dt
-addons/libkosdec/libAFS/.build/host/afs pack game.afs level.ptx
+python3 utils/pvrtex/pvm.py level.pvm 7=wall.dt 19:4=icons.dt
+addons/libkosdec/libAFS/.build/host/afs pack game.afs level.pvm
 ```
 
 Use a new output path. Each argument gives a unique ID (0–8191), an optional
-palette bank and a DcTx file from either pvrtex frontend. Indexed images need
+palette bank and a DcTx file from either pvrtex frontend. Direct-color PVR
+files with optional GBIX are also accepted. The packer preserves the global
+index independently of the game ID. Indexed images need
 a bank and the matching `.dt.pal` file. PAL4 banks 0–63 and PAL8 banks 0–3
 share 1024 entries. Choose disjoint ranges for different simultaneous palettes.
 The packer preserves encoded bytes including compact VQ indices. Partial
 textures and compressed stride are unsupported.
 
-PAL4 and PAL8 VQ mip chains stay compressed in PTX1 and AFS. Choose the
+PAL4 and PAL8 VQ mip chains stay compressed in PVM and AFS. Choose the
 residency layout when initializing the surface prototype.
 
 - `pvr_chunk_texture_image_surface_init` keeps the Flycast fallback. It expands
@@ -93,7 +95,7 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
    callback and its exact size. Keep the source and directory immutable.
 2. Use `pvr_txr_archive_find` for metadata or `pvr_txr_archive_get` to enumerate.
    On a cache miss, `pvr_txr_archive_read(&archive, 7, staging, bytes, &entry)`
-   reads one image synchronously and checks its CRC. Use `entry.image.data_size`
+   reads one image synchronously. Use `entry.image.data_size`
    from the metadata to size staging.
 3. Initialize a surface prototype with `pvr_chunk_texture_image_surface_init`.
    Use separate [residency caches](#fixed-slot-texture-residency) for different
@@ -110,18 +112,18 @@ static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
 
 ### Streaming a compressed archive to VRAM
 
-Wrap the finished PTX1 archive with the [KLS1 packer](../../addons/libLZ4/README.md#seekable-assets).
-Keep the original PTX1 when the extra compression saves too little space.
+Wrap the finished PVM archive with the [KLZS packer](../../addons/libLZ4/README.md#seekable-assets).
+Keep the original PVM when the extra compression saves too little space.
 The same range API works with a packed file or a sector-aligned AFS member.
 
 ```sh
 make -C utils/lz4pack
-utils/lz4pack/lz4pack level.ptx level.kls
+utils/lz4pack/lz4pack level.pvm level.kls
 ```
 
 Link `-lLZ4` and include `<kos/lz4_seek_iso.h>`. Open the stream on a
 dedicated ISO file description with the game's running block decoder.
-Use `lz4_seek_iso_read_at` as the PTX1 reader, the stream as context and
+Use `lz4_seek_iso_read_at` as the PVM reader, the stream as context and
 `lz4_seek_iso_size(stream)` as the decoded length. Opening the directory
 is synchronous and reuses the stream's arena. It reads the blocks covering
 the directory. Keep that directory and the stream alive during use.
@@ -130,8 +132,8 @@ the directory. Keep that directory and the stream alive during use.
    staging capacity before `lz4_seek_iso_start(stream, offset, staging, bytes)`.
 2. Pump `lz4_seek_iso_poll(stream)`. On cancellation or error drain the
    range through its terminal result and discard the bytes. On success,
-   `pvr_txr_archive_finish(&archive, id, staging, bytes, &entry)` verifies
-   the image CRC in the calling thread without another read.
+   `pvr_txr_archive_finish(&archive, id, staging, bytes, &entry)` publishes
+   the image without another read.
 3. Submit the checked entry with `pvr_txr_archive_upload_async` when the
    layout permits. A second range may start in separate RAM during upload.
    Observe the upload retirement and residency rules above. Keep each
@@ -139,7 +141,7 @@ the directory. Keep that directory and the stream alive during use.
 
 The [disc probe](../../tests/lz4-seek-test/texture.c) compares two uploads
 with VRAM readback. Encode two 256×256 images with `pvrtex-libvq -f rgb565`
-using the default twiddled layout, pack IDs 7 and 8 with `ptx.py`, then
+using the default twiddled layout, pack IDs 7 and 8 with `pvm.py`, then
 wrap the result as `level.kls`. Place this file in the disc root. Compile
 the probe with `kos-cc` and link with `-lLZ4`. Its two staging buffers and
 readback buffer belong to the probe. A game can reuse one staging buffer
@@ -147,16 +149,26 @@ by waiting for upload retirement before starting another range.
 
 ### Layout and checks
 
-PTX1 offsets are archive-relative. The 64-byte header and sorted 32-byte
-entries retain their existing format. The streamed reader checks the header,
-directory, layouts and ranges up front, then checks each requested image.
-The original whole-section validator also checks the aggregate data CRC.
+PVMH describes the model list. `pvr_txr_archive_info` exposes the stored
+name, category, status, global index and physical ID by model-list ordinal.
+A plain PVM maps IDs to physical PVRT order. Opening scans chunk headers and
+keeps the directory and palette data in the caller's workspace. The reader
+accepts square, rectangular, VQ, small VQ and indexed images. For mip records
+that omit four leading bytes, use `pvr_txr_archive_read` to restore the padding.
 
-If present, the gap before the data region contains `PAL1`, a little-endian
-CRC32 of the rest of the gap, and one 8-byte descriptor per texture in table
-order. Each descriptor contains the 32-bit offset from PAL1, 16-bit color
-count, 8-bit bank and one zero byte. Non-indexed descriptors are zero.
-Little-endian ARGB8888 arrays follow in order with zero padding to 32 bytes.
+The packer adds an optional `KOSX` chunk after PVMH. It points directly to the
+PVRT image bytes and PVPL colors. There is one copy of each payload. This
+allows sparse game IDs, 32-byte aligned image starts, exact codebook lengths
+and direct range reads. Category `0x80` requires the extension for layouts
+such as palettized VQ, arbitrary codebook sizes and stride. Use `--standard`
+for dense IDs starting at zero and layouts representable without KOSX.
+A reader that skips unknown chunks can still extract standard images.
+External engines cannot be assumed to sample private layouts.
+
+Host builds verify indexed directory and image CRCs. Target builds trust
+packaged checksums and still handle short reads, staging capacity and
+transfer retirement. A `.chk` file can also carry `TEXS` as an embedded
+texture section. Standalone texture archives use `.pvm`.
 
 Run `gmake -C tests/pvr-chunk-texture-asset-test test-archive` for the host
 round trip. With the Dreamcast environment active and KOS rebuilt, the
@@ -263,7 +275,7 @@ pinned it can be used with normal polygon contexts, Chunk model texture
 binding tables, compact VQ sampling addresses, synchronous transfers, or the
 existing interrupt-driven asynchronous DMA requests.
 
-A PCM2 `PTX1` image can initialize the same surface description with
+A CHNK `TEXS` image can initialize the same surface description with
 `pvr_chunk_texture_image_surface_init()`. Homogeneous image sets can use that
 descriptor as the residency prototype, then reserve, upload the admitted image
 bytes, and publish through the existing two-phase contract. Mixed dimensions

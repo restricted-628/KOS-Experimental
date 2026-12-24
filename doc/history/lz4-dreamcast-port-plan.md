@@ -255,7 +255,7 @@ integer token/copy workload without a demonstrated need.
 5. **Physical acceptance:** select defaults only after real-console throughput,
    worst-step latency, memory/stack high-water, and interference measurements.
 
-Correctness corpus must include actual PCM2 models, incompressible bytes,
+Correctness corpus must include actual CHNK models, incompressible bytes,
 repetitions and short offsets 1-7, long matches, empty/tiny inputs, every source
 and destination alignment modulo 32, all block tails, linked and independent
 frames, dictionaries (including wrong IDs), truncation, damaged checksums,

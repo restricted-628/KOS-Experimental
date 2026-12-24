@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Disc probe. Put sample.bin and its KLS1 encoding sample.kls on /cd. */
+   Disc probe. Put sample.bin and its KLZS encoding sample.kls on /cd. */
 #include <kos.h>
 #include <kos/lz4_seek_iso.h>
 #include <errno.h>
@@ -23,7 +23,7 @@ static int run(lz4_seek_iso_t *s, size_t off, size_t n, bool cancel) {
 }
 
 int main(void) {
-    puts("KLS1 starting");
+    puts("KLZS starting");
     file_t raw = fs_open("/cd/sample.bin", O_RDONLY);
     if(raw == FILEHND_INVALID)
         return 1;
@@ -48,7 +48,7 @@ int main(void) {
            !run(s, n - 1, 1, false) && !run(s, 0, n, false))
             failed = 0;
         if(failed)
-            printf("KLS1 read error %d\n", errno);
+            printf("KLZS read error %d\n", errno);
         if(lz4_seek_iso_close(s))
             return 1;
     }
@@ -56,6 +56,6 @@ int main(void) {
     if(fiber_service_executor_destroy(executor) ||
        (decoder && lz4_block_service_destroy(decoder)))
         return 1;
-    printf("KLS1 %s (%ld bytes)\n", failed ? "FAIL" : "PASS", (long)n);
+    printf("KLZS %s (%ld bytes)\n", failed ? "FAIL" : "PASS", (long)n);
     return failed;
 }

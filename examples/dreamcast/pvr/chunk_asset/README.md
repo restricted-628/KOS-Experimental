@@ -1,6 +1,6 @@
 # Chunk model asset container
 
-This example converts a small OBJ at build time into one PCM2 Chunk model
+This example converts a small OBJ at build time into one CHNK Chunk model
 asset. Its vertex partition is stored as a checksummed LZ4 Frame while the
 polygon/state partition remains raw and independently addressable. A portable
 resource manifest lists texture identifier 7 and validates it against the

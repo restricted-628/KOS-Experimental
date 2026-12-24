@@ -189,7 +189,7 @@ Pass a compiled preset and a 44,100 Hz mono or stereo PCM16 recording to the hos
 python3 utils/aica/aica.py audition effects/program-2.dsp impulse.wav monitor --tail 44100
 ```
 
-Listen to `monitor/preview.wav` and check the clipped-sample count in the manifest. `--left` and `--right` select distinct DSP inputs 32–49 and default to 32 and 33. Mono drives the first input only. The monitor decodes the actual DSP1 image and renders the selected arithmetic, delay, modulation and gain instructions used by the constructors. It uses linear stereo return levels, starts with cleared history and rejects instructions outside the model. Check physical mixer levels, DSP scheduling and sound quality on the console.
+Listen to `monitor/preview.wav` and check the clipped-sample count in the manifest. `--left` and `--right` select distinct DSP inputs 32–49 and default to 32 and 33. Mono drives the first input only. The monitor decodes the actual DSPP image and renders the selected arithmetic, delay, modulation and gain instructions used by the constructors. It uses linear stereo return levels, starts with cleared history and rejects instructions outside the model. Check physical mixer levels, DSP scheduling and sound quality on the console.
 
 ### Change an effect during music playback
 

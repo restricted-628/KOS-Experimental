@@ -71,7 +71,7 @@ Use `sh4der_kos_chunk_pal4` only for newly generated linear indices.
 Keep the palette separate. Upload the returned image with
 `pvr_chunk_texture_image_upload` or use a matching KOS asynchronous
 surface request. Keep RAM until transfer retirement and the surface
-through the last render ticket. Do not twiddle cooked PTX1 data again.
+through the last render ticket. Do not twiddle cooked TEXS data again.
 The [test](../../tests/sh4der-chunk-effects-test/chunk-test.c) shows both
 adapters and a Dreamcast-only DMA upload and readback.
 

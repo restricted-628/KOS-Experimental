@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_asset.h>
 
 #include <errno.h>
@@ -12,12 +13,6 @@
 #include <string.h>
 
 enum {
-    HEADER_CRC_BYTES = 80,
-    HEADER_CRC_OFFSET = 80,
-    HEADER_RESERVED_OFFSET = 84,
-    SECTION_VERTEX_OFFSET = 32,
-    SECTION_POLYGON_OFFSET = 56,
-    SECTION_DESCRIPTOR_BYTES = 24,
     DIRECTORY_SECTION_COUNT_OFFSET = 32,
     DIRECTORY_OFFSET_OFFSET = 36,
     DIRECTORY_BYTES_OFFSET = 40,
@@ -98,131 +93,11 @@ static int ranges_overlap(const void *left, size_t left_bytes,
            right_start < left_start + left_bytes;
 }
 
-static int parse_pcm1_section(
-    const uint8_t *data, size_t file_bytes, size_t descriptor_offset,
-    size_t natural_alignment, uint32_t type,
-    pvr_chunk_asset_section_t *section,
-    size_t *section_offset, size_t *section_end) {
-    const uint8_t *descriptor = data + descriptor_offset;
-    uint32_t offset = read_le32(descriptor);
-    uint32_t stored = read_le32(descriptor + 4);
-    uint32_t decoded = read_le32(descriptor + 8);
-    uint16_t codec = read_le16(descriptor + 16);
-    uint16_t flags = read_le16(descriptor + 18);
-    uint32_t dictionary_id = read_le32(descriptor + 20);
-    size_t end;
-
-    if(!stored || !decoded || flags ||
-       offset < PVR_CHUNK_ASSET_HEADER_BYTES ||
-       (offset & (PVR_CHUNK_ASSET_ALIGNMENT - 1u)) ||
-       decoded % natural_alignment || add_size(offset, stored, &end) < 0 ||
-       end > file_bytes) {
-        errno = EILSEQ;
-        return -1;
-    }
-    if(codec != PVR_CHUNK_ASSET_CODEC_RAW &&
-       codec != PVR_CHUNK_ASSET_CODEC_LZ4_FRAME) {
-        errno = ENOTSUP;
-        return -1;
-    }
-    if(codec == PVR_CHUNK_ASSET_CODEC_RAW &&
-       (stored != decoded || dictionary_id)) {
-        errno = EILSEQ;
-        return -1;
-    }
-
-    section->stored_data = data + offset;
-    section->stored_bytes = stored;
-    section->decoded_bytes = decoded;
-    section->decoded_crc32 = read_le32(descriptor + 12);
-    section->dictionary_id = dictionary_id;
-    section->codec = (pvr_chunk_asset_codec_t)codec;
-    section->type = type;
-    section->flags = 0;
-    section->alignment = natural_alignment;
-    *section_offset = offset;
-    *section_end = end;
-    return 0;
-}
-
-static int open_pcm1(const void *data, size_t size,
-                     pvr_chunk_asset_view_t *view) {
-    const uint8_t *bytes = data;
-    pvr_chunk_asset_view_t parsed;
-    uint32_t file_bytes;
-    size_t vertex_offset;
-    size_t vertex_end;
-    size_t polygon_offset;
-    size_t polygon_end;
-    size_t reserved;
-
-    if(view)
-        memset(view, 0, sizeof(*view));
-    if(!data || !view) {
-        errno = EINVAL;
-        return -1;
-    }
-    if(size < PVR_CHUNK_ASSET_HEADER_BYTES ||
-       read_le32(bytes) != PVR_CHUNK_ASSET_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_ASSET_VERSION ||
-       read_le16(bytes + 6) != PVR_CHUNK_ASSET_HEADER_BYTES ||
-       read_le32(bytes + 12) != 0) {
-        errno = EILSEQ;
-        return -1;
-    }
-    file_bytes = read_le32(bytes + 8);
-    if(file_bytes < PVR_CHUNK_ASSET_HEADER_BYTES || file_bytes > size ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
-        errno = EILSEQ;
-        return -1;
-    }
-    for(reserved = HEADER_RESERVED_OFFSET;
-        reserved < PVR_CHUNK_ASSET_HEADER_BYTES; ++reserved) {
-        if(bytes[reserved]) {
-            errno = EILSEQ;
-            return -1;
-        }
-    }
-
-    memset(&parsed, 0, sizeof(parsed));
-    parsed.data = data;
-    parsed.size = file_bytes;
-    parsed.version = PVR_CHUNK_ASSET_VERSION;
-    parsed.header_bytes = PVR_CHUNK_ASSET_HEADER_BYTES;
-    parsed.section_count = 2;
-    parsed.model_count = 1;
-    parsed.center[0] = read_le_float(bytes + 16);
-    parsed.center[1] = read_le_float(bytes + 20);
-    parsed.center[2] = read_le_float(bytes + 24);
-    parsed.radius = read_le_float(bytes + 28);
-    if(!isfinite(parsed.center[0]) || !isfinite(parsed.center[1]) ||
-       !isfinite(parsed.center[2]) || !isfinite(parsed.radius) ||
-       parsed.radius < 0.0f ||
-       parse_pcm1_section(
-           bytes, file_bytes, SECTION_VERTEX_OFFSET, sizeof(uint32_t),
-           PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM, &parsed.vertex,
-           &vertex_offset, &vertex_end) < 0 ||
-       parse_pcm1_section(
-           bytes, file_bytes, SECTION_POLYGON_OFFSET, sizeof(uint16_t),
-           PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM, &parsed.polygon,
-           &polygon_offset, &polygon_end) < 0)
-        return -1;
-
-    if(!(vertex_end <= polygon_offset || polygon_end <= vertex_offset)) {
-        errno = EILSEQ;
-        return -1;
-    }
-
-    *view = parsed;
-    return 0;
-}
-
 static int power_of_two(size_t value) {
     return value && !(value & (value - 1u));
 }
 
-static int parse_pcm2_section(
+static int parse_chunk_section(
     const uint8_t *data, size_t file_bytes, const uint8_t *descriptor,
     size_t minimum_offset, pvr_chunk_asset_section_t *section,
     size_t *section_offset, size_t *section_end) {
@@ -278,7 +153,7 @@ static int parse_pcm2_section(
     return 0;
 }
 
-static int open_pcm2(const void *data, size_t size,
+static int open_chunk(const void *data, size_t size,
                      pvr_chunk_asset_view_t *view) {
     const uint8_t *bytes = data;
     pvr_chunk_asset_view_t parsed;
@@ -301,11 +176,11 @@ static int open_pcm2(const void *data, size_t size,
     }
     if(size < PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_ASSET_DIRECTORY_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_ASSET_DIRECTORY_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_ASSET_DIRECTORY_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES ||
        read_le32(bytes + 12) != 0 ||
-       read_le32(bytes + DIRECTORY_HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, DIRECTORY_HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + DIRECTORY_HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, DIRECTORY_HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -330,8 +205,8 @@ static int open_pcm2(const void *data, size_t size,
            section_count * PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES) ||
        add_size(directory_offset, directory_bytes, &directory_end) < 0 ||
        directory_end > file_bytes ||
-       read_le32(bytes + DIRECTORY_CRC_OFFSET) !=
-           crc32_bytes(bytes + directory_offset, directory_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + DIRECTORY_CRC_OFFSET) !=
+           crc32_bytes(bytes + directory_offset, directory_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -342,7 +217,7 @@ static int open_pcm2(const void *data, size_t size,
     parsed.section_directory = bytes + directory_offset;
     parsed.section_directory_bytes = directory_bytes;
     parsed.section_count = section_count;
-    parsed.version = PVR_CHUNK_ASSET_DIRECTORY_VERSION;
+    parsed.reserved = PVR_CHUNK_ASSET_DIRECTORY_RESERVED;
     parsed.header_bytes = PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES;
     parsed.center[0] = read_le_float(bytes + 16);
     parsed.center[1] = read_le_float(bytes + 20);
@@ -362,7 +237,7 @@ static int open_pcm2(const void *data, size_t size,
         size_t section_offset;
         size_t section_end;
 
-        if(parse_pcm2_section(bytes, file_bytes, descriptor, directory_end,
+        if(parse_chunk_section(bytes, file_bytes, descriptor, directory_end,
                               &section, &section_offset, &section_end) < 0)
             return -1;
         if(section_offset < previous_end) {
@@ -419,10 +294,8 @@ int pvr_chunk_asset_open(const void *data, size_t size,
     }
 
     magic = read_le32(data);
-    if(magic == PVR_CHUNK_ASSET_MAGIC)
-        return open_pcm1(data, size, view);
     if(magic == PVR_CHUNK_ASSET_DIRECTORY_MAGIC)
-        return open_pcm2(data, size, view);
+        return open_chunk(data, size, view);
     errno = EILSEQ;
     return -1;
 }
@@ -441,21 +314,17 @@ int pvr_chunk_asset_section_get(const pvr_chunk_asset_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.section_count) {
         errno = ENOENT;
         return -1;
     }
-    if(checked.version == PVR_CHUNK_ASSET_VERSION) {
-        *section = index ? checked.polygon : checked.vertex;
-        return 0;
-    }
-
     minimum_offset = (const uint8_t *)checked.section_directory -
                      (const uint8_t *)checked.data +
                      checked.section_directory_bytes;
-    return parse_pcm2_section(
+    return parse_chunk_section(
         checked.data, checked.size,
         (const uint8_t *)checked.section_directory +
             index * PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
@@ -477,38 +346,24 @@ static int find_section(const pvr_chunk_asset_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
     for(index = 0; index < checked.section_count; ++index) {
-        pvr_chunk_asset_section_t candidate;
+        const uint8_t *entry = (const uint8_t *)checked.section_directory +
+            index * PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES;
 
-        if(checked.version == PVR_CHUNK_ASSET_VERSION)
-            candidate = index ? checked.polygon : checked.vertex;
-        else {
-            size_t offset;
-            size_t end;
-            size_t minimum_offset =
-                (const uint8_t *)checked.section_directory -
-                (const uint8_t *)checked.data +
-                checked.section_directory_bytes;
-
-            if(parse_pcm2_section(
-                   checked.data, checked.size,
-                   (const uint8_t *)checked.section_directory +
-                       index * PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
-                   minimum_offset, &candidate, &offset, &end) < 0)
-                return -1;
-        }
-        if(candidate.type == type) {
-            if(!ordinal) {
-                if(section)
-                    *section = candidate;
-                if(directory_index)
-                    *directory_index = index;
-                return 0;
-            }
+        if(read_le32(entry) != type)
+            continue;
+        if(ordinal) {
             --ordinal;
+            continue;
         }
+        if(section && pvr_chunk_asset_section_get(&checked, index, section) < 0)
+            return -1;
+        if(directory_index)
+            *directory_index = index;
+        return 0;
     }
 
     errno = ENOENT;
@@ -549,7 +404,8 @@ int pvr_chunk_asset_pair_workspace_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(pvr_chunk_asset_section_find(
            &checked, PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
@@ -591,7 +447,8 @@ int pvr_chunk_asset_model_workspace_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(model_ordinal >= checked.model_count) {
         errno = ENOENT;
@@ -632,8 +489,8 @@ static int load_section(const pvr_chunk_asset_section_t *section,
         *decoded = destination;
     }
 
-    if(crc32_bytes(*decoded, section->decoded_bytes) !=
-       section->decoded_crc32) {
+    if(PVR_ASSET_INVALID(crc32_bytes(*decoded, section->decoded_bytes) !=
+       section->decoded_crc32)) {
         errno = EILSEQ;
         return -1;
     }
@@ -712,10 +569,9 @@ int pvr_chunk_asset_requirements_check(const pvr_chunk_asset_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
-    if(!checked.section_directory)
-        return 0;
     /* The full directory was just admitted. Inspect fixed-width flags without
        repeating its CRC/geometry scan once for every section. */
     for(size_t i = 0; i < checked.section_count; ++i) {
@@ -753,7 +609,8 @@ int pvr_chunk_asset_pair_load(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0 ||
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0 ||
        pvr_chunk_asset_requirements_check(&checked, 0) < 0 ||
        pvr_chunk_asset_pair_workspace_query(
            &checked, vertex_ordinal, polygon_ordinal, &requirements) < 0 ||
@@ -810,7 +667,8 @@ int pvr_chunk_asset_model_load(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_asset_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(model_ordinal >= checked.model_count) {
         errno = ENOENT;

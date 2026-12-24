@@ -60,7 +60,7 @@ OVL2 RESULT failures=0 loads=3 unloads=3 yields=3 blocked=9 calls=4 direct=1
 ```
 
 It executes A, B, then A again, confirming BSS reset and generation changes.
-A uses a v1 package. B adds a freestanding C++ object in a v2 package.
+B adds a freestanding C++ object with startup and teardown tables.
 Its constructor sets an exported variable and updates a resident counter
 reserved at `0x8c0fffe0`. The example reads the variable directly and through
 a named function under a token. It also checks the destructor counter after

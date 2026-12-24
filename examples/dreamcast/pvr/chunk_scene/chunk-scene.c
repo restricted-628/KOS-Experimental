@@ -253,7 +253,7 @@ static int model_load(size_t index) {
            data, bytes, m->cache_storage, cache_req.bytes, &m->draw) < 0)
         return failure("cache");
     m->cache = m->draw.cache;
-    /* This PCC1 source is no longer borrowed by the cache. Keep app.asset:
+    /* This CACH source is no longer borrowed by the cache. Keep app.asset:
        the scene and other section views still borrow the outer file. */
     if(require(m->cache.vertex_count == PACKETS &&
                m->cache.strip_count == STRIPS &&

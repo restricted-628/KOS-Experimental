@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_cache_asset.h>
 
 #include <errno.h>
@@ -21,7 +22,7 @@ extern size_t pvr_chunk_cache_asset_test_counts[5];
 #define COUNT_SCAN(slot, count) ((void)0)
 #endif
 
-/* PCC1 mirrors the information in a published draw cache, not its native
+/* CACH mirrors the information in a published draw cache, not its native
    layout. Fixed-size descriptors and separate canonical arrays keep host
    pointer width, structure padding, and runtime texture addresses out of
    persistent assets. */
@@ -480,7 +481,8 @@ static int checked_view(const pvr_chunk_cache_section_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    return pvr_chunk_cache_section_open(view->data, view->size, checked);
+    return PVR_RECHECK(view, checked,
+           pvr_chunk_cache_section_open(view->data, view->size, checked));
 }
 
 static int section_parse(const void *data, size_t size,
@@ -506,13 +508,13 @@ static int section_parse(const void *data, size_t size,
     COUNT_SCAN(0, 1);
     if(size < PVR_CHUNK_CACHE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_CACHE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_CACHE_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_CACHE_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_CACHE_SECTION_HEADER_BYTES ||
        read_le32(bytes + 8) != size ||
        read_le16(bytes + HEADER_FLAGS_OFFSET) ||
        !bytes_are_zero(bytes + HEADER_RESERVED_OFFSET, 36u) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -556,9 +558,9 @@ static int section_parse(const void *data, size_t size,
        read_le16(bytes + HEADER_INDEX_BYTES_OFFSET) != sizeof(uint16_t) ||
        read_le16(bytes + HEADER_USER_BYTES_OFFSET) !=
            (kind == PVR_CHUNK_CACHE_SECTION_MODIFIER ? sizeof(uint16_t) : 0u) ||
-       (payload && read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != payload_crc(
+       (payload && PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != payload_crc(
            bytes + PVR_CHUNK_CACHE_SECTION_HEADER_BYTES,
-           size - PVR_CHUNK_CACHE_SECTION_HEADER_BYTES))) {
+           size - PVR_CHUNK_CACHE_SECTION_HEADER_BYTES)))) {
         if(!errno)
             errno = EILSEQ;
         return -1;
@@ -618,7 +620,7 @@ static int section_parse(const void *data, size_t size,
     parsed.radius = read_float(bytes + HEADER_RADIUS_OFFSET);
     parsed.kind = kind;
     parsed.format = format;
-    parsed.version = PVR_CHUNK_CACHE_SECTION_VERSION;
+    parsed.reserved = PVR_CHUNK_CACHE_SECTION_RESERVED;
     *view = parsed;
     return 0;
 }
@@ -882,7 +884,7 @@ int pvr_chunk_cache_section_materialize_ordinary(
         return -1;
     }
     decode_ordinary(&checked, &layout, storage, &result);
-    if(pvr_chunk_model_cache_validate(&result) < 0)
+    if(PVR_ASSET_INVALID(pvr_chunk_model_cache_validate(&result) < 0))
         return -1;
     *cache = result;
     return 0;
@@ -937,7 +939,7 @@ int pvr_chunk_cache_section_materialize_two_volume(
     result.vertex_size = layout.vertex_size;
     memcpy(result.center, checked.center, sizeof(result.center));
     result.radius = checked.radius;
-    if(pvr_chunk_model_two_volume_cache_validate(&result) < 0)
+    if(PVR_ASSET_INVALID(pvr_chunk_model_two_volume_cache_validate(&result) < 0))
         return -1;
     *cache = result;
     return 0;
@@ -1005,7 +1007,7 @@ int pvr_chunk_cache_section_materialize_modifier(
     result.user_word_count = checked.user_word_count;
     memcpy(result.center, checked.center, sizeof(result.center));
     result.radius = checked.radius;
-    if(pvr_chunk_model_modifier_cache_validate(&result) < 0)
+    if(PVR_ASSET_INVALID(pvr_chunk_model_modifier_cache_validate(&result) < 0))
         return -1;
     *cache = result;
     return 0;
@@ -1103,7 +1105,7 @@ static int encode_header(uint8_t *bytes, size_t size,
         return -1;
     }
     write_le32(bytes, PVR_CHUNK_CACHE_SECTION_MAGIC);
-    write_le16(bytes + 4, PVR_CHUNK_CACHE_SECTION_VERSION);
+    write_le16(bytes + 4, PVR_CHUNK_CACHE_SECTION_RESERVED);
     write_le16(bytes + 6, PVR_CHUNK_CACHE_SECTION_HEADER_BYTES);
     write_le32(bytes + 8, (uint32_t)size);
     write_le16(bytes + HEADER_KIND_OFFSET, (uint16_t)kind);
@@ -1211,7 +1213,7 @@ static int serialize_cache(
         layout.bytes - PVR_CHUNK_CACHE_SECTION_HEADER_BYTES));
     write_le32(bytes + HEADER_CRC_OFFSET, crc32_bytes(bytes, HEADER_CRC_BYTES));
     /* Re-admit the completed stream before exposing it. The parser therefore
-       remains the single definition of valid PCC1 data. */
+       remains the single definition of valid CACH data. */
     return pvr_chunk_cache_section_open(destination, layout.bytes, &checked);
 }
 

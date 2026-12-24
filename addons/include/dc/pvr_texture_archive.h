@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Standalone PTX1 texture archives.
+   PVM texture archives.
    Copyright (C) 2026 Joseph Black
 */
 #ifndef __DC_PVR_TEXTURE_ARCHIVE_H
@@ -21,9 +21,22 @@ typedef struct pvr_txr_archive {
     pvr_txr_archive_reader_t read_at;
     void *context;
     const uint8_t *entries;
-    const uint8_t *palettes;
+    const uint8_t *directory;
+    uint16_t flags, stride;
+    bool indexed;
     size_t count;
 } pvr_txr_archive_t;
+
+/** Model-list order and physical image order can differ. Names are the
+    original PVM bytes, zero terminated. Absent optional fields are zero. */
+typedef struct pvr_txr_archive_info {
+    uint16_t physical, identifier, category, status;
+    uint32_t global_index;
+    char name[29];
+} pvr_txr_archive_info_t;
+
+int pvr_txr_archive_info(const pvr_txr_archive_t *archive, size_t ordinal,
+                         pvr_txr_archive_info_t *info);
 
 /** Image metadata and optional little-endian ARGB8888 colors borrowed from
     the directory. Only a successful read sets image.data to staging storage. */
@@ -34,7 +47,8 @@ typedef struct pvr_txr_archive_entry {
     uint8_t bank;
 } pvr_txr_archive_entry_t;
 
-/** Read the directory only. bytes is the exact file or member extent.
+/** Read PVMH and the optional KOSX index. Plain PVM scans chunk headers.
+    Pass the exact file or member extent in bytes.
     NULL or insufficient workspace returns -1 with errno ENOSPC and the
     required size in needed (optional). No allocation or VRAM access.
     All archive functions return 0 on success or -1 with errno set.
@@ -53,7 +67,7 @@ int pvr_txr_archive_find(const pvr_txr_archive_t *archive, uint16_t id,
                          pvr_txr_archive_entry_t *entry);
 
 /** Get an image's byte range relative to the start of the decoded archive.
-    Use with positioned or asynchronous I/O. Keep the directory immutable. */
+    Use with positioned or asynchronous I/O. For short mip headers use read() when range returns ENOTSUP. Keep the directory immutable. */
 int pvr_txr_archive_range(const pvr_txr_archive_t *archive, uint16_t id,
                           uint32_t *offset, size_t *bytes);
 
@@ -64,7 +78,7 @@ int pvr_txr_archive_finish(const pvr_txr_archive_t *archive, uint16_t id,
                            const void *staging, size_t bytes,
                            pvr_txr_archive_entry_t *entry);
 
-/** Read one image by identifier and check its CRC. On error the staging
+/** Read one image by identifier. Host builds verify indexed CRCs. On error the staging
     contents are unspecified and no entry is published. For asynchronous DMA
     both the staging address and the encoded length must be 32-byte aligned.
     Keep staging immutable through terminal completion. */

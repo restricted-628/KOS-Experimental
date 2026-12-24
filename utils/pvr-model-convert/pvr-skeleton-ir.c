@@ -121,7 +121,7 @@ int pvr_scene_ir_serialize_skeleton(
     }
 
     store_le32(bytes, PVR_CHUNK_SKELETON_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_SKELETON_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_SKELETON_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)skeleton->joint_count);

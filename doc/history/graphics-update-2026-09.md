@@ -410,13 +410,13 @@ Validation:
 This closes the runtime preparation side, not asset import. Next is a checked
 serialized material-to-layer association, independent UV-set handling and
 resource/loader integration before accepting auxiliary glTF materials. The
-existing PRT1 manifest describes direct stream usage; adding global role bits
+existing RSRC manifest describes direct stream usage; adding global role bits
 to its texture entries would not describe per-material associations correctly.
 SH4ZAM numerical/ABI/performance fixtures and physical image gates remain open.
 
 ## September 12: serialized auxiliary associations
 
-The explicit PML1 codec now associates model/source-strip ranges with the
+The explicit LAYR codec now associates model/source-strip ranges with the
 existing lightmap/emission descriptor. It provides checked size queries,
 serialization, opening, indexed decode, binary-search lookup and concrete
 model-array validation. The 32-byte header and 64-byte entries are encoded
@@ -438,7 +438,7 @@ host/target suite uses independently encoded golden bytes and fixed CRCs, plus
 all truncations and single-byte corruptions, CRC-repaired malformed fields,
 alias rejection, range gaps/boundaries and real model-view validation.
 
-Automatic PCM2 scene consumption and auxiliary glTF import are deliberately
+Automatic CHNK scene consumption and auxiliary glTF import are deliberately
 still absent. Those require a required-material admission policy, container
 association, independent UV attributes and resource/recipe integration. A
 generic loader ignoring this new rendering meaning must not count as a
@@ -460,14 +460,14 @@ Validation:
 
 ## September 12: required layers in container loading
 
-PCM2 section type 16 carries PML1 and must set the new required-section flag.
+CHNK section type 16 carries LAYR and must set the new required-section flag.
 The flag was reserved zero in older readers, so they reject this authored
 meaning instead of dropping it. Unknown required types/flags are rejected.
 Structural inspection stays separate from semantic consumption: the explicit
 requirements check admits only caller-supported features, and ordinary model
 and scene loaders reject required layers before stream decoding.
 
-The layer-aware scene loader reads one unique raw PML1 section, shares the
+The layer-aware scene loader reads one unique raw LAYR section, shares the
 existing geometry workspace, and checks concrete model/strip associations
 before publishing the hierarchy and borrowed layer view. No extra allocation,
 thread, ownership manager or persistent workspace was added. Bad ranges clear
@@ -489,7 +489,7 @@ checks against PVR constants in the binding implementation.
 The converter still rejects unsupported auxiliary glTF materials. Independent
 UV attributes, mapping relative to any baked base transform, imported texture
 manifest integration and automatic recipe selection remain the next tranche.
-Existing PRT1 manifests continue to describe direct polygon-stream usage.
+Existing RSRC manifests continue to describe direct polygon-stream usage.
 
 The SH-4 interpreter scene suite passed all assertions and then printed a
 scheduler stack-bound trace after main returned; a repeat reproduced it. The
@@ -576,7 +576,7 @@ auxiliary corners before accepting a shared representation.
 This changes no target code, exported API, runtime allocation, thread, model or
 container layout. Auxiliary glTF materials remain rejected. Independent
 per-reference UV storage and its raw/prepared rendering binding come next,
-followed by imported auxiliary texture manifests and recipe selection. PML1's
+followed by imported auxiliary texture manifests and recipe selection. LAYR's
 canonical-only contract has not been loosened.
 
 Validation:
@@ -616,7 +616,7 @@ path instead borrows eight bytes per corner plus a twelve-byte-per-strip index
 on SH-4. No cache, array, thread or manager is allocated automatically, and
 ordinary model/cache layouts remain unchanged.
 
-The source currently supports ordinary strips only. PML1's canonical-only wire
+The source currently supports ordinary strips only. LAYR's canonical-only wire
 contract and auxiliary glTF rejection remain intact. Explicit serialized UV
 storage/layer association comes next, then imported texture manifests and recipe
 selection. This is runtime integration, not a completed auxiliary importer.
@@ -637,25 +637,25 @@ Validation:
 
 ## September 13: serialized independent UV sources and layer associations
 
-The PUV1 codec stores full-model per-reference binary32 coordinate sources and
-sorted PML1-entry-to-source bindings. Layers can share a source without copying
+The UVST codec stores full-model per-reference binary32 coordinate sources and
+sorted LAYR-entry-to-source bindings. Layers can share a source without copying
 its coordinates; distinct sources can target the same model. The source order
-matches the runtime UV path before reversed-strip winding correction. PML1's
+matches the runtime UV path before reversed-strip winding correction. LAYR's
 existing bytes, Chunk streams and prepared-cache layouts remain unchanged.
 
 Seven exported APIs query, write, admit, look up, inspect, decode and validate
 these sections. Serialization preflights every source and binding before
 writing; structural admission checks exact framing, two CRCs, dense source
 ranges, sorted unique bindings and finite UVs. Explicit semantic validation
-checks PML1 ranges, model identity and full-model reference counts. Callers
+checks LAYR ranges, model identity and full-model reference counts. Callers
 decode into their own UV storage and bind it through the existing renderer or
 cache builder. No thread, allocation, pinning or persistent manager is added.
 
-PCM2 section type 17 carries a mandatory required flag and its own feature bit.
+CHNK section type 17 carries a mandatory required flag and its own feature bit.
 Geometry-only and existing layer-aware loaders reject it before decoding rather
 than silently losing UV meaning. Feature acknowledgment is not a substitute for
 payload/model/layer validation. The complete layout and explicit loading steps
-are in [the PUV1 contract](../manual/chunk.md#independent-chunk-uv-source-sections).
+are in [the UVST contract](../manual/chunk.md#independent-chunk-uv-source-sections).
 
 Validation:
 
@@ -663,7 +663,7 @@ Validation:
   plus Clang ASan/UBSan. It includes a fixed independent byte/CRC golden,
   truncation/corruption sweeps, repaired-CRC semantic failures, multiple/shared
   sources, lookup gaps, late invalid coordinates and output/alias preservation.
-- A PML1/model round-trip decodes coordinates into the actual UV renderer and
+- A LAYR/model round-trip decodes coordinates into the actual UV renderer and
   checks seams and reversed-strip output numerically. Wrong model identities,
   reference counts and layer ordinals fail explicit semantic validation.
 - Existing container tests pass GCC GNU17. Expanded scene tests pass GCC GNU17,
@@ -683,7 +683,7 @@ this codec alone; existing image/presort and hardware gates remain separate.
 ## September 13: UV-aware layered scene admission
 
 `pvr_chunk_scene_asset_load_layers_uv()` extends the existing coherent scene
-loader with exactly one raw/direct PML1 and PUV1 section. Both metadata payloads
+loader with exactly one raw/direct LAYR and UVST section. Both metadata payloads
 are admitted before geometry decoding. UV reference counts and bound model/layer
 identities are validated before hierarchy publication. No separate scene manager
 or automatic coordinate allocation is introduced: the existing geometry
@@ -692,9 +692,9 @@ and the caller selects/decodes only sources it needs for runtime UV binding.
 
 Metadata outputs remain unchanged on failure. Late decoder or semantic failures
 clear model/node arrays and publish no hierarchy, while decoder workspace writes
-may remain. Ordinary/PML1-only loaders still reject required PUV1 rather than
+may remain. Ordinary/LAYR-only loaders still reject required UVST rather than
 discarding its meaning. Compressed metadata remains explicitly unsupported by
-this direct-metadata loader, consistent with its PML1/model-table policy.
+this direct-metadata loader, consistent with its LAYR/model-table policy.
 
 The common loader uses a private admission adapter whose codec references are
 owned by the UV entry point. A pair of SH-4 link probes confirms that an ordinary
@@ -723,10 +723,10 @@ the complete import/resource/render path can honor them.
 
 ## September 17: packaged layer images and integrated target preparation
 
-`pvr_chunk_layer_section_validate_images()` checks PML1 auxiliary texture IDs
-against fully validated PTX1 images before VRAM acquisition. Shared IDs and
+`pvr_chunk_layer_section_validate_images()` checks LAYR auxiliary texture IDs
+against fully validated TEXS images before VRAM acquisition. Shared IDs and
 unused packaged images are accepted; missing IDs and corrupt data are rejected.
-This is an optional load-time check, not a per-frame operation. PRT1 keeps its
+This is an optional load-time check, not a per-frame operation. RSRC keeps its
 exact direct-stream-use meaning: packaged requirements are the union of base
 stream resources and auxiliary layer resources, not a new manifest format.
 
@@ -752,7 +752,7 @@ Validation:
   is not framebuffer composition, presort, imported-content or hardware proof.
 
 Next: host compiler extraction and serialization of supported auxiliary
-materials into the existing PML1/PUV1/PTX1 path, followed by imported-asset image
+materials into the existing LAYR/UVST/TEXS path, followed by imported-asset image
 validation. Unsupported importer features remain rejected. No additional scene
 manager, container version or permanent allocation is introduced here.
 
@@ -766,8 +766,8 @@ budget. Different attribute sets, unusable inverses, probe overflow and
 over-budget quantization choose independent storage. A bad late input fails
 without publishing a selection, even when an earlier corner forced fallback.
 
-Shared results contain relative PML1 rows. Independent results contain identity
-rows for a PUV1 source baked once from the authored auxiliary transform. This
+Shared results contain relative LAYR rows. Independent results contain identity
+rows for a UVST source baked once from the authored auxiliary transform. This
 does not deduplicate position indices or discard UV seams. The helper allocates
 nothing and introduces no target code, model layout or wire-format version.
 Its binary32 arithmetic probe is not a claim about all target FP modes or
@@ -781,8 +781,8 @@ Validation:
   overlap rejection and preserved outputs.
 - The converter rebuild and existing Python conversion regression suite pass.
 - The extended codec fixture links the helper only for testing on SH-4. A
-  collapsed base map selects independent storage, round-trips through PML1 and
-  PUV1, and preserves literal baked coordinates on shared position IDs and a
+  collapsed base map selects independent storage, round-trips through LAYR and
+  UVST, and preserves literal baked coordinates on shared position IDs and a
   reversed strip. Flycast interpreter and dynarec pass; no GPU image or real
   hardware claim follows from the memory-sink fixture.
 
@@ -841,7 +841,7 @@ decoder verifies the map and supplies strip ordinals, reversed flags and final
 decoded canonical UVs. It does not repeat the quantization formula.
 
 This retains seam occurrences and the mapping through strip batching without
-altering PCM2, raw stream bytes, model versions or target RAM requirements.
+altering CHNK, raw stream bytes, model versions or target RAM requirements.
 Host memory grows by one reference record per emitted corner and is released
 with the converted streams. The resolver performs a complete read-only pass
 before publishing metadata; late invalid tags/indices, malformed framing,
@@ -850,7 +850,7 @@ overflow, overlap and unsupported model families leave the map untouched.
 Validation covers literal signed UV8/UV10 and float coordinates, untextured
 references, reversed strips, shared position IDs, and joined triangles with
 four references rather than six. The decoded map also feeds the existing
-storage-selection, PML1/PUV1 and memory-sink renderer fixture. The converter's
+storage-selection, LAYR/UVST and memory-sink renderer fixture. The converter's
 existing Python golden suite exercises the new gate on ordinary CLI output,
 attribute seams and large joined-strip record boundaries.
 
@@ -872,8 +872,8 @@ explicit import policy. Existing CLI rejection gates remain in force.
 
 The host converter now provides `--pvr-emissive` for an explicitly approximate
 opaque-material profile. This closes the emitted-corner to auxiliary-material
-serialization path, using existing required PML1/PUV1 sections, PTX1 images,
-PMT1 scene metadata and the existing layer-aware runtime loader. No new target
+serialization path, using existing required LAYR/UVST sections, TEXS images,
+MODL scene metadata and the existing layer-aware runtime loader. No new target
 API, runtime worker or wire-format version was introduced.
 
 Auxiliary TEXCOORD selection/transforms are baked per authored corner before
@@ -898,8 +898,8 @@ emissive alpha, unchanged base-image bytes, constants and cooked/LZ4 paths.
 Negative cases verify existing output bytes and temporary-file cleanup.
 
 The cross-compiler run exposed a pre-existing host allocation assumption:
-32-byte-relative texture offsets do not make a malloc-based PCM2 blob itself
-32-byte aligned. Depending on heap placement, direct PTX1 loading could fail.
+32-byte-relative texture offsets do not make a malloc-based CHNK blob itself
+32-byte aligned. Depending on heap placement, direct TEXS loading could fail.
 Both blob builders now use checked, rounded aligned allocations while retaining
 the exact serialized size and CRCs. This does not change the wire format.
 

@@ -30,14 +30,14 @@ size_t mp_replay_pack(const void *src, size_t bytes, void *dst, size_t capacity)
         errno = ENOSPC;
         return 0;
     }
-    memcpy(p, "MPL1", 4);
+    memcpy(p, "MPLZ", 4);
     put32(p + 4, bytes);
     return 8 + (size_t)size;
 }
 
 size_t mp_replay_unpack(const void *src, size_t bytes, void *dst, size_t capacity) {
     const uint8_t *p = src;
-    if(!src || !dst || bytes <= 8 || bytes - 8 > INT_MAX || memcmp(src, "MPL1", 4) ||
+    if(!src || !dst || bytes <= 8 || bytes - 8 > INT_MAX || memcmp(src, "MPLZ", 4) ||
        overlap(src, bytes, dst, capacity)) {
         errno = EINVAL;
         return 0;

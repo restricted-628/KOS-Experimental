@@ -203,7 +203,7 @@ static void package_tests(void) {
     /* Compact descriptors exactly cover the stored payload in order. */
     uint8_t descriptors[64];
     memcpy(descriptors, image + 64, sizeof(descriptors));
-    write32(meta + 4, 0x00400003);
+    write32(meta + 4, 0x00404b50);
     write32(meta + 36, 8);
     write32(meta + 40, 136);
     assert(!ovl_package_header(meta, 0x8c100000, 8192, 136, &plan));
@@ -216,8 +216,9 @@ static void package_tests(void) {
     write32(descriptors + 44, 3);
     assert(ovl_package_segments(descriptors, &plan) < 0);
     memcpy(meta, image, sizeof(meta));
-    write32(meta + 4, 0x00400002);
+    write32(meta + 4, 0);
     assert(ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan) < 0);
+    memcpy(meta, image, sizeof(meta));
     write32(meta + 48, 4096);
     write32(meta + 52, 1);
     assert(!ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan));
@@ -236,7 +237,7 @@ static void package_tests(void) {
     plan.init_offset = plan.fini_offset = 4096;
     plan.fini_count = 1;
     assert(ovl_package_segments(image + 64, &plan) < 0);
-    /* Every constrained header field and every reserved byte. */
+    /* Constrained header fields and incomplete lifecycle tables. */
     const size_t fields[] = {0, 4, 6, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44};
     for(size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
         size_t at = fields[i];
@@ -246,7 +247,8 @@ static void package_tests(void) {
     }
     for(size_t at = 48; at < 64; ++at) {
         image[at] = 1;
-        assert(ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan) < 0);
+        assert(ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan) < 0 ||
+               ovl_package_segments(image + 64, &plan) < 0);
         image[at] = 0;
     }
     assert(!ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan));

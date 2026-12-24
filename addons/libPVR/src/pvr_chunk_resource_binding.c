@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_binding.h>
 #include <dc/pvr_chunk_resource_asset.h>
 
@@ -29,7 +30,8 @@ int pvr_chunk_resource_section_validate_table(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_resource_section_open(view->data, view->size, &checked) < 0 ||
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_resource_section_open(view->data, view->size, &checked)) < 0 ||
        pvr_chunk_texture_table_open(&textures->table, &admitted) < 0)
         return -1;
     for(index = 0; index < checked.entry_count; ++index) {
@@ -53,7 +55,8 @@ int pvr_chunk_resource_section_prepare_residency(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_resource_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_resource_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     for(index = 0; index < checked.entry_count; ++index) {
         if(pvr_chunk_residency_binding_prepare_identifier(

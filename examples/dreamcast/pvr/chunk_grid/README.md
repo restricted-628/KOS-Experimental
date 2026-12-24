@@ -5,7 +5,7 @@ repeating two tiny meshes, it loads one independently authored 32-by-16-cell
 grid with 561 shared positions and 1,024 triangles. The build-time Python
 generator interleaves faces from all 16 rows. The default Chunk converter
 recovers 16 strips of 66 vertices from that input. With the order-preserving
-`--join-strips` option the same grid needs 1,024 strips. The embedded PCM2
+`--join-strips` option the same grid needs 1,024 strips. The embedded CHNK
 asset is raw and CRC-checked during loading. No input file I/O is timed on
 Dreamcast.
 

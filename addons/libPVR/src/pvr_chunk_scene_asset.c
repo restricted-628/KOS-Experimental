@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_scene.h>
 #include <dc/pvr_chunk_layer_asset.h>
 #include <dc/pvr_chunk_uv_asset.h>
@@ -192,13 +193,10 @@ int pvr_chunk_scene_asset_open(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_asset_open(
-           asset->data, asset->size, &checked_asset) < 0)
+    if(PVR_RECHECK(asset, &checked_asset,
+           pvr_chunk_asset_open(
+           asset->data, asset->size, &checked_asset)) < 0)
         return -1;
-    if(checked_asset.version != PVR_CHUNK_ASSET_DIRECTORY_VERSION) {
-        errno = ENOTSUP;
-        return -1;
-    }
     if(load_unique_direct_section(
            &checked_asset, PVR_CHUNK_ASSET_SECTION_MODEL_TABLE,
            &table_data, &table_bytes) < 0 ||
@@ -251,7 +249,8 @@ int pvr_chunk_scene_asset_workspace_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_scene_asset_open(&view->asset, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_scene_asset_open(&view->asset, &checked)) < 0)
         return -1;
 
     memset(&result, 0, sizeof(result));
@@ -380,7 +379,8 @@ static int scene_asset_load(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_scene_asset_open(&view->asset, &checked) < 0 ||
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_scene_asset_open(&view->asset, &checked)) < 0 ||
        pvr_chunk_asset_requirements_check(&checked.asset,
            (layers ? PVR_CHUNK_ASSET_FEATURE_MATERIAL_LAYERS : 0) |
            (uv ? PVR_CHUNK_ASSET_FEATURE_UV_SOURCES : 0)) < 0 ||
@@ -446,7 +446,7 @@ static int scene_asset_load(
            pvr_chunk_layer_section_open(data, bytes, &parsed_layers) < 0)
             return -1;
     }
-    /* Like the model table and PML1, PUV1 is immutable borrowed metadata.
+    /* Like the model table and LAYR, UVST is immutable borrowed metadata.
        Admit framing before invoking a geometry decoder; model-dependent
        coordinate counts are checked only once the models have been loaded. */
     if(uv) {

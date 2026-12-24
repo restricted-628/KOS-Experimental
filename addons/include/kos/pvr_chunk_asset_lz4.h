@@ -149,7 +149,7 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
     time or input-work budget. The converter emits 64 KiB independent blocks.
 
     \retval PVR_CHUNK_ASSET_LZ4_MORE More calls are required.
-    \retval PVR_CHUNK_ASSET_LZ4_COMPLETE Output size and CRC are verified.
+    \retval PVR_CHUNK_ASSET_LZ4_COMPLETE Output size verified. Host builds also check the section CRC.
     \retval -1 Decode failed, with errno set.
 */
 int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
@@ -176,13 +176,13 @@ int pvr_chunk_asset_lz4_decode(
 
 /** Synchronous direct output for independent, dictionary-free frames.
     Uses only the temporary header context on that path. Linked and
-    dictionary frames use the ordinary decoder. Verifies the section CRC. */
+    dictionary frames use the ordinary decoder. Checks section CRC in diagnostic and host builds. */
 int pvr_chunk_asset_lz4_decode_direct(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t bytes, void *dictionary);
 
-/** Only for libPVR asset loader callbacks. The loader must check the
-    decoded section CRC. This callback checks Frame integrity only.
+/** Only for libPVR asset loader callbacks. The loader owns the
+    optional decoded section CRC check. This callback checks Frame integrity only.
     For standalone output use pvr_chunk_asset_lz4_decode_direct(). */
 int pvr_chunk_asset_lz4_decode_for_loader(
     const pvr_chunk_asset_section_t *section, void *destination,

@@ -255,7 +255,7 @@ def audition(root, args, dest):
     tool = root / "utils/aica-dsp-tool"
     image = args.source.read_bytes()
     if len(image) != 1448 or args.left == args.right:
-        raise ValueError("expected one DSP1 preset and distinct inputs")
+        raise ValueError("expected one DSPP preset and distinct inputs")
     for bus in (args.left, args.right):
         integer(bus, 32, 49)
     with wave.open(str(args.input), "rb") as wav:

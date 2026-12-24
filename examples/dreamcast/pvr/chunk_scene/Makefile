@@ -19,10 +19,10 @@ $(MODEL_CONVERTER): $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert.c
 $(BIN2C):
 	$(MAKE) -C $(KOS_BASE)/utils/bin2c
 
-chunk-scene.pcm: chunk-scene.gltf $(MODEL_CONVERTER)
-	$(MODEL_CONVERTER) --emit-asset --section-directory --cooked-cache $< $@
+chunk-scene.chk: chunk-scene.gltf $(MODEL_CONVERTER)
+	$(MODEL_CONVERTER) --emit-asset --cooked-cache $< $@
 
-chunk-scene-asset.c: chunk-scene.pcm $(BIN2C)
+chunk-scene-asset.c: chunk-scene.chk $(BIN2C)
 	$(BIN2C) $< $@ chunk_scene_asset
 
 chunk-scene-asset.o: chunk-scene-asset.c
@@ -30,20 +30,20 @@ chunk-scene-asset.o: chunk-scene-asset.c
 skin-grid.gltf: chunk-scene.gltf generate-skin-grid.py
 	$(PYTHON) generate-skin-grid.py $< $@
 
-skin-grid.pcm: skin-grid.gltf $(MODEL_CONVERTER)
-	$(MODEL_CONVERTER) --emit-asset --section-directory --cooked-cache --join-strips --texture-id 7 $< $@
+skin-grid.chk: skin-grid.gltf $(MODEL_CONVERTER)
+	$(MODEL_CONVERTER) --emit-asset --cooked-cache --join-strips --texture-id 7 $< $@
 
-skin-grid-asset.c: skin-grid.pcm $(BIN2C)
+skin-grid-asset.c: skin-grid.chk $(BIN2C)
 	$(BIN2C) $< $@ skin_grid_asset
 
 # Opt-in interactive showcase; the original fixtures and goldens stay separate.
 animated-showcase.gltf: skin-grid.gltf generate-showcase.py
 	$(PYTHON) generate-showcase.py $< $@
 
-animated-showcase.pcm: animated-showcase.gltf $(MODEL_CONVERTER)
-	$(MODEL_CONVERTER) --emit-asset --section-directory --cooked-cache --join-strips --texture-id 7 $< $@
+animated-showcase.chk: animated-showcase.gltf $(MODEL_CONVERTER)
+	$(MODEL_CONVERTER) --emit-asset --cooked-cache --join-strips --texture-id 7 $< $@
 
-animated-showcase-asset.c: animated-showcase.pcm $(BIN2C)
+animated-showcase-asset.c: animated-showcase.chk $(BIN2C)
 	$(BIN2C) $< $@ animated_showcase_asset
 
 animated-showcase.o: chunk-scene.c animated-showcase.h ../showcase_common.h
@@ -99,15 +99,15 @@ run: $(TARGET)
 
 clean:
 	-rm -f chunk-workload-unprepared.o chunk-workload-unprepared.elf
-	-rm -f animated-showcase.elf animated-showcase-smoke.elf animated-showcase.o animated-showcase-smoke.o animated-showcase-asset.o animated-showcase-asset.c animated-showcase.pcm animated-showcase.gltf
+	-rm -f animated-showcase.elf animated-showcase-smoke.elf animated-showcase.o animated-showcase-smoke.o animated-showcase-asset.o animated-showcase-asset.c animated-showcase.chk animated-showcase.gltf
 	-rm -f chunk-skin-compact.elf chunk-skin-compact.o
 	-rm -f chunk-skin-clip.elf chunk-skin-clip.o
-	-rm -f chunk-skin-grid.elf chunk-skin-grid.o skin-grid-asset.o skin-grid-asset.c skin-grid.pcm skin-grid.gltf
-	-rm -f $(TARGET) $(OBJS) chunk-workload.elf chunk-workload.o chunk-scene.pcm chunk-scene-asset.c
+	-rm -f chunk-skin-grid.elf chunk-skin-grid.o skin-grid-asset.o skin-grid-asset.c skin-grid.chk skin-grid.gltf
+	-rm -f $(TARGET) $(OBJS) chunk-workload.elf chunk-workload.o chunk-scene.chk chunk-scene-asset.c
 
 dist: all
 	-rm -f chunk-skin-compact.o
 	-rm -f chunk-skin-clip.o
-	-rm -f chunk-skin-grid.o skin-grid-asset.o skin-grid-asset.c skin-grid.pcm skin-grid.gltf
-	-rm -f $(OBJS) chunk-workload.o chunk-scene.pcm chunk-scene-asset.c
+	-rm -f chunk-skin-grid.o skin-grid-asset.o skin-grid-asset.c skin-grid.chk skin-grid.gltf
+	-rm -f $(OBJS) chunk-workload.o chunk-scene.chk chunk-scene-asset.c
 	$(KOS_STRIP) $(TARGET) chunk-workload.elf chunk-skin-grid.elf chunk-skin-clip.elf chunk-skin-compact.elf

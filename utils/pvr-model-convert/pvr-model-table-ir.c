@@ -121,7 +121,7 @@ int pvr_scene_ir_serialize_model_table(
     }
 
     store_le32(bytes, PVR_CHUNK_MODEL_TABLE_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_MODEL_TABLE_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_MODEL_TABLE_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_MODEL_TABLE_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)model_count);

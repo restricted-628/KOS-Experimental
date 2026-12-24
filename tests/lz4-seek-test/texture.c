@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   Exercise two packed PTX1 images from /cd through PVR DMA and readback.
+   Exercise two packed PVM images from /cd through PVR DMA and readback.
    Texture IDs 7 and 8 must be 256x256 twiddled RGB565 without mipmaps. */
 #include <kos.h>
 #include <dc/pvr_texture_archive.h>
@@ -123,6 +123,6 @@ shutdown:
 close_file:
     fs_close(fd);
 done:
-    printf("RESULT: %s (KLS1 PTX1 VRAM readback)\n", failed ? "FAIL" : "PASS");
+    printf("RESULT: %s (KLZS PVM VRAM readback)\n", failed ? "FAIL" : "PASS");
     return failed != 0;
 }

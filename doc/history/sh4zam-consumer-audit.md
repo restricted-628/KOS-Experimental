@@ -350,7 +350,7 @@ possible asset, rendering policy, or physical-console behavior.
    They exercise loading, animation/deformation, clipping, shading, and
    submission on host and emulator without claiming hardware performance.
    The `chunk_scene/chunk-workload.elf` repeated-instance workload now connects
-   loaded glTF/PCM2 meshes, sampled animation/morph/skinning, checked lighting,
+   loaded glTF/CHNK meshes, sampled animation/morph/skinning, checked lighting,
    prepared draws, and PVR submission at 1/16/256 mesh pairs. It measures
    shared versus independent poses with separate CPU-stage/admission timings.
    It still uses tiny meshes; its instance counts do not establish large-mesh,

@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PSG1` at the start of a general skin. */
-#define PVR_CHUNK_SKIN_GENERAL_MAGIC UINT32_C(0x31475350)
+/** \brief Little-endian bytes `SKIN` at the start of a general skin. */
+#define PVR_CHUNK_SKIN_GENERAL_MAGIC UINT32_C(0x4e494b53)
 
-/** \brief Current serialized general-skin version. */
-#define PVR_CHUNK_SKIN_GENERAL_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_SKIN_GENERAL_RESERVED 0u
 
 /** \brief Fixed serialized general-skin header size. */
 #define PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES 48u
@@ -53,12 +53,12 @@ typedef struct pvr_chunk_skin_general_section_view {
     const void *weights;
     size_t weight_count;
     size_t joint_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_skin_general_section_view_t;
 
-/** \brief Parse and completely validate one general-skin section.
+/** \brief Open one general-skin section.
 
-    Validation covers framing, checksums, reserved fields, strictly increasing
+    Host validation covers framing, checksums, reserved fields, strictly increasing
     vertex indices, gapless nonempty spans, joint bounds, nonzero weights, and
     an exact normalized sum for every vertex. Model coverage is deliberately
     left to pvr_chunk_skin_general_bind().

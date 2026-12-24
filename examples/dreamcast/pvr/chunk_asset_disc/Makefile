@@ -5,7 +5,7 @@
 
 TARGET = chunk-asset-disc.elf
 MODEL_SOURCE = ../chunk_asset/chunk-asset-model.obj
-MODEL_ASSET = chunk-asset-model.pcm
+MODEL_ASSET = chunk-asset-model.chk
 MODEL_CONVERTER = $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert
 HOST_CC ?= cc
 OBJS = chunk-asset-disc.o

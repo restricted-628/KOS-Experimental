@@ -10,7 +10,7 @@ Prepare each mesh's weights once and a common palette once per pose. Skin both
 meshes into distinct buffers in the same coordinate space. After both succeed,
 copy each anchor's posed position to its follower. Apply the seam before drawing
 either mesh. UVs, hard normals and unpaired vertices stay with their original
-part. This helper stays private to the example and does not change PCM2.
+part. This helper stays private to the example and does not change CHNK.
 
 With the KOS environment sourced, build with `make` and load
 `chunk-joint-seam.elf`. Each tested pose emits both independent textured

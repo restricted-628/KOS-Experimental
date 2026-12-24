@@ -89,7 +89,7 @@ def load_plan(image, slot_base, slot_size, page_size=4096):
         entry + 2 <= slot_base + s["memory_offset"] + s["file_size"]
         for s in segments), "entry is not a file-backed aligned instruction")
     return {
-        "schema": "kos-overlay-load-plan", "version": 1,
+        "schema": "kos-overlay-load-plan",
         "image_sha256": hashlib.sha256(image).hexdigest(),
         "image_bytes": len(image), "elf_flags": flags,
         "elf_osabi": ident[7], "elf_abi_version": ident[8],

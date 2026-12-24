@@ -137,7 +137,7 @@ int main(void) {
     struct kosdec_afs_member member;
     pvr_txr_archive_t archive;
     pvr_txr_archive_entry_t entry;
-    pvr_chunk_texture_section_view_t view;
+    pvr_txr_archive_info_t info;
     size_t needed;
     const struct {
         uint16_t id, bank, colors;
@@ -147,11 +147,11 @@ int main(void) {
     };
 
     assert(!kosdec_afs_open(&afs, read_at, disc, sizeof(disc)));
-    assert(!kosdec_afs_find(&afs, "all.ptx", &member) && member.id == 1);
-    uint8_t *ptx = disc + member.offset;
-    assert(!pvr_chunk_texture_section_open(ptx, member.bytes, &view));
+    assert(!kosdec_afs_find(&afs, "all.pvm", &member) && member.id == 1);
+    uint8_t *pvm = disc + member.offset;
+
     upper = member.bytes;
-    assert(!pvr_txr_archive_open(&archive, read_at, ptx, upper,
+    assert(!pvr_txr_archive_open(&archive, read_at, pvm, upper,
                                  directory + 1, sizeof(directory) - 1, &needed));
     assert(!pvr_txr_archive_read(&archive, 7, staging, sizeof(staging), &entry));
     assert(entry.image.codebook_entries == 64);
@@ -163,20 +163,21 @@ int main(void) {
     transferred = 0;
     assert(!pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
                                  directory + 1, needed, NULL));
-    assert(transferred == 64 + needed);
+    assert(transferred == 28 + needed);
     assert(archive.count == sizeof(expected) / sizeof(expected[0]));
     assert(pvr_txr_archive_find(&archive, 3, &entry) < 0 && errno == ENOENT);
     assert(pvr_txr_archive_read(&archive, 2, staging, 1, &entry) < 0 &&
            errno == ENOSPC);
-    assert(transferred == 64 + needed);
+    assert(transferred == 28 + needed);
 #ifdef __sh__
     assert(!pvr_init_defaults());
     pvr_set_pal_format(PVR_PAL_ARGB8888);
 #endif
     for(size_t i = 0; i < archive.count; ++i) {
-        pvr_chunk_texture_image_t image;
+
         uint16_t id = expected[i].id;
-        assert(!pvr_chunk_texture_section_entry_get(&view, i, &image));
+        assert(!pvr_txr_archive_info(&archive, i, &info));
+        assert(info.identifier == id && info.physical == i && info.global_index == id);
         assert(!pvr_txr_archive_get(&archive, i, &entry));
         assert(entry.image.identifier == id && !entry.image.data);
         transferred = 0;
@@ -184,20 +185,22 @@ int main(void) {
         uint32_t offset;
         size_t bytes;
         assert(!pvr_txr_archive_range(&archive, id, &offset, &bytes));
-        assert(bytes == image.data_size && bytes <= sizeof(staging));
-        assert(!memcmp(disc + member.offset + offset, image.data, bytes));
-        memcpy(staging, image.data, bytes);
+        assert(bytes == entry.image.data_size && bytes <= sizeof(staging));
+        assert(!memcmp(pvm + offset - 16, "PVRT", 4));
+        memcpy(staging, pvm + offset, bytes);
         assert(pvr_txr_archive_finish(&archive, id, staging, bytes - 1, &entry) < 0 &&
                errno == EILSEQ && !entry.image.data);
+#ifndef __sh__
         staging[0] ^= 1;
         assert(pvr_txr_archive_finish(&archive, id, staging, bytes, &entry) < 0 &&
                errno == EILSEQ && !entry.image.data);
         staging[0] ^= 1;
+#endif
         assert(!pvr_txr_archive_finish(&archive, id, staging, bytes, &entry));
         assert(entry.image.data == staging && !transferred);
         assert(!pvr_txr_archive_read(&archive, id, staging, sizeof(staging), &entry));
-        assert(transferred == image.data_size && entry.image.data == staging);
-        assert(!memcmp(staging, image.data, image.data_size));
+        assert(transferred == bytes && entry.image.data == staging);
+        assert(!memcmp(staging, pvm + offset, bytes));
         assert(entry.color_count == expected[i].colors);
         if(entry.color_count)
             assert(entry.bank == expected[i].bank);
@@ -210,15 +213,28 @@ int main(void) {
 #endif
     }
 
-    ptx[member.bytes - 32] ^= 1;
+#ifndef __sh__
+    pvm[member.bytes - 32] ^= 1;
     assert(pvr_txr_archive_read(&archive, 72, staging, sizeof(staging), &entry) < 0 &&
            errno == EILSEQ);
     assert(!pvr_txr_archive_read(&archive, 7, staging, sizeof(staging), &entry));
-    ptx[member.bytes - 32] ^= 1;
-    ptx[64 + 32 * archive.count + 8] ^= 1;
+    pvm[member.bytes - 32] ^= 1;
+    pvm[needed - 1] ^= 1;
     assert(pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
                                 directory, sizeof(directory), NULL) < 0 &&
            errno == EILSEQ);
-    puts("PTX1 standalone and AFS PASS");
+#endif
+    lower = 0;
+    upper = sizeof(disc);
+    assert(!kosdec_afs_find(&afs, "basic.pvm", &member));
+    assert(!pvr_txr_archive_open(&archive, read_member, &member, member.bytes,
+                                 directory, sizeof(directory), NULL));
+    assert(!archive.indexed && archive.count == 3);
+    assert(!pvr_txr_archive_info(&archive, 1, &info) && !strcmp(info.name, "19"));
+    assert(!pvr_txr_archive_read(&archive, 1, staging, sizeof(staging), &entry));
+    assert(entry.bank == 4 && entry.color_count == 16);
+    assert(!pvr_txr_archive_read(&archive, 2, staging, sizeof(staging), &entry));
+    assert(entry.bank == 3 && entry.color_count == 256);
+    puts("PVM standalone and AFS PASS");
     return 0;
 }

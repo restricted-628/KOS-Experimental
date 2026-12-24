@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_shape_asset.h>
 
 #include <errno.h>
@@ -116,14 +117,14 @@ int pvr_chunk_shape_section_open(
     }
     if(size < PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SHAPE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SHAPE_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_SHAPE_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_SHAPE_SECTION_TARGET_BYTES ||
        read_le16(bytes + 22) != PVR_CHUNK_SHAPE_SECTION_DELTA_BYTES ||
        read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -149,8 +150,8 @@ int pvr_chunk_shape_section_open(
     }
     payload_bytes = (size_t)encoded_payload_bytes;
     if(payload_bytes != file_bytes - PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
-           bytes + PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES, payload_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+           bytes + PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES, payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -163,7 +164,7 @@ int pvr_chunk_shape_section_open(
     parsed.deltas = bytes + PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES +
                     target_bytes;
     parsed.delta_count = delta_count;
-    parsed.version = PVR_CHUNK_SHAPE_SECTION_VERSION;
+    parsed.reserved = PVR_CHUNK_SHAPE_SECTION_RESERVED;
 
     for(target_index = 0; target_index < parsed.target_count;
         ++target_index) {
@@ -214,7 +215,8 @@ int pvr_chunk_shape_section_target_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_shape_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_shape_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.target_count) {
         errno = ENOENT;
@@ -235,7 +237,8 @@ int pvr_chunk_shape_section_delta_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_shape_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_shape_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.delta_count) {
         errno = ENOENT;
@@ -266,7 +269,8 @@ int pvr_chunk_shape_section_materialize(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_shape_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_shape_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(target_capacity < checked.target_count ||
        delta_capacity < checked.delta_count) {

@@ -15,9 +15,9 @@ gmake -C utils/pvr-model-convert
 | --- | --- | --- |
 | OBJ, glTF or GLB | [pvr-model-convert](pvr-model-convert/README.md) | Chunk vertex and polygon streams, C source or a packed asset |
 | Chunk streams | [pvr-model-inspect](pvr-model-inspect/README.md) | Structural validation and model statistics |
-| Atlas and cell manifest | [pvr-cell-convert](pvr-cell-convert/README.md) | Sprite geometry in C and a PCA1 animation asset |
+| Atlas and cell manifest | [pvr-cell-convert](pvr-cell-convert/README.md) | Sprite geometry in C and a CELL animation asset |
 | Texture images | [pvrtex](pvrtex/), [vqenc](vqenc/), [kmgenc](kmgenc/) | PVR texture data, VQ compression or KMG files |
-| DcTx texture files | [ptx.py](pvrtex/ptx.py) | PTX1 assets for the [texture loader](../doc/manual/textures.md) |
+| PVR or DcTx texture files | [pvm.py](pvrtex/pvm.py) | PVM archives for the [texture loader](../doc/manual/textures.md) |
 | Height maps | [dcbumpgen](dcbumpgen/) | PVR bump maps |
 | TrueType, OpenType or X11 fonts | [font2txf](font2txf/README.md), [gentexfont](gentexfont/) | TXF texture fonts |
 | Blender geometry | [Blender exporter](blender/) | C source |

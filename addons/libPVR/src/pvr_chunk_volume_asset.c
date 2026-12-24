@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_volume_asset.h>
 
 #include <errno.h>
@@ -99,14 +100,14 @@ int pvr_chunk_volume_section_open(
     }
     if(size < PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_VOLUME_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_VOLUME_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_VOLUME_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_VOLUME_SECTION_RECORD_BYTES ||
        read_le16(bytes + 22) != sizeof(uint16_t) ||
        read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -128,9 +129,9 @@ int pvr_chunk_volume_section_open(
     encoded_payload_bytes = (uint64_t)record_bytes + stream_bytes;
     if(encoded_payload_bytes !=
        (uint64_t)file_bytes - PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
            bytes + PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES,
-           (size_t)encoded_payload_bytes)) {
+           (size_t)encoded_payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -143,7 +144,7 @@ int pvr_chunk_volume_section_open(
     parsed.words = (const uint16_t *)(bytes +
         PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES + record_bytes);
     parsed.word_count = word_count;
-    parsed.version = PVR_CHUNK_VOLUME_SECTION_VERSION;
+    parsed.reserved = PVR_CHUNK_VOLUME_SECTION_RESERVED;
 
     for(record_index = 0; record_index < parsed.record_count;
         ++record_index) {
@@ -189,7 +190,8 @@ int pvr_chunk_volume_section_record_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_volume_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_volume_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     return record_at(&checked, index, record);
 }
@@ -261,7 +263,8 @@ int pvr_chunk_volume_section_validate_model(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&model->model, &admitted) < 0 ||
+    if(PVR_RECHECK(model, &admitted,
+           pvr_chunk_model_open(&model->model, &admitted)) < 0 ||
        pvr_chunk_volume_section_iterator_init(&iterator, view) < 0)
         return -1;
 

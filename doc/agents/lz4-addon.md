@@ -16,7 +16,7 @@ Read root `AGENTS.md` and relevant `notes.md` decisions first. Owning lane:
 - `addons/libLZ4/lz4_frame_direct.c` and `addons/include/kos/vmu_lz4.h`:
   independent block decoding and optional VMU package payloads.
 - `addons/include/kos/lz4_seek*.h`, `utils/lz4pack` and `tests/lz4-seek-test`:
-  KLS1 files, archive member reads and asynchronous ISO request retirement.
+  KLZS files, archive member reads and asynchronous ISO request retirement.
 - `tests/lz4-adapter-test`: inspect its Makefile and allocation fixtures before
   running focused tests in an assigned isolated checkout.
 

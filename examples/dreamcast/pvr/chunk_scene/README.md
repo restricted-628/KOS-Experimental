@@ -1,6 +1,6 @@
 # Multi-model Chunk scene integration
 
-This companion to `chunk_asset` compiles an authored glTF scene into PCM2 at
+This companion to `chunk_asset` compiles an authored glTF scene into CHNK at
 build time. It joins existing model-table, hierarchy, skeleton, general-skin,
 sparse-morph, animation-catalog, transform-clip, morph-weight, and cooked-cache
 APIs. It does not introduce a scene graph, renderer, resource manager, or new
@@ -12,7 +12,7 @@ Build `make animated-showcase.elf` for a side-by-side flexible-sleeve demo:
 the cyan model uses skeletal animation alone; the orange model adds a bulge
 morph before the same skinning pass. Each original procedural mesh has 289
 vertices, 512 triangles, two blended joints, and a position/normal morph target.
-Both use the shared PCM2 loader, affine hierarchy, prepared skin palette, and
+Both use the shared CHNK loader, affine hierarchy, prepared skin palette, and
 admitted cooked-cache draw path below. No new renderer or kernel API is added.
 
 Build the showcase with assertions enabled; `NDEBUG` is rejected because
@@ -209,7 +209,7 @@ fixtures retain their existing checked lighting paths.
 but `generate-skin-grid.py` expands each mesh into a 16-by-16-cell grid. It
 preserves the original authored hierarchy, inverse binds, translation, and
 opposing morph curves, and adds tip-joint rotation/scale tracks to the clip.
-The generated glTF and PCM2 are build products, not external or
+The generated glTF and CHNK are build products, not external or
 proprietary model assets.
 
 Across both meshes there are 578 source vertices, 1,024 triangles, and 32
@@ -269,7 +269,7 @@ extraction remain deferred.
 The tilted-normal fixture exposed a converter bug: glTF normals were retained
 only as strip attributes, so indexed skin/morph source construction fell back
 to +Z. The converter now also emits glTF per-vertex normals in the existing
-indexed normal-bearing record types. Rebuild previously converted PCM2 assets
+indexed normal-bearing record types. Rebuild previously converted CHNK assets
 to obtain the fix; old assets are not silently repaired by the runtime.
 
 ## Animated model clipping
@@ -354,7 +354,7 @@ and positive/negative serial-log tests passed. SH-4 GCC 16.2 built all three
 scene ELFs. Flycast interpreter and dynarec each passed the grid goldens,
 240 rendered frames, zero reported PVR faults, and final cleanup; the serial
 checker accepted both logs. The original small scene also passed a dynarec
-smoke test. Host/target grid PCM2 files were byte-identical. These are targeted
+smoke test. Host/target grid CHNK files were byte-identical. These are targeted
 integration and execution results, not visual certification, a full host-suite
 sweep, or physical-hardware validation. No SDK implementation or SH4ZAM pin was
 changed in this batch.
@@ -373,7 +373,7 @@ SH-4 GCC 16.2 rebuilt all three scene ELFs. Flycast interpreter and dynarec
 each passed the TRS, normal, lighting, UV, and packet checks, all 240 rendered
 frames, zero reported PVR faults, and final cleanup. The serial checker accepted
 both logs, the original small scene passed a dynarec smoke test, and the host
-and target grid PCM2 files were byte-identical. The SH4ZAM source-pin check
+and target grid CHNK files were byte-identical. The SH4ZAM source-pin check
 remained clean. This was targeted converter/integration validation, not a full
 host-suite sweep, visual certification, or physical-hardware validation.
 

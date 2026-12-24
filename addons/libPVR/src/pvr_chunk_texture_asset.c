@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_model.h>
 #include <dc/pvr_texture_archive.h>
 
@@ -186,7 +187,8 @@ static int checked_view(const pvr_chunk_texture_section_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    return pvr_chunk_texture_section_open(view->data, view->size, checked);
+    return PVR_RECHECK(view, checked,
+           pvr_chunk_texture_section_open(view->data, view->size, checked));
 }
 
 static int check_header(const uint8_t *bytes, size_t size,
@@ -196,15 +198,15 @@ static int check_header(const uint8_t *bytes, size_t size,
 
     if(size < PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_TEXTURE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_TEXTURE_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_TEXTURE_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 16) != PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES ||
        read_le16(bytes + 18) ||
        memcmp(bytes + HEADER_RESERVED_OFFSET,
               (const uint8_t[HEADER_CRC_OFFSET - HEADER_RESERVED_OFFSET]){0},
               HEADER_CRC_OFFSET - HEADER_RESERVED_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -254,8 +256,8 @@ static int check_entries(const uint8_t *entries, uint32_t entry_count,
            !byte_count || (offset & 31u) || offset < previous_end ||
            offset > file_bytes ||
            byte_count > file_bytes - offset ||
-           (bytes && read_le32(encoded + 20) !=
-                     crc32_bytes(bytes + offset, byte_count)) ||
+           (bytes && PVR_ASSET_INVALID(read_le32(encoded + 20) !=
+                     crc32_bytes(bytes + offset, byte_count))) ||
            !valid_layout(encoded)) {
             errno = EILSEQ;
             return -1;
@@ -279,10 +281,10 @@ int pvr_chunk_texture_section_open(
     if(check_header(bytes, size, &count, &start) < 0)
         return -1;
     const uint8_t *entries = bytes + PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES;
-    if(read_le32(bytes + HEADER_ENTRIES_CRC_OFFSET) !=
-           crc32_bytes(entries, count * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES) ||
-       read_le32(bytes + HEADER_DATA_CRC_OFFSET) !=
-           crc32_bytes(bytes + start, size - start)) {
+    if(PVR_ASSET_INVALID(read_le32(bytes + HEADER_ENTRIES_CRC_OFFSET) !=
+           crc32_bytes(entries, count * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_DATA_CRC_OFFSET) !=
+           crc32_bytes(bytes + start, size - start))) {
         errno = EILSEQ;
         return -1;
     }
@@ -290,7 +292,7 @@ int pvr_chunk_texture_section_open(
         return -1;
     *view = (pvr_chunk_texture_section_view_t){
         .data = data, .size = size, .entries = entries,
-        .entry_count = count, .version = PVR_CHUNK_TEXTURE_SECTION_VERSION
+        .entry_count = count, .reserved = PVR_CHUNK_TEXTURE_SECTION_RESERVED
     };
     return 0;
 }
@@ -377,80 +379,289 @@ static int read_exact(pvr_txr_archive_reader_t reader, void *context,
     return 0;
 }
 
-/* Optional PAL1 directory between the PTX1 table and first data byte.
-   One descriptor per texture, followed by tightly packed ARGB8888 colors. */
-static bool valid_palettes(const uint8_t *block, size_t size,
-                           const uint8_t *entries, size_t count) {
-    size_t next = 8 + 8 * count;
+/* PVMH rows are in model order. Their IDs select physical PVRT ordinals.
+   Normalize plain PVM headers once. KOSX supplies the same index directly
+   for sparse game IDs and layouts without a standard category code. */
+enum {
+    NAMES = 1, CATEGORY = 2, STATUS = 4, GLOBAL = 8,
+    BANK = 0x400, PALETTES = 0x800, ROW_BYTES = 32
+};
 
-    if(size < next || memcmp(block, "PAL1", 4) ||
-       read_le32(block + 4) != crc32_bytes(block + 8, size - 8))
-        return false;
-    for(size_t i = 0; i < count; ++i) {
-        const uint8_t *p = block + 8 + 8 * i;
-        uint8_t format = entries[i * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES + 2];
-        size_t colors = read_le16(p + 4);
-        unsigned limit = format == PVR_TXR_SURFACE_PAL4BPP ? 16 :
-                         format == PVR_TXR_SURFACE_PAL8BPP ? 256 : 0;
-        if(!limit) {
-            if(read_le32(p) || read_le32(p + 4))
-                return false;
+static int malformed(void) {
+    errno = EILSEQ;
+    return -1;
+}
+
+static void put16(uint8_t *p, unsigned n) {
+    p[0] = n;
+    p[1] = n >> 8;
+}
+
+static void put32(uint8_t *p, uint32_t n) {
+    put16(p, n);
+    put16(p + 2, n >> 16);
+}
+
+static int pvm_image(uint8_t *row, const uint8_t *h, uint32_t offset) {
+    unsigned w = read_le16(h + 12), height = read_le16(h + 14);
+    unsigned kind = h[9], layout = PVR_TXR_SURFACE_TWIDDLED;
+    unsigned cb = 0, prefix = 0;
+    bool mip = false;
+    size_t size;
+
+    switch(kind) {
+        case 1: case 5: case 7: case 13: break;
+        case 2: case 6: case 8: mip = true; prefix = 4; break;
+        case 18: mip = true; break;
+        case 9: layout = PVR_TXR_SURFACE_LINEAR; break;
+        case 3: case 4: case 16: case 17:
+            layout = PVR_TXR_SURFACE_VQ;
+            mip = kind == 4 || kind == 17;
+            cb = 256;
+            if(kind >= 16) {
+                if(w <= 16) cb = 16;
+                else if(w <= 32) cb = mip ? 64 : 32;
+                else if(w <= 64 && !mip) cb = 128;
+            }
+            break;
+        default:
+            errno = ENOTSUP;
+            return -1;
+    }
+    if(expected_image_size(w, height, h[8], layout, mip, cb, &size) ||
+       size < prefix || size - prefix > read_le32(h + 4) - 8)
+        return malformed();
+    row[2] = h[8];
+    row[3] = layout;
+    put16(row + 4, w);
+    put16(row + 6, height);
+    put16(row + 8, mip);
+    put16(row + 10, cb);
+    put32(row + 12, offset + 16);
+    put32(row + 16, size);
+    row[31] = prefix;
+    return 0;
+}
+
+static int pvm_directory(pvr_txr_archive_t *a, uint8_t *rows, size_t first,
+                         size_t end, bool indexed) {
+    const uint8_t *base = a->directory;
+    unsigned flags = a->flags;
+
+    for(size_t i = 0; i < a->count; ++i) {
+        const uint8_t *item = base + 12 + i * a->stride;
+        unsigned id = read_le16(item);
+        if(id >= a->count || (indexed && id != i))
+            return malformed();
+        uint8_t *row = rows + ROW_BYTES * id;
+        if(indexed) {
+            uint32_t pos = read_le32(row + 12), size = read_le32(row + 16);
+            uint32_t colors = read_le32(row + 24);
+            unsigned n = read_le16(row + 28);
+            unsigned limit = row[2] == PVR_TXR_SURFACE_PAL4BPP ? 16 :
+                             row[2] == PVR_TXR_SURFACE_PAL8BPP ? 256 : 0;
+            if(pos < first || pos > end || size > end - pos || row[31] ||
+               (pos & 31) || !valid_layout(row) ||
+               read_le16(row) > PVR_CHUNK_TEXTURE_IDENTIFIER_MAX ||
+               (id && read_le16(row - ROW_BYTES) >= read_le16(row)) ||
+               n > limit || (!n != !limit) || colors > first ||
+               n * 4u > first - colors || row[30] * limit >= 1024)
+                return malformed();
             continue;
         }
-        if(!colors || colors > limit || p[6] >= 1024 / limit || p[7] ||
-           read_le32(p) != next || colors * 4 > size - next)
-            return false;
-        next += colors * 4;
+        if(row[31])
+            return malformed();
+        row[31] = 1; /* Mark visited until pvm_image supplies the prefix. */
+        put16(row, id);
+        if(flags & BANK)
+            row[30] = item[a->stride - 1] >> 2;
     }
-    return size - next < 32 && !memcmp(block + next, (uint8_t[32]){0}, size - next);
+    return 0;
+}
+
+static int pvm_palettes(pvr_txr_archive_t *a, uint8_t *rows, size_t at,
+                        size_t first, uint8_t *extra, size_t remaining) {
+    while(at < first) {
+        if(first - at < 8)
+            return malformed();
+        const uint8_t *chunk = a->directory + at;
+        uint32_t len = read_le32(chunk + 4);
+        if(len > first - at - 8)
+            return malformed();
+        at += 8 + len;
+        if(memcmp(chunk, "PVPL", 4))
+            continue;
+        if(len < 8)
+            return malformed();
+        unsigned format = read_le16(chunk + 8), bank = read_le16(chunk + 10);
+        unsigned start = read_le16(chunk + 12), n = read_le16(chunk + 14);
+        unsigned width = format == 3 || format == 6 ? 4 : 2;
+        if((format > 3 && format != 6) || bank >= 64 || !n ||
+           bank * 16 + start + n > 1024 || n * width > len - 8)
+            return malformed();
+        const uint8_t *colors = chunk + 16;
+        if(width == 2) {
+            if(remaining < 4 * n)
+                return malformed();
+            remaining -= 4 * n;
+            for(unsigned i = 0; i < n; ++i) {
+                unsigned c = read_le16(colors + 2 * i);
+                unsigned r = c >> (format == 1 ? 11 : 10) & 31;
+                unsigned g = c >> 5 & (format == 1 ? 63 : 31);
+                unsigned b = c & 31;
+                uint32_t argb = format == 2 ?
+                    ((c & 0xf000) << 12 | (c & 0xf00) << 8 |
+                     (c & 0xf0) << 4 | (c & 15)) * 17u :
+                    ((format || c & 0x8000 ? 255u : 0u) << 24 |
+                     (r * 255 / 31) << 16 | (g * 255 / (format ? 63 : 31)) << 8 |
+                     b * 255 / 31);
+                put32(extra + 4 * i, argb);
+            }
+            colors = extra;
+            extra += 4 * n;
+        }
+        for(size_t i = 0; i < a->count; ++i) {
+            uint8_t *row = rows + i * ROW_BYTES;
+            if(row[2] < PVR_TXR_SURFACE_PAL4BPP || row[30] != bank || start)
+                continue;
+            unsigned max = row[2] == PVR_TXR_SURFACE_PAL4BPP ? 16 : 256;
+            if(n <= max) {
+                put32(row + 24, colors - a->directory);
+                put16(row + 28, n);
+            }
+        }
+    }
+    return 0;
 }
 
 int pvr_txr_archive_open(pvr_txr_archive_t *archive,
                          pvr_txr_archive_reader_t read_at, void *context,
                          size_t bytes, void *workspace, size_t capacity,
                          size_t *needed) {
-    uint8_t header[PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES];
-    uint32_t count, start;
-
+    uint8_t h[16];
     if(!archive || !read_at) {
         errno = EINVAL;
         return -1;
     }
-    if(bytes < sizeof(header)) {
-        errno = EILSEQ;
+    if(bytes < 28 || bytes > UINT32_MAX)
+        return malformed();
+    if(read_exact(read_at, context, 0, h, 12))
         return -1;
-    }
-    if(read_exact(read_at, context, 0, header, sizeof(header)) < 0 ||
-       check_header(header, bytes, &count, &start) < 0)
-        return -1;
+    unsigned flags = read_le16(h + 8), count = read_le16(h + 10);
+    unsigned stride = 2 + !!(flags & NAMES) * 28 + !!(flags & CATEGORY) * 2 +
+                      !!(flags & STATUS) * 2 + !!(flags & (GLOBAL | BANK)) * 4;
+    size_t length = read_le32(h + 4);
+    if(memcmp(h, "PVMH", 4) || !count || flags & ~0x1fffu ||
+       length < 4 + stride * count || length > bytes - 24)
+        return malformed();
 
-    size_t table = count * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES;
-    size_t size = start - sizeof(header);
-    size_t extra = size - table;
-    if(extra > 8 + count * (8 + 256 * 4) + 31) {
-        errno = EILSEQ;
-        return -1;
+    size_t at = length + 8, first = at, extra = 0;
+    bool indexed = false;
+    /* Locate the first image without reading any texture payload. */
+    for(;;) {
+        if(bytes - first < 16)
+            return malformed();
+        if(read_exact(read_at, context, first, h, 16))
+            return -1;
+        size_t n = read_le32(h + 4);
+        if(n > bytes - first - 8)
+            return malformed();
+        if(!memcmp(h, "PVRT", 4))
+            break;
+        if(first == at && !memcmp(h, "KOSX", 4)) {
+            if(n != 8 + ROW_BYTES * count)
+                return malformed();
+            first = read_le32(h + 8);
+            if(first < at + 8 + n || first > bytes - 16)
+                return malformed();
+            indexed = true;
+            break;
+        }
+        if(!memcmp(h, "PVPL", 4) && read_le16(h + 8) < 3)
+            extra += 4u * read_le16(h + 14);
+        first += 8 + n;
+        if(first > 0x1000000 || extra > 0x1000000)
+            return malformed();
     }
+    size_t size = first + (indexed ? 0 : count * ROW_BYTES + extra);
     if(needed)
         *needed = size;
     if(!workspace || size > capacity) {
         errno = ENOSPC;
         return -1;
     }
-    if(read_exact(read_at, context, sizeof(header), workspace, size) < 0)
+    uint8_t *base = workspace;
+    if(read_exact(read_at, context, 0, base, first))
         return -1;
-    const uint8_t *palettes = extra ? (uint8_t *)workspace + table : NULL;
-    if(read_le32(header + HEADER_ENTRIES_CRC_OFFSET) !=
-           crc32_bytes(workspace, table) ||
-       check_entries(workspace, count, start, bytes, NULL) < 0 ||
-       (extra && !valid_palettes(palettes, extra, workspace, count))) {
-        errno = EILSEQ;
+    uint8_t *rows = base + (indexed ? at + 16 : first);
+    pvr_txr_archive_t a = {
+        .read_at = read_at, .context = context, .entries = rows,
+        .directory = base, .count = count, .stride = stride, .flags = flags,
+        .indexed = indexed
+    };
+    if(!indexed)
+        memset(rows, 0, count * ROW_BYTES);
+    else if(PVR_ASSET_INVALID(read_le32(base + at + 12) !=
+                crc32_bytes(rows, first - at - 16)))
+        return malformed();
+    if(pvm_directory(&a, rows, first, bytes, indexed))
+        return -1;
+
+    if(!indexed) {
+        size_t pos = first;
+        unsigned id = 0;
+        while(pos < bytes) {
+            if(bytes - pos < 8)
+                return malformed();
+            if(read_exact(read_at, context, pos, h, 8))
+                return -1;
+            size_t n = read_le32(h + 4);
+            if(n > bytes - pos - 8)
+                return malformed();
+            if(!memcmp(h, "PVRT", 4)) {
+                if(id >= count || n < 8)
+                    return malformed();
+                if(read_exact(read_at, context, pos + 8, h + 8, 8) ||
+                   pvm_image(rows + ROW_BYTES * id++, h, pos))
+                    return -1;
+            }
+            pos += 8 + n;
+        }
+        if(id != count || pvm_palettes(&a, rows, at, first, rows + count * ROW_BYTES, extra))
+            return malformed();
+        for(size_t i = 0; i < count; ++i)
+            if(rows[i * ROW_BYTES + 2] == PVR_TXR_SURFACE_PAL8BPP)
+                rows[i * ROW_BYTES + 30] >>= 4;
+    }
+    *archive = a;
+    return 0;
+}
+
+int pvr_txr_archive_info(const pvr_txr_archive_t *archive, size_t ordinal,
+                         pvr_txr_archive_info_t *info) {
+    if(!archive || !info || ordinal >= archive->count) {
+        errno = EINVAL;
         return -1;
     }
-    *archive = (pvr_txr_archive_t){
-        .read_at = read_at, .context = context, .entries = workspace,
-        .palettes = palettes, .count = count
-    };
+    const uint8_t *p = archive->directory + 12 + ordinal * archive->stride;
+    unsigned flags = archive->flags;
+    *info = (pvr_txr_archive_info_t){.physical = read_le16(p)};
+    info->identifier = read_le16(archive->entries + ROW_BYTES * info->physical);
+    p += 2;
+    if(flags & NAMES) {
+        memcpy(info->name, p, 28);
+        p += 28;
+    }
+    if(flags & CATEGORY) {
+        info->category = read_le16(p);
+        p += 2;
+    }
+    if(flags & STATUS) {
+        info->status = read_le16(p);
+        p += 2;
+    }
+    if(flags & GLOBAL)
+        info->global_index = read_le32(p) & (flags & BANK ? 0x03ffffff : UINT32_MAX);
     return 0;
 }
 
@@ -468,13 +679,10 @@ int pvr_txr_archive_get(const pvr_txr_archive_t *archive, size_t index,
     const uint8_t *row = archive->entries +
         index * PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES;
     decode_entry(row, &result.image);
-    if(archive->palettes) {
-        const uint8_t *p = archive->palettes + 8 + index * 8;
-        result.color_count = read_le16(p + 4);
-        result.bank = p[6];
-        if(result.color_count)
-            result.colors = archive->palettes + read_le32(p);
-    }
+    result.color_count = read_le16(row + 28);
+    result.bank = row[30];
+    if(result.color_count)
+        result.colors = archive->directory + read_le32(row + 24);
     *entry = result;
     return 0;
 }
@@ -515,6 +723,10 @@ int pvr_txr_archive_range(const pvr_txr_archive_t *archive, uint16_t id,
     const uint8_t *row = archive_lookup(archive, id, &index);
     if(!row)
         return -1;
+    if(row[31]) {
+        errno = ENOTSUP;
+        return -1;
+    }
     *offset = read_le32(row + 12);
     *bytes = read_le32(row + 16);
     return 0;
@@ -524,7 +736,8 @@ static int finish_entry(const pvr_txr_archive_t *archive, size_t index,
                         const uint8_t *row, const void *staging, size_t bytes,
                         pvr_txr_archive_entry_t *entry) {
     if(bytes != read_le32(row + 16) ||
-       crc32_bytes(staging, bytes) != read_le32(row + 20)) {
+       PVR_ASSET_INVALID(archive->indexed &&
+                         crc32_bytes(staging, bytes) != read_le32(row + 20))) {
         errno = EILSEQ;
         return -1;
     }
@@ -565,7 +778,9 @@ int pvr_txr_archive_read(const pvr_txr_archive_t *archive, uint16_t id,
         return -1;
     }
     if(read_exact(archive->read_at, archive->context, read_le32(row + 12),
-                  staging, bytes) < 0)
+                  (uint8_t *)staging + row[31], bytes - row[31]) < 0)
         return -1;
+    if(row[31])
+        memset(staging, 0, row[31]);
     return finish_entry(archive, index, row, staging, bytes, entry);
 }

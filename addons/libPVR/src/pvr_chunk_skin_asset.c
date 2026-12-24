@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_skin_asset.h>
 
 #include <errno.h>
@@ -93,13 +94,13 @@ int pvr_chunk_skin_general_section_open(
     }
     if(size < PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SKIN_GENERAL_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SKIN_GENERAL_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_SKIN_GENERAL_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES ||
        read_le16(bytes + 24) != PVR_CHUNK_SKIN_GENERAL_SPAN_BYTES ||
        read_le16(bytes + 26) != PVR_CHUNK_SKIN_GENERAL_WEIGHT_BYTES ||
        read_le32(bytes + HEADER_RESERVED_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -127,8 +128,8 @@ int pvr_chunk_skin_general_section_open(
     }
     payload_bytes = (size_t)encoded_payload_bytes;
     if(payload_bytes != file_bytes - PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
-           bytes + PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES, payload_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+           bytes + PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES, payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -142,7 +143,7 @@ int pvr_chunk_skin_general_section_open(
                      span_bytes;
     parsed.weight_count = weight_count;
     parsed.joint_count = joint_count;
-    parsed.version = PVR_CHUNK_SKIN_GENERAL_VERSION;
+    parsed.reserved = PVR_CHUNK_SKIN_GENERAL_RESERVED;
 
     for(index = 0; index < parsed.span_count; ++index) {
         pvr_chunk_skin_span_t span;
@@ -196,8 +197,9 @@ int pvr_chunk_skin_general_section_span_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skin_general_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_skin_general_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.span_count) {
         errno = ENOENT;
@@ -218,8 +220,9 @@ int pvr_chunk_skin_general_section_weight_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skin_general_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_skin_general_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.weight_count) {
         errno = ENOENT;
@@ -251,8 +254,9 @@ int pvr_chunk_skin_general_section_materialize(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skin_general_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_skin_general_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(span_capacity < checked.span_count ||
        weight_capacity < checked.weight_count) {

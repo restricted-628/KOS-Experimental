@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_cache.h>
 
 #include <errno.h>
@@ -97,7 +98,8 @@ int pvr_chunk_model_cache_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&plan->view.model, &checked) < 0 ||
+    if(PVR_RECHECK(&plan->view, &checked,
+           pvr_chunk_model_open(&plan->view.model, &checked)) < 0 ||
        pvr_chunk_polygon_iterator_init(&iterator,
            checked.model.polygon_words,
            checked.model.polygon_word_count) < 0)
@@ -718,7 +720,11 @@ int pvr_chunk_model_cache_draw_prepare(const pvr_chunk_model_cache_t *cache,
         errno = EINVAL;
         return -1;
     }
-    if(cache_valid(cache) < 0 ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(cache_valid(cache) < 0) ||
        address_range(cache, sizeof(*cache), &cache_start, &cache_end) < 0 ||
        address_range(cache->storage, cache->storage_bytes,
                       &storage_start, &storage_end) < 0 ||
@@ -729,7 +735,7 @@ int pvr_chunk_model_cache_draw_prepare(const pvr_chunk_model_cache_t *cache,
         errno = EINVAL;
         return -1;
     }
-    for(size_t i = 0; i < cache->vertex_count; ++i)
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < cache->vertex_count; ++i)
         if(finite_deformation(cache->deform_vertices + i) < 0)
             return -1;
     draw->cache = *cache;
@@ -755,7 +761,12 @@ static int emit_preflight(const pvr_chunk_model_cache_t *cache,
     uintptr_t output_end = 0;
     size_t bytes;
 
-    if((!admitted && cache_valid(cache) < 0) || matrix_valid(matrix) < 0 ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(!admitted && cache_valid(cache) < 0) ||
+       matrix_valid(matrix) < 0 ||
        sink_valid(sink, cache->vertex_count) < 0)
         return -1;
     if(cache->vertex_count &&
@@ -874,7 +885,7 @@ static int cache_emit_filtered(
                 }
                 deformation = &resolved;
             }
-            if((!admitted || resolve_vertex) &&
+            if(((KOS_ASSET_CHECKS && !admitted) || resolve_vertex) &&
                finite_deformation(deformation) < 0)
                 goto fail;
 
@@ -1028,7 +1039,8 @@ int pvr_chunk_model_two_volume_cache_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&plan->view.model, &checked) < 0 ||
+    if(PVR_RECHECK(&plan->view, &checked,
+           pvr_chunk_model_open(&plan->view.model, &checked)) < 0 ||
        pvr_chunk_polygon_iterator_init(&iterator,
            checked.model.polygon_words,
            checked.model.polygon_word_count) < 0)
@@ -1410,7 +1422,11 @@ int pvr_chunk_model_two_volume_cache_draw_prepare(
         errno = EINVAL;
         return -1;
     }
-    if(two_volume_cache_valid(cache) < 0 ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(two_volume_cache_valid(cache) < 0) ||
        address_range(cache, sizeof(*cache), &cache_start, &cache_end) < 0 ||
        address_range(cache->storage, cache->storage_bytes,
                       &storage_start, &storage_end) < 0 ||
@@ -1421,7 +1437,7 @@ int pvr_chunk_model_two_volume_cache_draw_prepare(
         errno = EINVAL;
         return -1;
     }
-    for(size_t i = 0; i < cache->vertex_count; ++i)
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < cache->vertex_count; ++i)
         if(finite_deformation(cache->deform_vertices + i) < 0)
             return -1;
     draw->cache = *cache;
@@ -1484,7 +1500,11 @@ static int two_volume_emit_preflight(
     uintptr_t output_end = 0;
     size_t bytes;
 
-    if((!admitted && two_volume_cache_valid(cache) < 0) ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(!admitted && two_volume_cache_valid(cache) < 0) ||
        matrix_valid(matrix) < 0 ||
        two_volume_cache_sink_valid(cache, sink) < 0)
         return -1;
@@ -1602,7 +1622,7 @@ static int two_volume_cache_emit_filtered(
                 }
                 deformation = &resolved;
             }
-            if((!admitted || resolve_vertex) &&
+            if(((KOS_ASSET_CHECKS && !admitted) || resolve_vertex) &&
                finite_deformation(deformation) < 0)
                 goto fail;
 
@@ -1812,7 +1832,8 @@ int pvr_chunk_model_modifier_cache_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&plan->view.model, &checked) < 0 ||
+    if(PVR_RECHECK(&plan->view, &checked,
+           pvr_chunk_model_open(&plan->view.model, &checked)) < 0 ||
        pvr_chunk_polygon_iterator_init(&iterator,
            checked.model.polygon_words,
            checked.model.polygon_word_count) < 0)
@@ -2133,7 +2154,11 @@ int pvr_chunk_model_modifier_cache_draw_prepare(
         errno = EINVAL;
         return -1;
     }
-    if(modifier_cache_valid(cache) < 0 ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(modifier_cache_valid(cache) < 0) ||
        address_range(cache, sizeof(*cache), &cache_start, &cache_end) < 0 ||
        address_range(cache->storage, cache->storage_bytes,
                       &storage_start, &storage_end) < 0 ||
@@ -2144,7 +2169,7 @@ int pvr_chunk_model_modifier_cache_draw_prepare(
         errno = EINVAL;
         return -1;
     }
-    for(size_t i = 0; i < cache->corner_count; ++i)
+    for(size_t i = 0; KOS_ASSET_CHECKS && i < cache->corner_count; ++i)
         if(finite_deformation(cache->deform_vertices + i) < 0)
             return -1;
     draw->cache = *cache;
@@ -2168,7 +2193,11 @@ static int modifier_cache_emit_preflight(
     uintptr_t output_end = 0;
     size_t bytes;
 
-    if((!admitted && modifier_cache_valid(cache) < 0) ||
+    if(!cache) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(PVR_ASSET_INVALID(!admitted && modifier_cache_valid(cache) < 0) ||
        matrix_valid(matrix) < 0 ||
        pvr_chunk_render_modifier_sink_valid(sink) < 0 ||
        pvr_chunk_render_modifier_config_valid(config, sink) < 0)
@@ -2267,7 +2296,7 @@ static int modifier_cache_emit(
                     goto fail;
                 }
             }
-            if((!admitted || resolve_vertex) &&
+            if(((KOS_ASSET_CHECKS && !admitted) || resolve_vertex) &&
                finite_deformation(deformations + corner) < 0)
                 goto fail;
         }

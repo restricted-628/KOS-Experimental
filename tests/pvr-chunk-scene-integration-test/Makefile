@@ -55,27 +55,27 @@ $(COMPACT_TARGET): $(SOURCES) host-support.h $(EXAMPLE)/grid-goldens.h $(EXAMPLE
 skin-grid.gltf: $(EXAMPLE)/chunk-scene.gltf $(EXAMPLE)/generate-skin-grid.py
 	$(PYTHON) $(EXAMPLE)/generate-skin-grid.py $< $@
 
-skin-grid.pcm: skin-grid.gltf ../../utils/pvr-model-convert/pvr-model-convert
-	../../utils/pvr-model-convert/pvr-model-convert --emit-asset --section-directory \
+skin-grid.chk: skin-grid.gltf ../../utils/pvr-model-convert/pvr-model-convert
+	../../utils/pvr-model-convert/pvr-model-convert --emit-asset \
 		--cooked-cache --join-strips --texture-id 7 $< $@
 
-fixture.pcm: $(EXAMPLE)/chunk-scene.gltf ../../utils/pvr-model-convert/pvr-model-convert
-	../../utils/pvr-model-convert/pvr-model-convert --emit-asset --section-directory \
+fixture.chk: $(EXAMPLE)/chunk-scene.gltf ../../utils/pvr-model-convert/pvr-model-convert
+	../../utils/pvr-model-convert/pvr-model-convert --emit-asset \
 		--cooked-cache $< $@
 
 ../../utils/pvr-model-convert/pvr-model-convert: ../../utils/pvr-model-convert/pvr-model-convert.c
 	$(MAKE) -C ../../utils/pvr-model-convert
 
-test: $(TARGET) fixture.pcm $(GRID_TARGET) skin-grid.pcm $(CLIP_TARGET) $(COMPACT_TARGET)
-	$(PYTHON) test.py ./$(TARGET) fixture.pcm
-	$(PYTHON) test.py ./$(GRID_TARGET) skin-grid.pcm --grid
-	$(PYTHON) test.py ./$(CLIP_TARGET) skin-grid.pcm --grid --clip
-	$(PYTHON) test.py ./$(COMPACT_TARGET) skin-grid.pcm --grid --clip
+test: $(TARGET) fixture.chk $(GRID_TARGET) skin-grid.chk $(CLIP_TARGET) $(COMPACT_TARGET)
+	$(PYTHON) test.py ./$(TARGET) fixture.chk
+	$(PYTHON) test.py ./$(GRID_TARGET) skin-grid.chk --grid
+	$(PYTHON) test.py ./$(CLIP_TARGET) skin-grid.chk --grid --clip
+	$(PYTHON) test.py ./$(COMPACT_TARGET) skin-grid.chk --grid --clip
 	$(PYTHON) test-workload-log.py
 	$(PYTHON) test-skin-grid.py
 
 clean:
-	rm -f $(TARGET) fixture.pcm $(GRID_TARGET) $(CLIP_TARGET) $(COMPACT_TARGET) skin-grid.gltf skin-grid.pcm
+	rm -f $(TARGET) fixture.chk $(GRID_TARGET) $(CLIP_TARGET) $(COMPACT_TARGET) skin-grid.gltf skin-grid.chk
 
 include ../../utils/Makefile.sh4zam-state
 $(COMPACT_TARGET): sh4zam-state.o $(SHZ_HOST_HEADERS)

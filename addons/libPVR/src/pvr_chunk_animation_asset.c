@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_animation_asset.h>
 #include <dc/sh4zam.h>
 
@@ -15,7 +16,7 @@
 #include <string.h>
 
 /*
- * PAT1 is deliberately a three-array format: fixed transform bindings,
+ * ANIM is deliberately a three-array format: fixed transform bindings,
  * fixed track spans, then fixed canonical keys. Transform records store track
  * ordinals rather than pointers; materialization resolves those ordinals into
  * the existing animation runtime after the complete byte image is admitted.
@@ -380,7 +381,7 @@ int pvr_chunk_animation_section_open(
     uint32_t transform_bytes;
     uint32_t track_bytes;
     uint32_t key_bytes;
-    uint16_t version;
+    uint16_t reserved;
     uint16_t serialized_key_bytes;
     uint64_t encoded_payload_bytes;
     size_t payload_bytes;
@@ -399,14 +400,14 @@ int pvr_chunk_animation_section_open(
        read_le16(bytes + 26) != PVR_CHUNK_ANIMATION_SECTION_TRACK_BYTES ||
        read_le16(bytes + 30) ||
        read_le32(bytes + HEADER_RESERVED_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
 
-    version = read_le16(bytes + 4);
-    if(version != PVR_CHUNK_ANIMATION_SECTION_VERSION) {
+    reserved = read_le16(bytes + 4);
+    if(reserved != PVR_CHUNK_ANIMATION_SECTION_RESERVED) {
         errno = EILSEQ;
         return -1;
     }
@@ -446,9 +447,9 @@ int pvr_chunk_animation_section_open(
     payload_bytes = (size_t)encoded_payload_bytes;
     if(payload_bytes != file_bytes -
                             PVR_CHUNK_ANIMATION_SECTION_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
            bytes + PVR_CHUNK_ANIMATION_SECTION_HEADER_BYTES,
-           payload_bytes)) {
+           payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -466,7 +467,7 @@ int pvr_chunk_animation_section_open(
     parsed.key_count = key_count;
     parsed.start_time = read_float(bytes + 44);
     parsed.end_time = read_float(bytes + 48);
-    parsed.version = version;
+    parsed.reserved = reserved;
     parsed.key_bytes = serialized_key_bytes;
     if(!isfinite(parsed.start_time) || !isfinite(parsed.end_time) ||
        parsed.start_time >= parsed.end_time) {
@@ -545,8 +546,9 @@ int pvr_chunk_animation_section_transform_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.transform_count) {
         errno = ENOENT;
@@ -567,8 +569,9 @@ int pvr_chunk_animation_section_track_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.track_count) {
         errno = ENOENT;
@@ -606,8 +609,9 @@ int pvr_chunk_animation_section_materialize(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if((checked.key_count && !keys) ||
        (checked.track_count && !tracks) ||

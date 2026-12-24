@@ -161,7 +161,7 @@ For experimental native mip chains use `pvr_txr_surface_alloc_vq` with
 `codebook_bytes / 8` physical slots and mipmapping enabled. Pass the exact
 payload length to `pvr_txr_surface_upload` with `PVR_TXR_TRANSFER_CPU`.
 For Flycast use a mipmapped twiddled surface and expand once with
-`pvr_txr_surface_upload_indexed_vq_mips`. [PTX1 archives](../../doc/manual/textures.md#standalone-ptx1-texture-archives)
+`pvr_txr_surface_upload_indexed_vq_mips`. [PVM archives](../../doc/manual/textures.md#pvm-texture-archives)
 support both choices.
 The standalone grouped trainer counts all supplied slots. The texture
 encoder owns the YUV mip tail.

@@ -12,7 +12,7 @@ import struct
 
 from elf_plan import ELF_HEADER, integer, load_plan, power_of_two, require
 
-HEADER = struct.Struct("<4sHH10I16s")
+HEADER = struct.Struct("<4s2sH10I16s")
 DESCRIPTOR = struct.Struct("<6I8s")
 SECTION = struct.Struct("<10I")
 SYMBOL = struct.Struct("<IIIBBH")
@@ -205,15 +205,15 @@ def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
             payload.extend(image[start:start + segment["file_size"]])
     total = elf_offset + len(payload)
     require(total <= INT32_MAX, "package exceeds supported source length")
-    version = 3 if compact else (2 if any(plan["lifecycle"]) else 1)
-    header = HEADER.pack(b"DCo@", version, HEADER.size, 0, len(segments), base, size,
+    layout = "PK" if compact else "EL"
+    header = HEADER.pack(b"DCo@", layout.encode(), HEADER.size, 0, len(segments), base, size,
                          plan["entry_offset"], profile, elf_offset, len(payload), total,
                          DESCRIPTOR.size, struct.pack("<4I", *plan["lifecycle"]))
     descriptors = b"".join(DESCRIPTOR.pack(s["memory_offset"], s["file_size"],
                            s["memory_size"], s["file_offset"], s["elf_permissions"],
                            s["alignment"], bytes(8)) for s in segments)
     package = header + descriptors + bytes(payload)
-    manifest = {"schema": "kos-overlay-package", "version": version,
+    manifest = {"schema": "kos-overlay-package", "layout": layout,
                 "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
                 "elf_bytes": len(image), "elf_sha256": plan["image_sha256"],
                 "execution_base": base, "slot_bytes": size,
@@ -224,19 +224,19 @@ def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
 
 
 def verify(package, expected, original=None):
-    require(expected.get("schema") == "kos-overlay-package" and expected.get("version") in (1, 2, 3),
+    require(expected.get("schema") == "kos-overlay-package" and expected.get("layout") in ("EL", "PK"),
             "unsupported expected manifest")
     require(len(package) >= HEADER.size and len(package) == expected.get("package_bytes") and
             hashlib.sha256(package).hexdigest() == expected.get("package_sha256"),
             "package length/digest mismatch")
     h = HEADER.unpack_from(package)
-    require(h[0:4] == (b"DCo@", expected["version"], HEADER.size, 0) and
+    require(h[0:4] == (b"DCo@", expected["layout"].encode(), HEADER.size, 0) and
             1 <= h[4] <= MAX_SEGMENTS and h[8] in (PROFILE_P1, PROFILE_VM) and
             h[8] == expected.get("abi_profile") and
             h[9] == HEADER.size + h[4] * DESCRIPTOR.size and
             h[10] > 0 and h[9] + h[10] == h[11] == len(package) and
-            h[12] == DESCRIPTOR.size and (h[1] != 1 or h[13] == bytes(16)), "invalid package header")
-    compact = h[1] == 3
+            h[12] == DESCRIPTOR.size, "invalid package header")
+    compact = h[1] == b"PK"
     require(not compact or original is not None, "compact verification requires the original ELF")
     rebuilt, manifest = pack(original if compact else package[h[9]:], h[5], h[6], h[8],
                              expected.get("imports"), compact=compact)
@@ -258,7 +258,7 @@ def main():
                       help="explicit execution profile; vm requires 4 KiB layout")
     make.add_argument("--compact", action="store_true")
     check = commands.add_parser("verify")
-    check.add_argument("--elf", type=Path, help="original ELF for v3 verification")
+    check.add_argument("--elf", type=Path, help="original ELF for compact verification")
     check.add_argument("package", type=Path)
     check.add_argument("manifest", type=Path)
     args = parser.parse_args()

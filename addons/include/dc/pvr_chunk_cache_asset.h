@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PCC1` at the start of a cooked cache. */
-#define PVR_CHUNK_CACHE_SECTION_MAGIC UINT32_C(0x31434350)
+/** \brief Little-endian bytes `CACH` at the start of a cooked cache. */
+#define PVR_CHUNK_CACHE_SECTION_MAGIC UINT32_C(0x48434143)
 
-/** \brief Current serialized cooked-cache version. */
-#define PVR_CHUNK_CACHE_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_CACHE_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized cooked-cache header size. */
 #define PVR_CHUNK_CACHE_SECTION_HEADER_BYTES 128u
@@ -68,7 +68,7 @@ typedef struct pvr_chunk_cache_section_view {
     float radius;
     pvr_chunk_cache_section_kind_t kind;
     pvr_geometry_vertex_format_t format;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_cache_section_view_t;
 
 /** \brief Caller-owned materialization requirement. */
@@ -78,19 +78,19 @@ typedef struct pvr_chunk_cache_section_requirements {
     pvr_chunk_cache_section_kind_t kind;
 } pvr_chunk_cache_section_requirements_t;
 
-/** \brief Parse and completely validate one cooked-cache section.
+/** \brief Open one cooked-cache section.
 
-    Framing, canonical offsets, reserved fields, checksums, counts, state,
-    packet commands, finite geometry, strip coverage, and modifier topology
-    are checked before \p view changes. The source remains caller-owned and
+    Host checks cover framing, offsets, reserved fields, checksums, counts, state,
+    packet commands, finite geometry, strip coverage and modifier topology.
+    The source remains caller-owned and
     immutable while the view is used.
 */
 int pvr_chunk_cache_section_open(
     const void *data, size_t size, pvr_chunk_cache_section_view_t *view);
 
-/** \brief Size ordinary native storage without admitting the PCC1 payload.
+/** \brief Size ordinary native storage without admitting the CACH payload.
 
-    Checks the fixed header, its CRC, canonical framing and size arithmetic;
+    Checks the fixed header, canonical framing and size arithmetic;
     does not scan payload CRC, strips, packets or deformation data. Success is
     only an allocation requirement, not permission to draw. Apply the caller's
     allocation budget before allocating requirements->bytes at its alignment.
@@ -105,7 +105,7 @@ int pvr_chunk_cache_section_ordinary_query(
 
 /** \brief Admit, decode and publish an ordinary draw cache in one operation.
 
-    Accepts a complete, CPU-readable, uncompressed PCC1 section. Storage/codec
+    Accepts a complete, CPU-readable, uncompressed CACH section. Storage/codec
     success and producer/callback handoff must precede entry; partial output,
     cancellation or terminal status alone does not establish readiness. Input
     stays live and immutable through validation and the last decode read.
@@ -116,7 +116,7 @@ int pvr_chunk_cache_section_ordinary_query(
     confers admission. A different complete input after ordinary_query is
     allowed; capacity is recalculated. Existing outer-container and codec
     checks remain the producer's responsibility, even if their byte spans or
-    algorithms overlap. PCC1 header/payload CRCs do not replace those checks.
+    algorithms overlap. CACH header/payload CRCs do not replace those checks.
 
     Storage must be 32-byte aligned and draw naturally aligned. All supplied
     source/storage/draw ranges must be representable and mutually disjoint.

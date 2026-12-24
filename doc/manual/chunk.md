@@ -25,7 +25,7 @@ Use [scene composition](../../examples/dreamcast/pvr/chunk_scene), [joint seams]
 
 **Common lookups**
 
-[Typed stream views](#typed-stream-views) · [Prepared vertex plans](#prepared-vertex-plans) · [Explicit skinning](#explicit-skinning) · [Explicit shape motion](#explicit-shape-motion) · [Versioned asset containers and optional compression](#versioned-asset-containers-and-optional-compression) · [Draw caches](#draw-caches) · [Texture tables](#texture-tables) · [Material resolution](#material-resolution) · [Independent runtime coordinates](#independent-runtime-coordinates) · [Preflight and failure](#preflight-and-failure) · [Concurrency and lifetime](#concurrency-and-lifetime)
+[Typed stream views](#typed-stream-views) · [Prepared vertex plans](#prepared-vertex-plans) · [Explicit skinning](#explicit-skinning) · [Explicit shape motion](#explicit-shape-motion) · [Chunk files and optional compression](#chunk-files-and-optional-compression) · [Draw caches](#draw-caches) · [Texture tables](#texture-tables) · [Material resolution](#material-resolution) · [Independent runtime coordinates](#independent-runtime-coordinates) · [Preflight and failure](#preflight-and-failure) · [Concurrency and lifetime](#concurrency-and-lifetime)
 
 ## Detailed reference
 
@@ -164,7 +164,7 @@ minimum enclosing sphere, but cannot reject visible deformed geometry. The
 operation allocates nothing, ignores normals, and leaves output unchanged on
 empty, malformed, overflowing, or nonfinite input.
 
-PCM2 can carry that same representation in a pointer-free little-endian `PSG1`
+CHNK can carry that same representation in a pointer-free little-endian `SKIN`
 section. `pvr_chunk_skin_general_section_open()` verifies its framing,
 checksums, reserved fields, ordered gapless spans, joint bounds, nonzero
 weights, and exact normalized totals before publishing a borrowed view. The
@@ -175,7 +175,7 @@ The resulting `pvr_chunk_skin_general_t` goes through the existing model-aware
 query and bind path; the section parser does not duplicate or weaken that
 authority. Applications that do not load a skin section allocate nothing.
 
-An optional pointer-free `PSK1` skeleton section completes the authored skin
+An optional pointer-free `SKEL` skeleton section completes the authored skin
 contract without embedding target pointers. Each fixed record binds one skin
 joint ordinal to one unique hierarchy-node ordinal and carries its finite
 column-major inverse-bind matrix. The parser validates both CRCs, exact sizes,
@@ -218,8 +218,8 @@ the immediate or cached deformation callback. The shape layer allocates
 nothing, owns no playback clock, and is completely absent from applications
 that do not bind shape data.
 
-PCM2 stores the same sparse representation in a pointer-free little-endian
-`PMS1` section. Each target names one gapless span in a packed delta array;
+CHNK stores the same sparse representation in a pointer-free little-endian
+`MRPH` section. Each target names one gapless span in a packed delta array;
 each delta stores a 16-bit model vertex index and finite XYZ position/normal
 changes, with canonical zero W components reconstructed by the loader.
 `pvr_chunk_shape_section_open()` checks framing, checksums, ordered target
@@ -231,20 +231,20 @@ result still passes through `pvr_chunk_shape_bind()`, which remains the sole
 authority for proving every sparse index exists in the selected model.
 
 Scene-instance morph weights are stored separately in pointer-free
-little-endian `PMW1`. Ordered bindings name a hierarchy node and its model,
+little-endian `WGHT`. Ordered bindings name a hierarchy node and its model,
 then own one finite STEP, LINEAR, or explicit cubic Hermite scalar channel per
 target. Admission checks
 gapless channel and key spans, strict key times, CRCs, and the exact aggregate
 interval. `pvr_chunk_morph_animation_section_validate_scene()` proves each
-node/model association against `PCH1` and `PMT1`, then proves the referenced
-`PMS1` target count matches the binding. Materialization fills caller-owned
+node/model association against `HIER` and `MODL`, then proves the referenced
+`MRPH` target count matches the binding. Materialization fills caller-owned
 `anim_scalar_hermite_key_t`, `anim_track_view_t`, and
 `pvr_chunk_shape_channel_t` arrays, so the existing shape-motion sampler and
 deformation kernel remain the only runtime path.
 
-### Versioned asset containers and optional compression
+### Chunk files and optional compression
 
-`pvr_chunk_asset_open()` admits a bounded, versioned container whose vertex
+`pvr_chunk_asset_open()` admits a bounded `.chk` file whose vertex
 and polygon streams are separate 32-byte-aligned sections. Each section has an
 independent stored size, decoded size, codec, dictionary identifier, and CRC32.
 The fixed header has its own CRC and reserved-zero fields, and every span is
@@ -252,27 +252,26 @@ checked for overflow, overlap, and natural word alignment before it is exposed.
 
 Raw sections are borrowed directly when the container address permits it. A
 compressed or unaligned section is materialized into exact caller-owned
-workspace, CRC-checked, and then passed through the normal complete Chunk
+workspace, then passed through the normal complete Chunk
 model admission boundary. The core container API allocates nothing and does
 not create a thread, fiber, callback worker, or decompression dependency.
 
-PCM2 preserves that contract while replacing header growth with a fixed
+CHNK uses a fixed
 64-byte header and a checksummed directory of 32-byte descriptors. At least
 one vertex and one polygon stream are required. Equal type-local ordinals form
-the legacy implicit pairs used by `pvr_chunk_asset_model_workspace_query()`
+the implicit pairs used by `pvr_chunk_asset_model_workspace_query()`
 and `pvr_chunk_asset_model_load()`. The explicit pair operations can instead
 join any admitted vertex and polygon ordinals, allowing canonical draw-order
 segments to share one immutable vertex stream. The original workspace and
 load calls remain ordinal-zero wrappers. The container's sphere is
 conservative for every model, so multi-model loading is correct even before a
-pipeline supplies narrower per-model metadata. PCM1 exposes one model through
-the same contract.
+pipeline supplies narrower per-model metadata.
 
-Host-produced PCM2 files additionally carry one pointer-free `PMT1` model
+Host-produced CHNK files additionally carry one pointer-free `MODL` model
 table. Its fixed 64-byte record maps each model ordinal to required vertex and
 polygon streams, an exact finite local sphere, and zero-based ordinals for
 that model's optional resource, volume, compact skin, general skin, skeleton,
-morph, and cooked-cache sections. Version two selects the two required streams
+morph, and cooked-cache sections. The table selects the two required streams
 independently and admits shared streams. `UINT32_MAX` denotes an absent optional
 section. Header and payload CRCs, reserved fields, bounds, and every referenced
 section type are admitted before a record can be used.
@@ -286,7 +285,7 @@ sections are optional; repeatable types are addressed by zero-based ordinal
 rather than by adding pointers to the fixed asset view. Unknown nonzero section
 identifiers remain queryable for forward compatibility.
 
-Volume data uses a pointer-free little-endian `PVL1` section containing exact
+Volume data uses a pointer-free little-endian `VOLM` section containing exact
 compact triangle, quad, or strip volume records. The descriptor table only
 names gapless record spans; it does not flatten topology into a second
 collision format. `pvr_chunk_volume_section_open()` checks the section CRC,
@@ -306,25 +305,25 @@ alignment, raw-size identity, and nonoverlap before publishing either core
 stream. `pvr_chunk_asset_section_get()` and
 `pvr_chunk_asset_section_find()` return checked borrowed views. The matching
 workspace query and load APIs preserve zero-copy access for aligned raw bytes
-and CRC-check either borrowed or caller-decoded data. PCM1 is exposed through
-the same APIs as two synthetic sections, so consumers can migrate without a
-second loading path.
+and decode compressed sections into caller-owned workspace.
 
-The model converter continues emitting PCM1 by default because it is smaller
-for a model with only two streams. `--section-directory` emits an admitted
-PCM2 container when a content pipeline intends to append optional sections;
-it composes with raw or LZ4-framed vertex storage and always writes the `PMT1`
-model table. The converter reopens, cross-validates, and loads either output
-through the runtime parser before publishing the file.
-When PCM2 input polygon data contains Chunk volume records, the converter
-also writes a `PVL1` volume-data section automatically. The host serializer
+Use `--emit-asset` with a `.chk` output path. The converter always emits the
+section directory and `MODL` table. It reopens the result and validates its
+sections and their relationships before publishing the file. Host tools
+check content CRCs. Dreamcast builds reuse immutable views and skip those
+checksums. Define `KOS_ASSET_CHECKS=1` when rebuilding libPVR to diagnose
+corrupted data. Rebuild libLZ4 with the same flag when using the standalone
+decoder. Keep the original bytes alive while any view borrows them.
+
+When CHNK input polygon data contains Chunk volume records, the converter
+also writes a `VOLM` volume-data section automatically. The host serializer
 copies the admitted records exactly, and the converter reloads the resulting
 section and binds every expanded triangle back to the model before publishing
 the file. Models without volume records gain no section and pay no file or
 runtime-memory cost.
 
 For glTF/GLB input, base-color images referenced by imported materials are
-compiled into one pointer-free `PTX1` texture-image section. The host tool
+compiled into one pointer-free `TEXS` texture-image section. The host tool
 decodes external, buffer-view, or base64 image sources, requires exact
 power-of-two dimensions from 8 through 1024, selects RGB565 for opaque images,
 ARGB1555 for binary alpha, or ARGB4444 for graduated alpha, and writes
@@ -370,22 +369,22 @@ offset, rotation, and nonuniform scale are baked on the host before signed
 UV8/UV10 or floating-point selection. Neither feature adds a target topology,
 texture-transform object, scene dependency, or per-frame calculation.
 
-With `--scene-root`, the host-side canonical scene IR writes one `PCH1`
+With `--scene-root`, the host-side canonical scene IR writes one `HIER`
 hierarchy section containing an identity root bound to model ordinal zero.
 The converter then loads, admits, and binds that section through the target
-implementation before publishing the PCM2 file. The OBJ boundary has only one
+implementation before publishing the CHNK file. The OBJ boundary has only one
 model and therefore emits only this explicit root; the glTF/GLB importer
 populates the same IR for an authored selected scene rather than defining
 another target format.
-Every unique mesh/skin pair in that selected scene becomes a separate PCM2
+Every unique mesh/skin pair in that selected scene becomes a separate CHNK
 model ordinal; repeated instances of the same pair share the ordinal, while
 hierarchy nodes retain their distinct local transforms. Static
 `EXT_mesh_gpu_instancing` transforms are lowered into ordinary child draw nodes
 under the authored node's transform, leaving no extension machinery in the
-target runtime. Each model receives exact `PMT1` bounds and its own optional
+target runtime. Each model receives exact `MODL` bounds and its own optional
 resource-manifest, cooked-cache, general-skin, skeleton, and morph ordinals.
 Identical vertex and polygon payloads are serialized once and referenced by
-independent PMT1 version 2 ordinals, so differently skinned specializations do
+independent MODL ordinals, so differently skinned specializations do
 not duplicate immutable geometry. Joints outside the selected scene and their
 required ancestors become transform-only pose anchors without pulling detached
 draws into the scene. Multi-model raw and LZ4-framed outputs are reloaded with
@@ -393,29 +392,29 @@ persistent nonoverlapping decode workspace before publication. Each optional
 section is independently serialized, assigned, materialized, and checked for
 its owning model; a missing section on one model does not shift another
 model's type-local ordinal.
-With `--rigid-skin`, the same host pipeline writes one `PSG1` section whose
+With `--rigid-skin`, the same host pipeline writes one `SKIN` section whose
 vertices are each fully weighted to joint zero, then reloads and materializes
 it through the target implementation before publishing. This deliberately
 tests the section contract without claiming that the bounded OBJ source can
 express an authored rig. When paired with `--scene-root`, it also emits an
-identity `PSK1` joint binding. The glTF/GLB importer supplies exact general-N
+identity `SKEL` joint binding. The glTF/GLB importer supplies exact general-N
 spans, weights, hierarchy-node bindings, and inverse-bind matrices to those
 same serializers.
-With `--morph-target DX DY DZ`, it writes one `PMS1` section containing a
+With `--morph-target DX DY DZ`, it writes one `MRPH` section containing a
 single position delta for model vertex zero, then reloads and materializes it
 through the target implementation. This gives bounded OBJ builds an explicit
 round-trip fixture without inventing morph semantics that OBJ cannot express;
 the glTF/GLB importer populates the same sparse target representation.
 
 With `--animation-offset DX DY DZ`, the converter writes one pointer-free
-`PAT1` section containing a two-key linear translation track for the explicit
+`ANIM` section containing a two-key linear translation track for the explicit
 scene root. The section carries a finite clip interval, canonical scalar,
 vector, quaternion, or Boolean keys, typed channel ordinals, transform
 fallbacks, rotation modes, and visibility fallback state.
 `pvr_chunk_animation_section_open()` admits the whole section before
 publication; indexed accessors expose its transform and track records, and
 `pvr_chunk_animation_section_materialize()` fills caller-owned canonical keys
-and existing animation runtime bindings. PAT1 version 3 retains quaternion,
+and existing animation runtime bindings. ANIM retains quaternion,
 XYZ Euler, or ZXY Euler tracks and explicit incoming and outgoing cubic
 Hermite tangents. Euler values stay as radians through interpolation over
 shortest angular arcs and become normalized quaternions only at the
@@ -424,7 +423,7 @@ responsibility of `dc/animation.h`; the asset layer owns no clock, worker, or
 alternate evaluator. The glTF/GLB importer uses the same section for authored
 STEP, LINEAR, and CUBICSPLINE TRS clips. Quaternion values are normalized
 while their derivative tangents remain unnormalized. Authored morph-weight
-channels use the separate `PMW1` instance-binding section described above.
+channels use the separate `WGHT` instance-binding section described above.
 
 The optional `libLZ4.a` addon provides full upstream LZ4 block, high-
 compression, Frame, and xxHash APIs plus `pvr_chunk_asset_lz4_decode()`. The
@@ -434,7 +433,7 @@ partition directly readable. Applications that never link `libLZ4` retain the
 raw-container path and pay no LZ4 code or runtime-memory cost.
 
 A dictionary is not required. It is most useful for many small related assets,
-and only its final 64 KiB can participate in LZ4 matches. Version one records a
+and only its final 64 KiB can participate in LZ4 matches. The header records a
 dictionary identifier without embedding dictionary bytes; the application
 may share one caller-owned dictionary across many models. Keeping that hot
 history in ordinary system RAM is the default: expansion-bus SRAM adds bus
@@ -462,7 +461,7 @@ terminal cancellation before returning.
 For a complete resident frame, use `pvr_chunk_asset_lz4_decode_direct()`.
 Independent dictionary-free blocks go straight into the destination. Pass
 `pvr_chunk_asset_lz4_decode_for_loader` to libPVR when the loader owns
-the final section CRC check. Both accept linked or dictionary frames via
+the diagnostic section CRC check. Both accept linked or dictionary frames via
 the general decoder.
 
 Default jobs allocate private scratch before submission. To bound queue
@@ -513,9 +512,9 @@ construction. Static or already-built matrix inputs must have those component
 choices canonicalized by their producer, avoiding an ambiguous matrix
 decomposition for reflection, negative scale, or shear.
 
-PCM2 hierarchy sections use fixed little-endian, pointer-free `PCH1` records.
+CHNK hierarchy sections use fixed little-endian, pointer-free `HIER` records.
 Every node stores one parent index, model ordinal, policy word, and 4x4 local
-transform. PCH1 version 2 admits only documented policy bits.
+transform. HIER admits only documented policy bits.
 `pvr_chunk_scene_hierarchy_open()` verifies framing, reserved fields, header
 and node checksums, finite matrices, and parent-before-child order before
 publishing a view. `pvr_chunk_scene_hierarchy_bind()` then resolves ordinals
@@ -524,10 +523,10 @@ Transform-only nodes are represented by the stable no-model ordinal. The
 binding path allocates nothing, retains no hidden state, and rejects output
 overlap with the serialized source.
 
-Canonical PCM2 scene assets can join those pieces without application-side
+Canonical CHNK scene assets can join those pieces without application-side
 pointer reconstruction. `pvr_chunk_scene_asset_open()` requires one directly
-readable model table and hierarchy, verifies both payload CRCs, validates every
-typed model-table ordinal against the enclosing container, and checks every
+readable model table and hierarchy. The host verifies both payload CRCs and every
+typed model-table ordinal against the enclosing container. It checks every
 hierarchy model ordinal before publishing a coherent view.
 `pvr_chunk_scene_asset_workspace_query()` combines all unique persistent stream
 decode requirements into one aligned nonoverlapping span, while
@@ -549,10 +548,10 @@ instead of cloning its tracks. The matching animation serializer appends
 identity transform bindings for those proxies and aliases each source node's
 visibility channel. A companion morph serializer remaps each source node/model
 binding to every matching surviving draw proxy. Capture/replay commands exist
-only while the importer resolves the schedule and are absent from PCM2. Static
+only while the importer resolves the schedule and are absent from CHNK. Static
 descendant pruning becomes omission of affected draw proxies, allowing a
 pruning node to retain its own scheduled model draw without reintroducing
-runtime deferred execution. PMT1 version-two records let those scheduled model
+runtime deferred execution. MODL records let those scheduled model
 segments share their source vertex stream.
 
 Cross-node deformation is canonicalized through the same complete-pose model.
@@ -563,7 +562,7 @@ all influences, and uses deterministic largest-remainder quantization so every
 vertex sums exactly to 65,535. A rigid reference is represented by one full
 weight; staged multi-node accumulation becomes an ordinary general-N skin.
 The glTF skin importer uses this canonicalizer as its sole weight emission
-path. Both cases serialize into the existing PSG1 and PSK1 sections, so the
+path. Both cases serialize into the existing SKIN and SKEL sections, so the
 target still evaluates a complete pose before rendering and needs no
 intermediate vertex-result protocol.
 
@@ -641,8 +640,7 @@ failing strip reaches the sink; previously emitted strips and progress remain
 visible. The ordinary cache-to-workspace copy and sink transfer still exist.
 
 The `chunk_scene` example prepares each cooked cache at load time and uses this
-path for both host golden tests and target frames. CRCs are already checked by
-asset/section opening, not by these cached draw calls. Two-volume and modifier
+path for both host golden tests and target frames. The packer verifies CRCs before deployment. Two-volume and modifier
 caches have parallel admitted paths below. Ordinary toon/outline policies also
 reuse this draw view, as does wireframe; two-volume toon reuses the parallel
 two-volume draw view.
@@ -920,9 +918,9 @@ immutable while a Chunk model emission uses the view. Releasing or rebinding
 a surface first invalidates the application contract; KOS does not retain the
 surface or hide a reference-counted texture manager.
 
-### PCM2 resource manifests
+### CHNK resource manifests
 
-PCM2 assets may carry a pointer-free `PRT1` resource section. Its strictly
+CHNK assets may carry a pointer-free `RSRC` resource section. Its strictly
 sorted entries contain only the same stable 13-bit texture identifiers used by
 the polygon stream plus primary/secondary usage bits. It deliberately stores
 no path, live pointer, VRAM address, palette policy, or allocator state.
@@ -1041,16 +1039,16 @@ explicit-context reference and verifies position/depth preservation on target.
 
 Preparation adds no allocation, worker, scene owner, resource pin or hidden
 cache. Pin **both** resource inputs until rendering completes. The existing
-PRT1 manifest still describes only texture usage in the polygon streams and
+RSRC manifest still describes only texture usage in the polygon streams and
 does not automatically pin a layer supplied out of band. The descriptor is
 not a binary asset record: per-material association, independent UV-set data,
 and importer/loader validation are required before auxiliary glTF materials
 can be admitted. Those imports remain rejected until that path is implemented.
 
-The [PML1 section codec](#material-layers) now provides pointer-free
+The [LAYR section codec](#material-layers) now provides pointer-free
 model/source-strip associations, explicit serialization, immutable lookup and
 model-array bounds validation. It decodes into the same runtime layer type.
-Required PCM2 layer sections are consumed by the explicit layer-aware scene
+Required CHNK layer sections are consumed by the explicit layer-aware scene
 loader and rejected by geometry-only loaders. Table validation and auxiliary
 pin preparation share the ordinary residency adapter. Independent UV-set import
 and automatic recipe selection remain separate work.
@@ -1105,10 +1103,10 @@ scene owner.
 
 ## Independent Chunk UV source sections
 
-PUV1 stores independent per-reference UV coordinates and associations with PML1
+UVST stores independent per-reference UV coordinates and associations with LAYR
 material-layer entries. It complements the existing caller-owned runtime UV
 source and ordinary prepared-cache paths; it does not change Chunk model
-streams, PML1 bytes, or cache packet layouts.
+streams, LAYR bytes, or cache packet layouts.
 
 One source describes every ordinary source-strip reference of one ordered
 model view. Coordinates are in source order, before reversed-strip winding
@@ -1116,27 +1114,27 @@ correction. Repeated position indices can therefore have different coordinates
 at seams. Values are finite IEEE binary32 pairs and may be negative or repeat
 outside `[0,1]`.
 
-Each binding selects a source for one PML1 entry ordinal. Several entries can
+Each binding selects a source for one LAYR entry ordinal. Several entries can
 share one source, and one model can have several sources. A bound entry's affine
 rows operate on the selected independent coordinates; an unbound entry retains
-canonical coordinates. PML1's own UV-source byte stays zero. PUV1 is the explicit
-additional association, not a reinterpretation of standalone PML1.
+canonical coordinates. LAYR's own UV-source byte stays zero. UVST is the explicit
+additional association, not a reinterpretation of standalone LAYR.
 
 ### Admission and explicit runtime binding
 
-PCM2 section type 17 (`PVR_CHUNK_ASSET_SECTION_UV_SOURCES`) must carry
+CHNK section type 17 (`PVR_CHUNK_ASSET_SECTION_UV_SOURCES`) must carry
 `PVR_CHUNK_ASSET_SECTION_REQUIRED`. Its feature is
-`PVR_CHUNK_ASSET_FEATURE_UV_SOURCES`; assets also containing PML1 require
+`PVR_CHUNK_ASSET_FEATURE_UV_SOURCES`; assets also containing LAYR require
 `PVR_CHUNK_ASSET_FEATURE_MATERIAL_LAYERS`. Consumers must acknowledge both.
 Acknowledgment only checks understood section requirements: it does not decode
 or validate the UV payload or its model/layer relationships.
 
-Geometry-only and PML1-only scene loaders reject this required
+Geometry-only and LAYR-only scene loaders reject this required
 feature with `ENOTSUP`, before geometry decoding. They must not silently render
 with canonical UVs instead.
 
 `pvr_chunk_scene_asset_load_layers_uv()` admits scenes with both associations.
-It requires exactly one raw, directly readable PML1 and PUV1 section, validates
+It requires exactly one raw, directly readable LAYR and UVST section, validates
 their framing before invoking a geometry decoder, and validates all UV/model/
 layer relationships before publishing the hierarchy. Missing metadata reports
 `ENOENT`, duplicates `EILSEQ`, and compressed/non-direct metadata `ENOTSUP`.
@@ -1156,13 +1154,13 @@ For a scene, the new loader performs steps 1-3 below for directly readable
 metadata and the existing geometry workspace. For custom section consumers,
 the equivalent explicit load-time sequence is:
 
-1. Open the PCM2 container, acknowledge its required features, and decode its
+1. Open the CHNK container, acknowledge its required features, and decode its
    sections into disjoint caller-owned storage using the section codec APIs.
-2. Open the PML1 and PUV1 sections and admit the ordered model views.
+2. Open the LAYR and UVST sections and admit the ordered model views.
 3. Call `pvr_chunk_uv_section_validate_layers()` with those views. It rechecks
    both sections, all layer ranges, full-model source coordinate counts, and
    each bound layer's model identity. Before uploading packaged images, use
-   `pvr_chunk_layer_section_validate_images()` to verify that PTX1 covers all
+   `pvr_chunk_layer_section_validate_images()` to verify that TEXS covers all
    auxiliary texture identifiers. Actual surface/recipe validation stays in
    the existing texture-table and material-binding APIs.
 4. For a layer entry, use `pvr_chunk_uv_section_find()`. `ENOENT` selects the
@@ -1192,8 +1190,8 @@ polynomial `0xedb88320`, initial accumulator `0xffffffff`, and final complement.
 
 | Header offset | Bytes | Meaning |
 | --- | --- | --- |
-| 0 | 4 | ASCII `PUV1` |
-| 4 | 2 | Version 1 |
+| 0 | 4 | ASCII `UVST` |
+| 4 | 2 | Reserved, zero |
 | 6 | 2 | Header size 40 |
 | 8 | 4 | Exact total size |
 | 12 | 4 | Nonzero source count S |
@@ -1214,8 +1212,8 @@ global UV-pair index, nonzero pair count, and reserved zero. Source ranges must
 be contiguous in table order, starting at zero and consuming exactly U pairs.
 Overlaps, gaps and reordered payload ranges fail admission.
 
-Each eight-byte binding contains a uint32 PML1 entry ordinal followed by a
-uint32 PUV1 source ordinal. Bindings strictly increase by layer ordinal, with
+Each eight-byte binding contains a uint32 LAYR entry ordinal followed by a
+uint32 UVST source ordinal. Bindings strictly increase by layer ordinal, with
 no duplicates. Source ordinals must be in range. Several bindings may name the
 same source.
 
@@ -1228,7 +1226,7 @@ rather than forcing them through the model stream's signed fixed-point grid.
 `tests/pvr-chunk-uv-asset-test` covers an independent fixed-CRC golden, unaligned
 input, every truncation and single-byte corruption, repaired-CRC malformed
 fields, multiple/shared sources, lookup gaps, output preservation and aliases.
-It also validates actual PML1/model relationships, decodes coordinates, and
+It also validates actual LAYR/model relationships, decodes coordinates, and
 checks the real renderer's output UVs across reversed strips and shared IDs.
 
 The scene suite checks both rejection by unsupported loaders and coherent
@@ -1238,24 +1236,22 @@ image, importer-conformance, presort, or physical-hardware proof.
 
 ## Material layers
 
-PML1 associates an existing lightmap/emission layer with a contiguous range of
+LAYR associates an existing lightmap/emission layer with a contiguous range of
 source strips in one model. A shared texture can have different roles, sampling,
 UV transforms and tints in different draws. Texture identity is not material
-identity. The codec, model-range admission, explicit PCM2 scene loading and
+identity. The codec, model-range admission, explicit CHNK scene loading and
 texture residency preparation share the existing Chunk pipeline. Independent
 UV storage, renderer/cache binding and explicit scene loading are implemented.
 Auxiliary glTF import remains rejected until the host compiler preserves the
 complete texture, UV and material meaning. Required meaning must not be silently
 ignored by a generic loader.
 
-### PCM2 admission
+### CHNK admission
 
-Section type 16 (`PVR_CHUNK_ASSET_SECTION_MATERIAL_LAYERS`) carries PML1 and
+Section type 16 (`PVR_CHUNK_ASSET_SECTION_MATERIAL_LAYERS`) carries LAYR and
 must set descriptor flag bit 0 (`PVR_CHUNK_ASSET_SECTION_REQUIRED`). Encoding
 this section with zero flags is malformed. Unknown flag bits are malformed;
-unknown required section types are unsupported. Older PCM2 parsers required
-all descriptor flags to be zero, so they reject these assets rather than
-silently dropping the layer. Existing assets and optional sections are unchanged.
+unknown required section types are unsupported.
 
 `pvr_chunk_asset_open()` is structural inspection, not rendering admission.
 Custom loaders call `pvr_chunk_asset_requirements_check()` and acknowledge only
@@ -1264,8 +1260,8 @@ loading reject required layers with `ENOTSUP` before decoding model streams.
 Section loading remains available for custom consumers and tools.
 
 `pvr_chunk_scene_asset_load_layers()` is the explicit scene entry point. It
-requires exactly one raw/directly readable PML1 section, checks both container
-and PML1 checksums, loads the existing shared geometry workspace, and validates
+requires exactly one raw/directly readable LAYR section, checks both container
+and LAYR checksums, loads the existing shared geometry workspace, and validates
 all model/strip ranges before publishing the hierarchy and borrowed layer view.
 Missing, duplicate or compressed layer metadata is rejected. Invalid ranges
 after geometry decode clear model/node outputs as in ordinary scene loading;
@@ -1274,10 +1270,10 @@ workspace, allocation or scene manager. The caller still chooses recipes and
 pins auxiliary resources; accepting the layer-aware API promises to use them.
 
 For independent coordinates, `pvr_chunk_scene_asset_load_layers_uv()` additionally
-admits one raw/direct PUV1 section and validates the combined associations before
+admits one raw/direct UVST section and validates the combined associations before
 publication. It returns both borrowed metadata views without eagerly expanding
-UV arrays. The PML1-only loader still rejects required PUV1. Coordinate selection,
-decode and runtime binding remain explicit; see the [PUV1 loading contract](#independent-chunk-uv-source-sections).
+UV arrays. The LAYR-only loader still rejects required UVST. Coordinate selection,
+decode and runtime binding remain explicit; see the [UVST loading contract](#independent-chunk-uv-source-sections).
 
 ### Load and preparation
 
@@ -1285,19 +1281,19 @@ decode and runtime binding remain explicit; see the [PUV1 loading contract](#ind
    verifies framing, CRCs, ordering, nonoverlapping ranges, reserved fields,
    finite affine UV rows, tint, sampler limits and texture-ID range.
 2. Call `validate_models()` against the loader's ordered model-view array
-   (PMT1 order for a multi-model asset, not polygon-section order). Referenced
+   (MODL order for a multi-model asset, not polygon-section order). Referenced
    models are reopened once each; source strip bounds and unresolved execution
    requirements are checked before preparation.
 3. For packaged textures, call `pvr_chunk_layer_section_validate_images()` on
-   the PML1 and PTX1 views before acquiring VRAM. It revalidates both sections
+   the LAYR and TEXS views before acquiring VRAM. It revalidates both sections
    and rejects missing auxiliary images. Packaged requirements are the union
-   of direct-stream IDs (PRT1, when present) and PML1 layer IDs; PRT1 usage bits
-   and exact stream validation do not change. External textures need no PTX1.
+   of direct-stream IDs (RSRC, when present) and LAYR layer IDs; RSRC usage bits
+   and exact stream validation do not change. External textures need no TEXS.
 4. Use `pvr_chunk_layer_section_validate_table()` for a fixed texture table, or
    `pvr_chunk_layer_section_prepare_residency()` to pin auxiliary identifiers
    through the existing adapter before starting a PVR list. Repeated identifiers
    reuse pins; on partial failure successful pins remain tracked for the normal
-   binding release operation. PRT1 still describes only direct stream usage.
+   binding release operation. RSRC still describes only direct stream usage.
 5. Find a layer by model/source-strip ordinal, copy it to caller-owned
    preparation data and use `pvr_chunk_material_resolve_layer()`. That helper
    checks actual surfaces and recipe/profile admission.
@@ -1318,10 +1314,10 @@ whole input, ordering, capacity and aliases before writing. Nothing allocates,
 starts a worker, owns a scene or implicitly pins a resource. Existing model and
 cache structures do not grow.
 
-Version 1 admits one textured lightmap **or** emission layer per source strip.
-Standalone PML1 uses canonical draw UVs plus an affine transform; an explicit
-PUV1 association can select independent coordinates instead. Selectors encoded
-in PML1's reserved byte and stacked layer combinations are rejected, not
+LAYR admits one textured lightmap **or** emission layer per source strip.
+Standalone LAYR uses canonical draw UVs plus an affine transform; an explicit
+UVST association can select independent coordinates instead. Selectors encoded
+in LAYR's reserved byte and stacked layer combinations are rejected, not
 approximated. Future changes
 must be explicit; reserved bytes cannot silently change old content's meaning.
 If conversion already baked a base-texture transform into canonical UVs, an
@@ -1334,9 +1330,9 @@ relative transforms with an explicit independent-coordinate fallback. Shared
 source-set identity and an invertible map are not sufficient proof of reusable
 stored UVs: signed fixed-point or float rounding can destroy information before
 the relative map runs. Check the actual decoded base corners against separately
-baked auxiliary corners using the chosen error budget. PML1 version 1 and its
+baked auxiliary corners using the chosen error budget. LAYR and its
 canonical-only admission are unchanged; the helper does not provide independent
-UV serialization itself or make unsupported glTF layers importable. PUV1 now
+UV serialization itself or make unsupported glTF layers importable. UVST now
 provides that storage separately, with its own required-feature contract.
 
 `pvr_uv_ir_select()` performs the decoded-corner comparison with a caller-chosen
@@ -1388,11 +1384,11 @@ finite coordinates, capacity and aliases before writing index/output. UV views,
 indices, models and coordinate arrays must remain immutable during direct use.
 Writable render/cache destinations may not overlap that borrowed storage.
 Two-volume/modifier/cached-control stream families remain unsupported by this
-ordinary UV source. These checks establish runtime binding, not PML1 admission.
+ordinary UV source. These checks establish runtime binding, not LAYR admission.
 
-PML1 version 1 still rejects independent selectors in its own UV-source byte.
-The separate [PUV1 section](#independent-chunk-uv-source-sections) now stores per-reference
-coordinates and explicit PML1-entry associations, with required PCM2 feature
+LAYR still rejects independent selectors in its own UV-source byte.
+The separate [UVST section](#independent-chunk-uv-source-sections) now stores per-reference
+coordinates and explicit LAYR-entry associations, with required CHNK feature
 gating and model/layer validation. The explicit UV-aware scene loader returns
 both admitted views. Texture-manifest integration and auxiliary glTF import
 remain separate work.
@@ -1406,8 +1402,8 @@ fail. Both CRCs use reflected polynomial `0xedb88320`, initial accumulator
 
 | Header offset | Bytes | Meaning |
 | --- | --- | --- |
-| 0 | 4 | ASCII `PML1` |
-| 4 | 2 | Version 1 |
+| 0 | 4 | ASCII `LAYR` |
+| 4 | 2 | Reserved, zero |
 | 6 | 2 | Header size 32 |
 | 8 | 4 | Total encoded size |
 | 12 | 4 | Nonzero entry count |
@@ -1872,7 +1868,7 @@ processing, or hidden scene ownership in a future extension.
 
 Closure includes distinct signed UV8/UV10
 records with automatic host-side selection and a finite float-UV escape for
-coordinates outside both compact ranges, the backward-compatible PCM2 checked
+coordinates outside both compact ranges, the backward-compatible CHNK checked
 section directory and generic section loader, the canonical host scene IR and
 pointer-free checked hierarchy section/binder, variable-count skin influences
 beside the four-weight fast path, the pointer-free checked general-skin
@@ -1887,7 +1883,7 @@ generation, signed diffuse/specular lighting, Catmull-Rom tracks, hierarchy
 traversal, ordinary/two-volume/modifier prepared caches, prepared-cache
 inverted-shell outlines, and strip-topology wireframe drawing.
 
-PCM2 cooked-cache sections are also complete. `PCC1` encodes ordinary,
+CHNK cooked-cache sections are also complete. `CACH` encodes ordinary,
 two-volume, or modifier prepared geometry without host pointers or host-sized
 fields. Every section has canonical offsets, fixed-width descriptors, separate
 payload/header CRCs, finite packet and deformation checks, and exact topology

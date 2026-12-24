@@ -8,6 +8,20 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-23 — Asset packaging and loading
+
+- Pack and read [PVM archives](doc/manual/textures.md#pvm-texture-archives)
+  directly or inside AFS. The optional KOSX directory indexes the same image
+  and palette bytes and carries game IDs and native texture layouts.
+- Use `.chk` for [Chunk files](doc/manual/chunk.md#chunk-files-and-optional-compression).
+  Rebuild affected assets from their sources, including cells, KVX movies,
+  seekable LZ4 streams, overlay packages, sound packs, stems and DSP presets.
+  Regenerate multiplayer recordings when needed.
+- Keep content checks in host tools. Dreamcast builds reuse immutable views
+  and skip redundant scans. Build with `-DKOS_ASSET_CHECKS=1` for diagnostics.
+- Scatter resident overlays in one pass while retaining the executable
+  identity check, memory bounds and VM permission checks.
+
 ## 2026-12-22 — HACC and PVRX
 
 - libPVR supplies PVRX for [HACC](addons/libhacc/README.md). Texture passes
@@ -112,7 +126,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Compressed texture archive streaming
 
-- [Read PTX1 ranges from KLS1](doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
+- [Read PVM ranges from KLZS](doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
   and verify each image before upload. The disc probe starts the next read
   in separate RAM while the previous upload is outstanding.
 
@@ -124,7 +138,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Seekable LZ4 assets and fiber restart
 
-- Pack [independent KLS1 blocks](addons/libLZ4/README.md#seekable-assets)
+- Pack [independent KLZS blocks](addons/libLZ4/README.md#seekable-assets)
   with `utils/lz4pack`. Read decoded ranges from files or AFS members.
   The optional ISO reader overlaps G1 reads with the game's decoder service.
 - Reinitialize fiber TLS registration when a loader reenters the program
@@ -158,7 +172,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-20 — libOVL resource banks
 
-- Add opt-in compact DCo@ v3 deployment, grouped object linking and generated
+- Add opt-in compact DCo@ deployment, grouped object linking and generated
   resource catalogs. Keep the existing P1 and translated executable profiles.
 - Load a replacement bank while drawing its predecessor. Share immutable
   textures through libPVR and use exclusive heap writes for direct G1 DMA.
@@ -171,7 +185,7 @@ it is a historical index, not evidence that those changes passed tests.
 ## 2026-12-20 — libOVL resident overlays
 
 - Rename the optional overlay addon to `libOVL`. Link with `-lOVL`.
-  Existing entry points and v1 packages remain supported.
+  The entry points are unchanged.
 - Add in-memory loading, checked static resident imports, named member
   functions and data, slot sizing, C++ initialization and teardown, and
   an SH GDB symbol helper. Update the P1 and translated examples.
@@ -204,7 +218,7 @@ it is a historical index, not evidence that those changes passed tests.
   Reconvert assets to use it. `--join-strips` retains ordered joining and
   `--no-join-strips` reproduces the previous default.
 - The grid example interleaves 1,024 triangles and recovers 16 strips at
-  build time. The PCM2 format and runtime are unchanged.
+  build time. The CHNK format and runtime are unchanged.
 
 ## 2026-12-20 — Dreamcast libLZ4
 
@@ -488,7 +502,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-17 — libVQ indexed mipmaps
 
-- Preserve compact and full PAL4/PAL8 VQ mip chains in PTX1 and AFS. Expand
+- Preserve compact and full PAL4/PAL8 VQ mip chains in PVM and AFS. Expand
   them on CPU upload into ordinary twiddled palette textures in VRAM.
 - Add opt-in compressed residency for indexed VQ mipmaps. Keep CPU expansion
   as the archive default for Flycast pending native sampling tests on hardware.
@@ -516,7 +530,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-16 — Standalone texture archives
 
-- Pack DcTx images and optional palettes into [PTX1 archives](doc/manual/textures.md#standalone-ptx1-texture-archives).
+- Pack DcTx images and optional palettes into [PVM archives](doc/manual/textures.md#pvm-texture-archives).
   Read individual textures from files or AFS members and submit compatible
   images through the existing asynchronous PVR upload and residency APIs.
 
@@ -1934,7 +1948,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Add a project manifest for game-selected slots and their fixed-linked members.
   Generate P1 linker reservations, member base fragments, trusted resident
-  package metadata and per-member size/headroom reports using unchanged DCo@ v1.
+  package metadata and per-member size/headroom reports using unchanged DCo@.
 - Check final resident P1 NOBITS reservations, section overlap and explicit
   heap/stack/RAM budgets; refuse unsupported resident address layouts.
 - Host regression tests and actual GCC16.2 SH-4 member/catalog links pass,
@@ -1977,7 +1991,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-10-20 — fixed-P1 overlay runtime
 
-- Add independent `DCo@` v1 packaging and restricted static-C SH4 ELF admission,
+- Add independent `DCo@` packaging and restricted static-C SH4 ELF admission,
   preserving the entire original ELF and binding trusted package length/SHA-256.
 - Add optional, explicitly built `libkosoverlay`: bounded single-pass direct
   `/cd` loading, exact BSS, cache-before-admission ordering and separate primary/
@@ -2271,7 +2285,7 @@ it is a historical index, not evidence that those changes passed tests.
 ## 2026-10-10 — publication of reviewed integration fixes
 
 - Publish the accepted fiber-event ownership, disc-request retirement and
-  ordinary PCC1 single-admission changes as separate focused commits, followed
+  ordinary CACH single-admission changes as separate focused commits, followed
   by their fork guidance and decision records. Complete fiber bundles and
   upstream PR branches are unchanged.
 - Rechecked the exact source against the retained October 3 validation
@@ -2298,7 +2312,7 @@ it is a historical index, not evidence that those changes passed tests.
   retire. Destruction rejects live internal owners; callback-free waits preserve
   wait-then-destroy behavior, while callback-bearing ordinary waits remain early.
   DMA stop policy, GAPS ownership and direct-disc defaults are unchanged.
-- Add ordinary PCC1 header-only sizing and single-admission loading APIs, including
+- Add ordinary CACH header-only sizing and single-admission loading APIs, including
   module exports. The chunk-scene consumer now validates the payload once instead
   of three times and avoids redundant native-cache scans. Existing checked APIs
   remain supported; failed admission leaves output storage and draw state intact.

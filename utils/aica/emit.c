@@ -32,7 +32,7 @@ static void emit(const snd_dsp_program_t *p, const snd_dsp_output_t *mix) {
     FILE *file = fopen(filename, "wb");
     if(!file)
         exit(1);
-    fwrite("DSP1", 1, 4, file);
+    fwrite("DSPP", 1, 4, file);
     fputc(current, file);
     fputc(p->ring_size, file);
     fputc(0, file);

@@ -30,7 +30,7 @@ Coefficients truncate toward zero at setup. Version 3 floors each Q12 history pr
 
 Open the archive with `kosdec_afs_open()`. Select the member by stable numeric ID with `kosdec_afs_get()` or by exact name with `kosdec_afs_find()`. Restrict the texture reader to that member. A request for 64 bytes at offset 992 in a 1,024-byte member can supply only 32 bytes. Reject an incomplete texture record instead of continuing into the next member.
 
-Open [PTX1](textures.md) with `pvr_txr_archive_open()` and resolve a texture by ID. The AFS member ID and the PTX1 texture ID are independent. Retain the backing data through the last read and keep upload storage until transfer completion. Allocate from the chosen destination layout, since compressed and expanded byte counts can differ.
+Open [PVM](textures.md) with `pvr_txr_archive_open()` and resolve a texture by ID. The AFS member ID and the PVM texture ID are independent. Retain the backing data through the last read and keep upload storage until transfer completion. Allocate from the chosen destination layout, since compressed and expanded byte counts can differ.
 
 ## Bound a playback pipeline
 

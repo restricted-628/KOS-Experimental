@@ -8,8 +8,8 @@
     \brief   Per-model metadata for multi-model Chunk assets.
     \ingroup pvr_chunk_model
 
-    A model-table section assigns exact local bounds and PCM2 section ordinals
-    to every model. Version two permits vertex and polygon streams to be paired
+    A model-table section assigns exact local bounds and CHNK section ordinals
+    to every model. The table permits vertex and polygon streams to be paired
     independently, so canonical draw-order segments may share immutable vertex
     data. Records remain pointer-free; callers choose which optional sections
     to materialize.
@@ -30,11 +30,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PMT1` at the start of a model table. */
-#define PVR_CHUNK_MODEL_TABLE_MAGIC UINT32_C(0x31544d50)
+/** \brief Little-endian bytes `MODL` at the start of a model table. */
+#define PVR_CHUNK_MODEL_TABLE_MAGIC UINT32_C(0x4c444f4d)
 
-/** \brief Current independently paired serialized model-table version. */
-#define PVR_CHUNK_MODEL_TABLE_VERSION 2u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_MODEL_TABLE_RESERVED 0u
 
 /** \brief Fixed model-table header size. */
 #define PVR_CHUNK_MODEL_TABLE_HEADER_BYTES 32u
@@ -67,14 +67,14 @@ typedef struct pvr_chunk_model_table_view {
     const void *records;
     size_t model_count;
     size_t record_stride;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_model_table_view_t;
 
 /** \brief Parse and completely validate a serialized model table.
 
-    Header and payload CRCs, exact sizes, reserved fields, required stream
+    Host checks cover both CRCs. Exact sizes, reserved fields, required stream
     ordinals, and finite nonnegative bounds are verified before \p view
-    changes. All section ordinals are checked against a concrete PCM2 directory
+    changes. All section ordinals are checked against a concrete CHNK directory
     by pvr_chunk_model_table_validate_asset().
 */
 int pvr_chunk_model_table_open(

@@ -15,7 +15,7 @@ typedef struct ovl_sha256 {
 } ovl_sha256_t;
 
 /* Private package identity primitive, not a public cryptographic API.
-   Total input is bounded by the DCo@ v1 INT32_MAX package limit. */
+   Total input is bounded by the DCo@ INT32_MAX package limit. */
 void ovl_sha256_init(ovl_sha256_t *hash);
 void ovl_sha256_update(ovl_sha256_t *hash, const void *data, size_t bytes);
 void ovl_sha256_final(ovl_sha256_t *hash, uint8_t digest[32]);

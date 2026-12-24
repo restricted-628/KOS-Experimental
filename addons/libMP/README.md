@@ -236,9 +236,9 @@ world. The file lasts until shutdown. Choose persistent storage in your game.
    at any index. Seeking the world still requires simulating earlier inputs
    or restoring a game-owned snapshot.
 
-`MPR1` stores big-endian game ID, seed and tick count, four 11-byte pad
+`MPRW` stores big-endian game ID, seed and tick count, four 11-byte pad
 records per tick and a trailing CRC-32. Uncompressed size is `20 + 44 * ticks`.
-`MPL1` wraps the recording in a raw LZ4 block with a big-endian expanded size.
+`MPLZ` wraps the recording in a raw LZ4 block with a big-endian expanded size.
 A replay contains inputs. It cannot reproduce an external world correction
 by itself. Record that checkpoint separately or start a fresh recording from
 the restored state.

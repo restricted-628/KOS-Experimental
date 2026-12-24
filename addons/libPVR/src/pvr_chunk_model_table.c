@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_model_table.h>
 
 #include <errno.h>
@@ -116,7 +117,7 @@ int pvr_chunk_model_table_open(
     uint32_t file_bytes;
     uint32_t model_count;
     uint16_t record_stride;
-    uint16_t version;
+    uint16_t reserved;
     size_t payload_bytes;
     size_t index;
 
@@ -131,14 +132,14 @@ int pvr_chunk_model_table_open(
        read_le16(bytes + 6) != PVR_CHUNK_MODEL_TABLE_HEADER_BYTES ||
        read_le16(bytes + 18) ||
        read_le32(bytes + HEADER_RESERVED_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
 
-    version = read_le16(bytes + 4);
-    if(version != PVR_CHUNK_MODEL_TABLE_VERSION) {
+    reserved = read_le16(bytes + 4);
+    if(reserved != PVR_CHUNK_MODEL_TABLE_RESERVED) {
         errno = EILSEQ;
         return -1;
     }
@@ -155,8 +156,8 @@ int pvr_chunk_model_table_open(
     }
     payload_bytes = (size_t)model_count * record_stride;
     if(payload_bytes != file_bytes - PVR_CHUNK_MODEL_TABLE_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
-           bytes + PVR_CHUNK_MODEL_TABLE_HEADER_BYTES, payload_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+           bytes + PVR_CHUNK_MODEL_TABLE_HEADER_BYTES, payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -174,7 +175,7 @@ int pvr_chunk_model_table_open(
     parsed.records = bytes + PVR_CHUNK_MODEL_TABLE_HEADER_BYTES;
     parsed.model_count = model_count;
     parsed.record_stride = record_stride;
-    parsed.version = version;
+    parsed.reserved = reserved;
     *view = parsed;
     return 0;
 }
@@ -190,7 +191,8 @@ int pvr_chunk_model_table_record_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_table_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_model_table_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(model_ordinal >= checked.model_count) {
         errno = ENOENT;
@@ -228,10 +230,12 @@ int pvr_chunk_model_table_validate_asset(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_table_open(
-           view->data, view->size, &checked_table) < 0 ||
-       pvr_chunk_asset_open(
-           asset->data, asset->size, &checked_asset) < 0)
+    if(PVR_RECHECK(view, &checked_table,
+           pvr_chunk_model_table_open(
+           view->data, view->size, &checked_table)) < 0 ||
+       PVR_RECHECK(asset, &checked_asset,
+           pvr_chunk_asset_open(
+           asset->data, asset->size, &checked_asset)) < 0)
         return -1;
     for(index = 0; index < checked_table.model_count; ++index) {
         pvr_chunk_model_table_record_t record;
@@ -284,7 +288,7 @@ int pvr_chunk_model_table_workspace_query(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_table_validate_asset(view, asset) < 0 ||
+    if(PVR_ASSET_INVALID(pvr_chunk_model_table_validate_asset(view, asset) < 0) ||
        pvr_chunk_model_table_record_get(
            view, model_ordinal, &record) < 0)
         return -1;
@@ -307,7 +311,7 @@ int pvr_chunk_model_table_load(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_table_validate_asset(view, asset) < 0 ||
+    if(PVR_ASSET_INVALID(pvr_chunk_model_table_validate_asset(view, asset) < 0) ||
        pvr_chunk_model_table_record_get(
            view, model_ordinal, &record) < 0 ||
        pvr_chunk_asset_pair_load(

@@ -38,7 +38,7 @@ constructors. It is a **layout check**, not complete executable/ABI certificatio
 or a security boundary. ELF flags are descriptive: they do not promise SH-4 NX,
 isolation, DMA suitability, physical contiguity or a valid hardware address.
 
-The JSON is versioned host-build metadata, not a frozen target ABI or new archive
+The JSON is host-build metadata, not a frozen target ABI or new archive
 format. A loader still needs image admission, resident memory, cache/TLB
 publication, execution/callback retirement and failed-load behavior. These are
 not implemented here. Existing KOS ELF libraries and arch_exec are unchanged.
@@ -126,14 +126,12 @@ tag from silently entering this profile; no global KOS compiler flag is changed.
 
 ### Byte layout
 
-All integers are little-endian, decoded explicitly. This is our own format,
-not CodeWarrior header/debugger compatibility. `@` is part of the marker, not
-the independent version field.
+All integers are little-endian. The payload layout is identified by two ASCII bytes.
 
 | Offset | Header field |
 | --- | --- |
 | 0 | bytes `44 43 6f 40` (`DCo@`) |
-| 4 | u16 version 1, 2 or 3, u16 header length 64 |
+| 4 | ASCII `EL` (ELF) or `PK` (compact), u16 header length 64 |
 | 8 | u32 flags 0 |
 | 12 | u32 segment count, 1–16 |
 | 16 | u32 execution base |
@@ -144,15 +142,15 @@ the independent version field.
 | 36 | u32 payload length |
 | 40 | u32 total package length, at most INT32_MAX |
 | 44 | u32 descriptor length 32 |
-| 48 | v1 has sixteen zero bytes. v2 and v3 have four u32 values for init offset, init count, fini offset and fini count. |
+| 48 | Four u32 values for init offset, init count, fini offset and fini count. |
 
 Offsets are slot-relative byte offsets. Counts measure pointers. An absent table
-uses two zeros. By default members without tables retain the v1 format in either profile.
+uses two zeros.
 
 Each descriptor is six u32 values: memory offset, initialized file bytes,
 memory bytes, payload offset, ELF permissions and alignment, followed by
 eight zero bytes. The exact zero tail starts at memory offset + file bytes.
-In v1 and v2 the descriptors are followed immediately by the **entire unchanged original
+For ELF payloads the descriptors are followed immediately by the **entire unchanged original
 ELF**, with no padding or trailer. Non-loadable ELF metadata remains included
 in package identity; a load-segment-only hash is insufficient.
 
@@ -176,7 +174,7 @@ are target compile/link and host packaging checks, not translated execution.
 
 ### Compact deployment and object groups
 
-Pass `--compact` to `dco_pack.py pack` or `project.py package` for v3.
+Pass `--compact` to `dco_pack.py pack` or `project.py package`.
 The payload contains just initialized segment bytes in descriptor order.
 Each source starts exactly where the last one ended. Source alignment is
 one after packing. Original ELF alignment, slot placement, permissions,
@@ -224,7 +222,6 @@ Create a project manifest next to the game's build inputs:
 
 ```json
 {
-  "version": 1,
   "slots": [
     {"name": "game", "profile": "p1", "base": "0x8c100000", "bytes": 32768}
   ],

@@ -1,6 +1,6 @@
 # libOVL — fixed-slot resident overlays
 
-Optional `libOVL.a` loads `DCo@` v1, v2 and compact v3 packages produced by
+Optional `libOVL.a` loads `DCo@` packages with ELF or compact payloads produced by
 [`utils/kos-overlay`](../../utils/kos-overlay). The bounded software milestone
 passes host and emulator tests; physical Dreamcast validation remains open.
 It is deliberately not included in default addon discovery. Build explicitly
@@ -108,7 +108,7 @@ error separately, and whether the new image was admitted. Old bytes can remain
 in an EMPTY slot; their presence is not execution permission.
 
 The loader retains/hashes the exact checked prefix, consumes the payload
-once, hashes **all** stored bytes (including ELF metadata in v1/v2), scatters admitted
+once, hashes **all** stored bytes (including ELF metadata for ELF payloads), scatters admitted
 initialized spans and zeros exact BSS tails. Reordered/shared source extents
 are allowed; overlapping destination spans are rejected. After digest verification
 and close, the P1 loader synchronizes the full slot before startup. I/O, allocation, free and observers run outside the mutex.

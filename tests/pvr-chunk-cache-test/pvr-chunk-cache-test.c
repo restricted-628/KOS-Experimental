@@ -558,7 +558,7 @@ static void test_ordinary_load(const pvr_chunk_model_cache_t *cache,
     assert(pvr_chunk_cache_section_ordinary_query(cooked_section_bytes,
                                                   bytes, &req) == 0);
     assert(req.bytes == cache->storage_bytes && req.alignment == 32);
-    printf("PCC1 memory: wire=%zu native=%zu library_allocations=0\n", bytes, req.bytes);
+    printf("CACH memory: wire=%zu native=%zu library_allocations=0\n", bytes, req.bytes);
     assert(pvr_chunk_cache_section_load_ordinary(cooked_section_bytes, bytes,
         loaded_cache_storage, req.bytes, &draw) == 0);
 #ifdef PVR_CHUNK_CACHE_ASSET_TEST
@@ -567,7 +567,7 @@ static void test_ordinary_load(const pvr_chunk_model_cache_t *cache,
     assert(pvr_chunk_cache_asset_test_counts[2] == cache->strip_count);
     assert(pvr_chunk_cache_asset_test_counts[3] == cache->vertex_count);
     assert(pvr_chunk_cache_asset_test_counts[4] == cache->vertex_count);
-    printf("PCC1 new: headers=2 payload_bytes=%zu strips=%zu packets=%zu deform=%zu\n",
+    printf("CACH new: headers=2 payload_bytes=%zu strips=%zu packets=%zu deform=%zu\n",
            bytes - 128, cache->strip_count, cache->vertex_count, cache->vertex_count);
 #endif
     assert(memcmp(loaded_cache_storage, cache->storage, req.bytes) == 0);
@@ -640,7 +640,7 @@ static void test_ordinary_load(const pvr_chunk_model_cache_t *cache,
 #ifdef PVR_CHUNK_CACHE_ASSET_TEST
     assert(pvr_chunk_cache_asset_test_counts[1] == bytes - 128);
 #endif
-    /* The isolated PCC1 bytes are no longer borrowed after success. */
+    /* The isolated CACH bytes are no longer borrowed after success. */
     memset(cooked_section_bytes, 0, bytes);
     assert(pvr_chunk_model_cache_draw_prepare(&draw.cache, &before) == 0);
     assert(memcmp(loaded_cache_storage, cache->storage, req.bytes) == 0);
@@ -686,7 +686,7 @@ static void test_cooked_mutations(size_t bytes) {
         }
     }
     memcpy(cooked_section_bytes, saved, bytes);
-    printf("PCC1 resealed-byte parity: %zu mutations PASS\n", bytes);
+    printf("CACH resealed-byte parity: %zu mutations PASS\n", bytes);
 }
 
 static void test_ordinary_cooked_section(
@@ -725,7 +725,7 @@ static void test_ordinary_cooked_section(
     assert(pvr_chunk_cache_asset_test_counts[2] == 3 * cache.strip_count);
     assert(pvr_chunk_cache_asset_test_counts[3] == 3 * cache.vertex_count);
     assert(pvr_chunk_cache_asset_test_counts[4] == 3 * cache.vertex_count);
-    printf("PCC1 old: headers=3 payload_bytes=%zu strips=%zu packets=%zu deform=%zu\n",
+    printf("CACH old: headers=3 payload_bytes=%zu strips=%zu packets=%zu deform=%zu\n",
            3 * (bytes - 128), 3 * cache.strip_count, 3 * cache.vertex_count, 3 * cache.vertex_count);
 #endif
     test_ordinary_load(&cache, bytes);

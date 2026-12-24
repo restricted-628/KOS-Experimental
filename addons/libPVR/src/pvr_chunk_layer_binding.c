@@ -1,6 +1,7 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
 */
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_layer_asset.h>
 #include <dc/pvr_chunk_binding.h>
 #include <errno.h>
@@ -14,7 +15,8 @@ int pvr_chunk_layer_section_validate_table(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_layer_section_open(view->data, view->size, &checked) < 0 ||
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_layer_section_open(view->data, view->size, &checked)) < 0 ||
        pvr_chunk_texture_table_open(&textures->table, &admitted) < 0)
         return -1;
     for(size_t i = 0; i < checked.entry_count; ++i) {
@@ -38,7 +40,8 @@ int pvr_chunk_layer_section_prepare_residency(
     }
     /* Validate the whole section before ownership changes; the adapter keeps
        successful pins on later acquisition failure, just as for base models. */
-    if(pvr_chunk_layer_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_layer_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     for(size_t i = 0; i < checked.entry_count; ++i) {
         pvr_chunk_layer_entry_t entry;

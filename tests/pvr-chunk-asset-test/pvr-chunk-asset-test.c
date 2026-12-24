@@ -83,7 +83,7 @@ static size_t align32(size_t value) {
     return (value + 31u) & ~(size_t)31u;
 }
 
-static void write_pcm2_section(uint8_t *descriptor, uint32_t type,
+static void write_chunk_section(uint8_t *descriptor, uint32_t type,
                                uint32_t offset, const void *decoded,
                                size_t decoded_bytes, uint16_t alignment) {
     write_le32(descriptor, type);
@@ -118,24 +118,24 @@ static size_t build_directory_asset(uint8_t *asset, size_t capacity) {
     memcpy(asset + application1_offset, application1, sizeof(application1));
 
     directory = asset + directory_offset;
-    write_pcm2_section(
+    write_chunk_section(
         directory, PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
         (uint32_t)vertex_offset, vertices, sizeof(vertices), 4);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
         PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
         (uint32_t)polygon_offset, polygons, sizeof(polygons), 2);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES * 2u,
         PVR_CHUNK_ASSET_SECTION_APPLICATION,
         (uint32_t)application0_offset, application0, sizeof(application0), 4);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES * 3u,
         PVR_CHUNK_ASSET_SECTION_APPLICATION,
         (uint32_t)application1_offset, application1, sizeof(application1), 1);
 
     write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
     write_float(asset + 16, 0.0f);
@@ -171,25 +171,25 @@ static size_t build_multi_model_asset(uint8_t *asset, size_t capacity) {
     memcpy(asset + polygon1_offset, polygons, sizeof(polygons));
 
     directory = asset + directory_offset;
-    write_pcm2_section(
+    write_chunk_section(
         directory, PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
         (uint32_t)vertex0_offset, vertices, sizeof(vertices), 4);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES,
         PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
         (uint32_t)polygon0_offset, polygons, sizeof(polygons), 2);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES * 2u,
         PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
         (uint32_t)vertex1_offset, vertices_second,
         sizeof(vertices_second), 4);
-    write_pcm2_section(
+    write_chunk_section(
         directory + PVR_CHUNK_ASSET_DIRECTORY_ENTRY_BYTES * 3u,
         PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
         (uint32_t)polygon1_offset, polygons, sizeof(polygons), 2);
 
     write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
     write_float(asset + 28, 3.0f);
@@ -217,7 +217,7 @@ static void refresh_directory_checksums(uint8_t *asset) {
 static size_t build_asset(uint8_t *asset, size_t capacity, int compressed) {
     const size_t vertex_bytes = sizeof(vertices);
     const size_t polygon_bytes = sizeof(polygons);
-    size_t vertex_offset = PVR_CHUNK_ASSET_HEADER_BYTES;
+    size_t vertex_offset = 128;
     size_t vertex_stored = vertex_bytes;
     size_t polygon_offset;
     size_t file_bytes;
@@ -250,28 +250,21 @@ static size_t build_asset(uint8_t *asset, size_t capacity, int compressed) {
     assert(file_bytes <= capacity);
     memcpy(asset + polygon_offset, polygons, polygon_bytes);
 
-    write_le32(asset, PVR_CHUNK_ASSET_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_VERSION);
-    write_le16(asset + 6, PVR_CHUNK_ASSET_HEADER_BYTES);
+    write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
+    write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
-    write_float(asset + 16, 0.0f);
-    write_float(asset + 20, 0.0f);
-    write_float(asset + 24, 0.0f);
     write_float(asset + 28, 1.5f);
-
-    write_le32(asset + 32, (uint32_t)vertex_offset);
-    write_le32(asset + 36, (uint32_t)vertex_stored);
-    write_le32(asset + 40, (uint32_t)vertex_bytes);
-    write_le32(asset + 44, crc32_bytes(vertices, vertex_bytes));
-    write_le16(asset + 48, compressed ? PVR_CHUNK_ASSET_CODEC_LZ4_FRAME :
-                                        PVR_CHUNK_ASSET_CODEC_RAW);
-
-    write_le32(asset + 56, (uint32_t)polygon_offset);
-    write_le32(asset + 60, (uint32_t)polygon_bytes);
-    write_le32(asset + 64, (uint32_t)polygon_bytes);
-    write_le32(asset + 68, crc32_bytes(polygons, polygon_bytes));
-    write_le16(asset + 72, PVR_CHUNK_ASSET_CODEC_RAW);
-    write_le32(asset + 80, crc32_bytes(asset, 80));
+    write_le32(asset + 32, 2);
+    write_le32(asset + 36, 64);
+    write_le32(asset + 40, 64);
+    write_chunk_section(asset + 64, PVR_CHUNK_ASSET_SECTION_VERTEX_STREAM,
+                       vertex_offset, vertices, vertex_bytes, 4);
+    write_le32(asset + 76, vertex_stored);
+    if(compressed)
+        write_le16(asset + 92, PVR_CHUNK_ASSET_CODEC_LZ4_FRAME);
+    write_chunk_section(asset + 96, PVR_CHUNK_ASSET_SECTION_POLYGON_STREAM,
+                       polygon_offset, polygons, polygon_bytes, 2);
+    refresh_directory_checksums(asset);
     return file_bytes;
 }
 
@@ -316,7 +309,7 @@ static void test_directory_asset(void) {
     size_t bytes = build_directory_asset(asset, sizeof(asset));
 
     assert(pvr_chunk_asset_open(asset, bytes, &view) == 0);
-    assert(view.version == PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    assert(view.reserved == PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     assert(view.model_count == 1);
     assert(view.header_bytes == PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     assert(view.section_count == 4 &&
@@ -589,13 +582,13 @@ static void test_lz4_vertex(void) {
            !memcmp(decoded, vertices, sizeof(vertices)));
     assert(!pvr_chunk_asset_load(&asset_view, pvr_chunk_asset_lz4_decode_for_loader,
                                  NULL, workspace, sizeof(workspace), &model));
-    asset[44] ^= 1;
-    write_le32(asset + 80, crc32_bytes(asset, 80));
+    asset[84] ^= 1;
+    refresh_directory_checksums(asset);
     assert(pvr_chunk_asset_load(&asset_view, pvr_chunk_asset_lz4_decode_for_loader,
                                 NULL, workspace, sizeof(workspace), &model) < 0);
     assert(errno == EILSEQ);
-    asset[44] ^= 1;
-    write_le32(asset + 80, crc32_bytes(asset, 80));
+    asset[84] ^= 1;
+    refresh_directory_checksums(asset);
 
     errno = 0;
     assert(pvr_chunk_asset_load(&asset_view, NULL, NULL, workspace,
@@ -603,7 +596,7 @@ static void test_lz4_vertex(void) {
     assert(errno == ENOTSUP);
 
     asset[asset_view.vertex.stored_bytes / 2u +
-          PVR_CHUNK_ASSET_HEADER_BYTES] ^= UINT8_C(0x20);
+          128] ^= UINT8_C(0x20);
     errno = 0;
     assert(pvr_chunk_asset_load(&asset_view, pvr_chunk_asset_lz4_decode,
                                 NULL, workspace, sizeof(workspace),
@@ -644,7 +637,7 @@ static void test_incremental_lz4(void) {
 
     errno = 0;
     assert(!pvr_chunk_asset_lz4_state_create(
-        &view.vertex, asset + PVR_CHUNK_ASSET_HEADER_BYTES,
+        &view.vertex, asset + 128,
         view.vertex.decoded_bytes, NULL));
     assert(errno == EINVAL);
 
@@ -684,15 +677,15 @@ static void test_corrupt_headers(void) {
     assert(errno == EILSEQ);
 
     bytes = build_asset(asset, sizeof(asset), 0);
-    write_le32(asset + 56, PVR_CHUNK_ASSET_HEADER_BYTES);
-    write_le32(asset + 80, crc32_bytes(asset, 80));
+    write_le32(asset + 104, 128);
+    refresh_directory_checksums(asset);
     errno = 0;
     assert(pvr_chunk_asset_open(asset, bytes, &view) == -1);
     assert(errno == EILSEQ);
 
     bytes = build_asset(asset, sizeof(asset), 0);
-    write_le16(asset + 48, UINT16_C(99));
-    write_le32(asset + 80, crc32_bytes(asset, 80));
+    write_le16(asset + 92, UINT16_C(99));
+    refresh_directory_checksums(asset);
     errno = 0;
     assert(pvr_chunk_asset_open(asset, bytes, &view) == -1);
     assert(errno == ENOTSUP);

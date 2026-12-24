@@ -153,7 +153,7 @@ static uint8_t *build_catalog_asset(size_t *size_out) {
         PVR_CHUNK_ASSET_SECTION_MORPH_ANIMATION,
         MORPH1_OFFSET, 1, 4, bytes + MORPH1_OFFSET);
     store_le32(bytes, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     store_le32(bytes + 8, FILE_BYTES);
     store_le32(bytes + 32, SECTION_COUNT);
@@ -457,8 +457,8 @@ static void test_hermite_assets(void) {
         &clip_view, &transform_bytes, &transform_size) == 0);
     assert(pvr_chunk_animation_section_open(
         transform_bytes, transform_size, &transform_section) == 0);
-    assert(transform_section.version ==
-               PVR_CHUNK_ANIMATION_SECTION_VERSION &&
+    assert(transform_section.reserved ==
+               PVR_CHUNK_ANIMATION_SECTION_RESERVED &&
            transform_section.key_bytes ==
                PVR_CHUNK_ANIMATION_SECTION_KEY_BYTES);
     assert(pvr_chunk_animation_section_materialize(
@@ -491,7 +491,7 @@ static void test_hermite_assets(void) {
         &morph_animation, &morph_bytes, &morph_size) == 0);
     assert(pvr_chunk_morph_animation_section_open(
         morph_bytes, morph_size, &morph_section) == 0);
-    assert(morph_section.version == PVR_CHUNK_MORPH_ANIMATION_VERSION &&
+    assert(morph_section.reserved == PVR_CHUNK_MORPH_ANIMATION_RESERVED &&
            morph_section.key_bytes ==
                PVR_CHUNK_MORPH_ANIMATION_KEY_BYTES);
     assert(pvr_chunk_morph_animation_section_materialize(
@@ -583,7 +583,7 @@ int main(void) {
            7 * PVR_CHUNK_ANIMATION_SECTION_KEY_BYTES);
     assert(pvr_chunk_animation_section_open(
         serialized, serialized_bytes, &section_view) == 0);
-    assert(section_view.version == PVR_CHUNK_ANIMATION_SECTION_VERSION &&
+    assert(section_view.reserved == PVR_CHUNK_ANIMATION_SECTION_RESERVED &&
            section_view.transform_count == 1 &&
            section_view.track_count == 4 && section_view.key_count == 7 &&
            section_view.start_time == 0.0f && section_view.end_time == 1.0f);
@@ -667,7 +667,7 @@ int main(void) {
                decoded_visibility.visible == NULL &&
                decoded_visibility.fallback);
 
-        /* PAT1 now admits exactly the current format epoch. */
+        /* ANIM now admits exactly the current format epoch. */
         store_le16(fallback_serialized + 4, 1u);
         refresh_crc(fallback_serialized, fallback_serialized_bytes);
         errno = 0;

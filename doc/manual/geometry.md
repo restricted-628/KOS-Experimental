@@ -536,7 +536,7 @@ preparation. Keep the prepared arrays and descriptor alive and immutable, and
 rebuild after changing influences, vertex order/count or joint count/meaning.
 Pose-only changes refresh the palette, not the weight plan. The `chunk_scene`
 example demonstrates admission at load time with morph-before-skinning each
-frame. Neither representation changes PCM2 or extracts a new addon library.
+frame. Neither representation changes CHNK or extracts a new addon library.
 
 ### Execution and ownership
 

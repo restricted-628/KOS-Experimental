@@ -27,11 +27,11 @@ __BEGIN_DECLS
 /** \addtogroup pvr_cell
     @{ */
 
-/** \brief Little-endian bytes `PCA1` at the start of a cell asset. */
-#define PVR_CELL_ASSET_MAGIC UINT32_C(0x31414350)
+/** \brief Little-endian bytes `CELL` at the start of a cell asset. */
+#define PVR_CELL_ASSET_MAGIC UINT32_C(0x4c4c4543)
 
-/** \brief Current cell-asset format version. */
-#define PVR_CELL_ASSET_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CELL_ASSET_RESERVED 0u
 
 /** \brief Fixed serialized header size. */
 #define PVR_CELL_ASSET_HEADER_BYTES 64u

@@ -36,12 +36,11 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     uint32_t low = expected_profile == OVL_PROFILE_P1 ? 0x8c000000u : 0x1000u;
     uint32_t high = expected_profile == OVL_PROFILE_P1 ? 0x8e000000u : 0x7c000000u;
     uint32_t mask = expected_profile == OVL_PROFILE_P1 ? 31u : 4095u;
-    uint32_t format = little_endian(h + 4);
-    p->compact = format == 0x00400003;
-    if(memcmp(h, "DCo@", 4) || (!p->compact && format != 0x00400001 && format != 0x00400002) ||
-       little_endian(h + 8) || little_endian(h + 28) != expected_profile ||
-       little_endian(h + 44) != OVL_DESCRIPTOR_BYTES ||
-       (!p->compact && (format == 0x00400001) != zero_bytes(h + 48, 16)))
+    p->compact = !memcmp(h + 4, "PK", 2);
+    if(memcmp(h, "DCo@", 4) || (!p->compact && memcmp(h + 4, "EL", 2)) ||
+       h[6] != OVL_HEADER_BYTES || h[7] || little_endian(h + 8) ||
+       little_endian(h + 28) != expected_profile ||
+       little_endian(h + 44) != OVL_DESCRIPTOR_BYTES)
         return invalid();
     p->init_offset = little_endian(h + 48);
     p->init_count = little_endian(h + 52);
@@ -109,8 +108,7 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
            (s->permissions & 3) == 3 ||
            (s->alignment > 1 &&
             ((s->alignment & (s->alignment - 1)) ||
-             (p->base + s->memory_offset) % s->alignment !=
-             s->file_offset % s->alignment)))
+             (((p->base + s->memory_offset) ^ s->file_offset) & (s->alignment - 1)))))
             return invalid();
         if(p->compact) {
             if(s->alignment != 1 || s->file_offset != packed)

@@ -258,7 +258,7 @@ static size_t build_scene_asset_extended(uint8_t *asset, size_t capacity,
     }
 
     write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
     write_float(asset + 28, 4.0f);
@@ -285,7 +285,7 @@ static size_t build_scene_asset(uint8_t *asset, size_t capacity,
 static void build_layer_images(uint8_t bytes[384]) {
     memset(bytes, 0, 384);
     write_le32(bytes, PVR_CHUNK_TEXTURE_SECTION_MAGIC);
-    write_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_VERSION);
+    write_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_RESERVED);
     write_le16(bytes + 6, 64);
     write_le32(bytes + 8, 384);
     write_le32(bytes + 12, 2);
@@ -402,7 +402,7 @@ static void test_round_trip(void) {
     assert(size == PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES +
                    3u * PVR_CHUNK_SCENE_HIERARCHY_NODE_BYTES);
     assert(pvr_chunk_scene_hierarchy_open(bytes, size, &view) == 0);
-    assert(view.version == PVR_CHUNK_SCENE_HIERARCHY_VERSION &&
+    assert(view.reserved == PVR_CHUNK_SCENE_HIERARCHY_RESERVED &&
            view.node_count == 3 &&
            view.node_stride == PVR_CHUNK_SCENE_HIERARCHY_NODE_BYTES);
     assert(pvr_chunk_scene_hierarchy_node_get(&view, 1, &decoded) == 0);
@@ -448,7 +448,7 @@ static void test_rejections(void) {
     errno = 0;
     assert(pvr_chunk_scene_hierarchy_open(bytes, size, &view) == -1);
     assert(errno == EILSEQ);
-    write_le16(bytes + 4, PVR_CHUNK_SCENE_HIERARCHY_VERSION);
+    write_le16(bytes + 4, PVR_CHUNK_SCENE_HIERARCHY_RESERVED);
     refresh_checksums(bytes, size);
 
     bytes[32] ^= 1u;

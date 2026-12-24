@@ -38,7 +38,7 @@ static inline int read_lead(kvx_reader *r) {
     if(!frames) return -1;
     rc = fill(r,HEADER+ahead(frames));
     if(rc != 1) return rc;
-    if(initial_crc(r->data,frames) != get32(r->data+28))
+    if(KOS_ASSET_CHECKS && initial_crc(r->data,frames) != get32(r->data+28))
         return -1;
     r->frames = frames;
     r->audio = r->data+HEADER;
@@ -64,7 +64,7 @@ static inline int read_tick(kvx_reader *r) {
     if(rc != 1) return rc;
     const uint8_t *body = r->data+RECORD;
     if((r->index+1 == r->frames) != (r->position == r->bytes) ||
-       get32(r->data+8) != ~update(update(~0u,r->data,8),body,bytes))
+       (KOS_ASSET_CHECKS && get32(r->data+8) != ~update(update(~0u,r->data,8),body,bytes)))
         return -1;
     r->sound_bytes = sound;
     r->audio = body;

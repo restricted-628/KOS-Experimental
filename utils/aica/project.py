@@ -33,7 +33,7 @@ def stems(files, out):
         for w in inputs:
             require(w.getframerate() == rate and w.getsampwidth() == 2 and
                     w.getnchannels() == channels and w.getnframes() > 0, "use matching PCM16 tracks")
-        out.write(struct.pack("<8s4I8x", b"KOSSTM1\0", rate, channels, len(inputs), length))
+        out.write(struct.pack("<8s4I8x", b"KOSSTEM\0", rate, channels, len(inputs), length))
         for start in range(0, length, 4096):
             frames = min(length-start, 4096)
             block = bytearray(frames * stride * len(inputs))
@@ -140,7 +140,7 @@ def build(spec, base, dest):
                         wav.writeframes(data)
                     data = buf.getvalue()
                 elif kind == "dsp":
-                    require(len(data) == 1448 and data[:4] == b"DSP1" and data[5] <= 3,
+                    require(len(data) == 1448 and data[:4] == b"DSPP" and data[5] <= 3,
                             "expected native DSP preset")
                     info["ring_allocation"] = (16384 << data[5]) + 2048
                     largest_ring = max(largest_ring, info["ring_allocation"])
@@ -173,7 +173,7 @@ def build(spec, base, dest):
             items.append(dict(info, bytes=size))
         length = out.tell()
         out.seek(0)
-        out.write(struct.pack("<8sII16x", b"KOSPACK1", len(items), length))
+        out.write(struct.pack("<8sII16x", b"KOSPACKS", len(items), length))
         out.write(directory)
         out.seek(0)
         digest = hashlib.sha256()
@@ -246,7 +246,7 @@ def preview(path, cue, dest, limit):
             return data
 
         magic, count, size = struct.unpack("<8sII16x", read(32))
-        require(magic == b"KOSPACK1" and size == path.stat().st_size and
+        require(magic == b"KOSPACKS" and size == path.stat().st_size and
                 1 <= count <= 1024, "bad pack header")
         start, previous, found = (1+count)*32, 0, None
         for _ in range(count):
@@ -276,7 +276,7 @@ def preview(path, cue, dest, limit):
         else:
             require(length >= 32, "short stem header")
             magic, rate, channels, tracks, total = struct.unpack("<8s4I8x", read(32))
-            require(magic == b"KOSSTM1\0" and 8000 <= rate <= 48000 and channels in (1, 2)
+            require(magic == b"KOSSTEM\0" and 8000 <= rate <= 48000 and channels in (1, 2)
                     and 1 <= tracks <= 16 and total and
                     length == 32+total*channels*tracks*2, "bad stem dimensions")
             frames = min(total, limit)

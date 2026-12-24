@@ -30,11 +30,11 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / "panel.obj").write_text("\n".join(obj) + "\n")
         subprocess.run([sys.argv[1], "--join-strips", "--material", "panel0=7",
                         "--material", "panel1=8", "--emit-asset", root / "panel.obj",
-                        root / "panel.pcm"], check=True)
+                        root / "panel.chk"], check=True)
         rows = [dict(id=7, kind="texture", layout=1, file="private"),
                 dict(id=8, kind="texture", layout=2, file="shared"),
                 dict(id=10, kind="data", file="recipe", requires=[7, 8], lz4_bytes=4),
-                dict(id=11, kind="data", file="panel.pcm", requires=[10])]
+                dict(id=11, kind="data", file="panel.chk", requires=[10])]
         output = build(rows, root, "bank_" + name)
         headers.append(output[f"bank_{name}.h"])
         image = output[f"bank_{name}.bin"]

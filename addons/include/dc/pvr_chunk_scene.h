@@ -33,11 +33,11 @@ struct pvr_chunk_uv_section_view;
     @{
 */
 
-/** \brief Little-endian bytes `PCH1` at the start of a hierarchy section. */
-#define PVR_CHUNK_SCENE_HIERARCHY_MAGIC UINT32_C(0x31484350)
+/** \brief Little-endian bytes `HIER` at the start of a hierarchy section. */
+#define PVR_CHUNK_SCENE_HIERARCHY_MAGIC UINT32_C(0x52454948)
 
-/** \brief Current hierarchy version with explicit node policy flags. */
-#define PVR_CHUNK_SCENE_HIERARCHY_VERSION 2u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_SCENE_HIERARCHY_RESERVED 0u
 
 /** \brief Fixed hierarchy header size in bytes. */
 #define PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES 32u
@@ -55,7 +55,7 @@ typedef struct pvr_chunk_scene_hierarchy_view {
     const void *nodes;
     size_t node_count;
     size_t node_stride;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_scene_hierarchy_view_t;
 
 /** \brief Host-independent value decoded from one hierarchy record. */
@@ -66,7 +66,7 @@ typedef struct pvr_chunk_scene_node {
     uint32_t flags;        /**< PVR_CHUNK_NODE_* evaluation policy. */
 } pvr_chunk_scene_node_t;
 
-/** \brief Coherent checked view of one canonical PCM2 scene asset.
+/** \brief Coherent checked view of one canonical CHNK scene asset.
 
     The view joins the container, its unique model table, and its unique
     hierarchy section. Metadata remains borrowed from the immutable asset;
@@ -139,11 +139,11 @@ int pvr_chunk_scene_hierarchy_bind_models(
     pvr_chunk_hierarchy_node_t *nodes, size_t node_capacity,
     pvr_chunk_hierarchy_t *hierarchy);
 
-/** \brief Open and cross-validate a canonical PCM2 scene asset.
+/** \brief Open and cross-validate a canonical CHNK scene asset.
 
     The asset must contain exactly one raw, naturally aligned model-table
-    section and one raw, naturally aligned hierarchy section. Both metadata
-    payloads are CRC-checked, and every hierarchy model ordinal is checked
+    section and one raw, naturally aligned hierarchy section. The host verifies
+    both metadata CRCs. Every hierarchy model ordinal is checked
     against the table before \p view is published. Model streams may use any
     codec supported by the caller's later decoder.
 
@@ -194,8 +194,8 @@ int pvr_chunk_scene_asset_load(
 /** \brief Load a scene and its required auxiliary material associations.
 
     This explicit opt-in has the ordinary loader's workspace/ownership rules.
-    Exactly one raw, directly readable PML1 section is required. Its CRCs and
-    metadata are admitted before stream decoding, and every model/strip range
+    Exactly one raw, directly readable LAYR section is required. Host tools verify its
+    CRCs. Metadata is admitted before stream decoding, and every model/strip range
     is validated before hierarchy publication. Failure preserves layers;
     layers must be disjoint from all inputs, outputs and used workspace.
 
@@ -216,9 +216,9 @@ int pvr_chunk_scene_asset_load_layers(
 
 /** \brief Load a layered scene with required independent UV associations.
 
-    Extends load_layers() with exactly one raw, directly readable PUV1 section.
+    Extends load_layers() with exactly one raw, directly readable UVST section.
     Missing metadata reports ENOENT, duplicate sections EILSEQ, and compressed
-    or non-direct metadata ENOTSUP. PML1/PUV1 framing is admitted before geometry
+    or non-direct metadata ENOTSUP. LAYR/UVST framing is admitted before geometry
     decoding. All source counts and bound model/layer identities are checked
     before hierarchy publication. Failure preserves both metadata outputs;
     model/node arrays follow the ordinary loader's preflight/rollback rules.

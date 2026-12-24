@@ -418,7 +418,9 @@ static int load_image(ovl_slot_t *slot, const char *path, const uint8_t *memory,
     ovl_sha256_update(&hash, prefix, package.elf_offset);
     for(uint32_t offset = 0; offset < package.elf_bytes;) {
         size_t bytes = package.elf_bytes - offset;
-        if(bytes > OVL_STAGING_BYTES) bytes = OVL_STAGING_BYTES;
+        /* Resident packages need one scatter pass. Only file reads use the
+           bounded staging buffer. Both paths hash the entire payload. */
+        if(path && bytes > OVL_STAGING_BYTES) bytes = OVL_STAGING_BYTES;
         const uint8_t *chunk = memory ? memory + offset : staging;
         if(path && read_exact(fd, &memory, staging, bytes) < 0) { code = errno; goto cleanup; }
         ovl_sha256_update(&hash, chunk, bytes);

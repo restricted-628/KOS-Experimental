@@ -1,7 +1,7 @@
 # Cell-sprite asset compiler
 
 `pvr-cell-convert` turns one strict declarative cell manifest and one atlas
-image into a pointer-free `PCA1` animation asset plus a C translation unit
+image into a pointer-free `CELL` animation asset plus a C translation unit
 containing the normalized `pvr_sprite_atlas_t` geometry.
 
 ```text

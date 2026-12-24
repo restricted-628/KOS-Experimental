@@ -157,7 +157,7 @@ static size_t build_asset(uint8_t *asset, size_t capacity,
                   table_offset, table, table_bytes, 4);
 
     write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
     write_float(asset + 28, 10.0f);
@@ -202,7 +202,7 @@ static size_t build_shared_asset(uint8_t *asset, size_t capacity,
                   table_offset, table, table_bytes, 4);
 
     write_le32(asset, PVR_CHUNK_ASSET_DIRECTORY_MAGIC);
-    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_VERSION);
+    write_le16(asset + 4, PVR_CHUNK_ASSET_DIRECTORY_RESERVED);
     write_le16(asset + 6, PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES);
     write_le32(asset + 8, (uint32_t)file_bytes);
     write_float(asset + 28, 10.0f);
@@ -236,7 +236,7 @@ static void test_model_table(void) {
                           2 * PVR_CHUNK_MODEL_TABLE_RECORD_BYTES);
     assert(pvr_chunk_model_table_open(
         table, table_bytes, &table_view) == 0);
-    assert(table_view.version == PVR_CHUNK_MODEL_TABLE_VERSION &&
+    assert(table_view.reserved == PVR_CHUNK_MODEL_TABLE_RESERVED &&
            table_view.model_count == 2);
     assert(pvr_chunk_model_table_record_get(
         &table_view, 1, &decoded) == 0);

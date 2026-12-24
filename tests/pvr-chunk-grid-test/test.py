@@ -55,7 +55,7 @@ if __name__ == "__main__":
     run(executable, asset, True)
     original = asset.read_bytes()
     with tempfile.TemporaryDirectory(prefix="kos-grid-") as directory:
-        bad = pathlib.Path(directory) / "bad.pcm"
+        bad = pathlib.Path(directory) / "bad.chk"
         bad.write_bytes(original[:-1])
         run(executable, bad, False)
         changed = bytearray(original)

@@ -1,5 +1,5 @@
 /* KallistiOS ##version##
-   MPR1: magic, game, seed, tick count, fixed-size pad records, CRC-32. */
+   MPRW: magic, game, seed, tick count, fixed-size pad records, CRC-32. */
 #include "wire.h"
 #include <errno.h>
 #include <string.h>
@@ -22,7 +22,7 @@ int mp_record_begin(mp_recorder_t *rec, void *buffer, size_t capacity,
         return -1;
     }
     *rec = (mp_recorder_t){ buffer, capacity, 0 };
-    memcpy(buffer, "MPR1", 4);
+    memcpy(buffer, "MPRW", 4);
     put32(rec->buffer + 4, game);
     put32(rec->buffer + 8, seed);
     put32(rec->buffer + 12, 0);
@@ -63,7 +63,7 @@ size_t mp_record_finish(mp_recorder_t *rec) {
 int mp_replay_open(mp_replay_t *r, const void *data, size_t size, uint32_t game) {
     const uint8_t *p = data;
     if(!r || !p || !game || size < HEADER + FRAME + TRAILER ||
-       memcmp(p, "MPR1", 4) || get32(p + 4) != game ||
+       memcmp(p, "MPRW", 4) || get32(p + 4) != game ||
        size != mp_replay_size(get32(p + 12)) ||
        mp_crc32(p, size - TRAILER) != get32(p + size - TRAILER)) {
         errno = EBADMSG;

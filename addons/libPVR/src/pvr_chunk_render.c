@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_render.h>
 
 #include <errno.h>
@@ -227,7 +228,7 @@ int pvr_chunk_render_validate_state_record(
     const pvr_chunk_record_t *record) {
     if(unsupported_record(record) < 0)
         return -1;
-    return validate_record_fields(record);
+    return KOS_ASSET_CHECKS ? validate_record_fields(record) : 0;
 }
 
 static int unsupported_two_volume_record(
@@ -251,7 +252,7 @@ int pvr_chunk_render_validate_two_volume_state_record(
     const pvr_chunk_record_t *record) {
     if(unsupported_two_volume_record(record) < 0)
         return -1;
-    return validate_record_fields(record);
+    return KOS_ASSET_CHECKS ? validate_record_fields(record) : 0;
 }
 
 int pvr_chunk_render_vertex_attributes_get(
@@ -694,7 +695,8 @@ int pvr_chunk_uv_source_query(const pvr_chunk_model_view_t *model,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&model->model, &checked) < 0 ||
+    if(PVR_RECHECK(model, &checked,
+           pvr_chunk_model_open(&model->model, &checked)) < 0 ||
        uv_scan(&checked, NULL, &strips, &uvs) < 0)
         return -1;
     pvr_chunk_uv_source_t inputs = {.model = model};

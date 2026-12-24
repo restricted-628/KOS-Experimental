@@ -78,7 +78,7 @@ typedef struct pvr_uv_ir_selection {
    behavior can always choose independent storage instead.
 
    For INDEPENDENT, bake each authored pair with pvr_uv_ir_apply(auxiliary)
-   into PUV1 and use the returned identity rows in PML1. There is no implicit
+   into UVST and use the returned identity rows in LAYR. There is no implicit
    reapplication of the authored transform. Inputs must remain immutable for
    the call. Zero count, bad pointers/budget or output/input overlap: EINVAL;
    size overflow: EOVERFLOW; nonfinite input: EDOM; unrepresentable authored

@@ -77,18 +77,18 @@ lifecycle and naming conventions.
   for migration details and outstanding hardware-validation limits.
 
 * Added a load-time packaged-image check for auxiliary Compact material layers.
-  PML1 requirements complement rather than redefine PRT1 stream requirements.
+  LAYR requirements complement rather than redefine RSRC stream requirements.
   The scene fixture now exercises packaged textures, independent UVs, actual
   material recipes, direct/cache packet agreement and VRAM cleanup on SH-4.
 
-* Added explicit UV-aware layered scene loading. PML1/PUV1 framing is checked
+* Added explicit UV-aware layered scene loading. LAYR/UVST framing is checked
   before geometry decode, and cross-section relationships before hierarchy
   publication. Views borrow asset bytes; UV expansion stays caller-controlled.
   Ordinary scene users do not acquire the UV codec's link-time dependency.
 
-* Added PUV1 independent UV source serialization and shared material-layer
+* Added UVST independent UV source serialization and shared material-layer
   associations, with explicit model/layer validation and caller-owned decode.
-  Required PCM2 feature gating prevents unsupported loaders from dropping UV
+  Required CHNK feature gating prevents unsupported loaders from dropping UV
   semantics. Auxiliary import remains open.
 
 * Added caller-owned per-reference Compact UV sources, integrated before
@@ -106,7 +106,7 @@ lifecycle and naming conventions.
   stack address without changing the atomic restart context. Failure diagnostics
   use debug I/O instead of stdout, including after filesystem teardown.
 
-* Added required PCM2 material-layer sections and explicit layer-aware scene
+* Added required CHNK material-layer sections and explicit layer-aware scene
   loading. Geometry-only loaders reject these assets instead of silently
   discarding required rendering meaning. Legacy zero-flag assets are unchanged.
 * Added auxiliary texture-table validation and preparation through the existing
@@ -227,13 +227,7 @@ lifecycle and naming conventions.
   per-reference normals so hard-normal seams survive into dynamic cached
   lighting. The explicit skinning example exercises the shared path.
 
-* Froze the pre-release Compact asset format epoch. PAT1 version 3, PMW1
-  version 2, PMT1 version 2, and PCH1 version 2 are now the only admitted
-  encodings for their respective magics; obsolete development encodings are
-  rejected instead of burdening the first public release with legacy readers.
-  PCM1 and PCM2 remain intentionally distinct supported container profiles.
-
-* Kept shared PCM2 geometry shared after materialization. The coherent scene
+* Kept shared CHNK geometry shared after materialization. The coherent scene
   workspace now budgets every uniquely referenced compressed or unaligned
   vertex and polygon stream once, decodes it once, and points all selecting
   model views at that persistent copy. Differently skinned model
@@ -243,7 +237,7 @@ lifecycle and naming conventions.
 * Completed the bounded glTF scene-instance import path. Static
   `EXT_mesh_gpu_instancing` TRS data lowers to ordinary animated hierarchy
   children; distinct mesh/skin pairs become independent model-table entries;
-  identical vertex and polygon payloads share PCM2 sections; and skin joints
+  identical vertex and polygon payloads share CHNK sections; and skin joints
   outside the selected scene enter only as transform anchors with their
   required ancestors. The target gains no parser, extension state, retained
   scene graph, or per-frame import work.
@@ -272,14 +266,14 @@ lifecycle and naming conventions.
   capture state is discarded, draw order is explicit, and static descendant
   pruning is compiled into omitted draws.
 
-* Extended PCM2 model composition without duplicating geometry. `PMT1`
+* Extended CHNK model composition without duplicating geometry. `MODL`
   version two selects vertex and polygon section ordinals independently, so
   several canonical draw-order segments can share one immutable vertex
   stream. New checked pair-workspace and pair-load operations retain the
   allocation-free decode, CRC, bounds, and admission contracts; the original
   equal-ordinal APIs remain available as ordinal-zero wrappers.
 
-* Added coherent allocation-free PCM2 scene loading. A checked scene-asset
+* Added coherent allocation-free CHNK scene loading. A checked scene-asset
   view joins the unique model table and hierarchy, validates their
   cross-section ordinals, computes one persistent decode span for all unique
   model streams,
@@ -293,7 +287,7 @@ lifecycle and naming conventions.
   model or node, leaving their resolution solely to host compilation.
 
 * Completed the authored cell-sprite integration path with a build-generated
-  PCA1 example spanning independent streams, priority sorting, per-corner
+  CELL example spanning independent streams, priority sorting, per-corner
   color, and opaque/punch-through/translucent material routing. Corrected the
   colored-cell quad compiler to map rectangle-order A/B/C/D corners into the
   A/B/D/C order required by a complete triangle strip; the previous order
@@ -302,13 +296,13 @@ lifecycle and naming conventions.
 * Added exact cubic Hermite animation throughout the generic runtime and
   pointer-free Compact asset pipeline. Scalar, vector, and quaternion tracks
   preserve independent incoming and outgoing time derivatives; quaternion
-  results are normalized after component-wise Hermite evaluation. PAT1 v3 and
-  PMW1 v2 retain those tangents as their canonical key representation. The
+  results are normalized after component-wise Hermite evaluation. ANIM and
+  WGHT retain those tangents as their canonical key representation. The
   glTF/GLB importer now preserves CUBICSPLINE TRS and morph channels rather
   than rejecting or relabeling them as Catmull-Rom.
 
-* Added pointer-free PAC1 animation catalogs for PCM2. Logical clips map by
-  source order and optional unique name to independent PAT1 transform and PMW1
+* Added pointer-free ACAT animation catalogs for CHNK. Logical clips map by
+  source order and optional unique name to independent ANIM transform and WGHT
   morph-section ordinals, avoiding empty placeholder sections when a clip uses
   only one channel family. Checked APIs open, index, find, and validate catalog
   relationships against the enclosing compact asset. The bounded glTF/GLB
@@ -328,13 +322,13 @@ lifecycle and naming conventions.
   Unbound skin attributes are now rejected instead of being discarded into a
   rigid mesh.
 
-* Added pointer-free PCA1 cell-sprite assets. Checked APIs measure and encode
+* Added pointer-free CELL cell-sprite assets. Checked APIs measure and encode
   existing base cells and independently timed streams, validate fixed-width
   records and two CRCs, decode individual records, and materialize directly
   into caller-owned cell runtime arrays. Canonical zeroed partial keys prevent
   uninitialized fields from becoming hidden authored data. The host-only
   `pvr-cell-convert` utility compiles a strict declarative manifest against an
-  inspected atlas image, emits PCA1, and generates exact normalized KOS atlas
+  inspected atlas image, emits CELL, and generates exact normalized KOS atlas
   geometry without embedding source paths or image data.
 
 * Extended the bounded glTF/GLB importer with normalized VEC3/VEC4 `COLOR_0`.
@@ -345,17 +339,17 @@ lifecycle and naming conventions.
 
 * Added explicit XYZ and ZXY Euler rotation-track modes beside the preferred
   quaternion path. Euler keys retain their authored representation through
-  PAT1, interpolate over shortest angular arcs, and convert to the established
+  ANIM, interpolate over shortest angular arcs, and convert to the established
   normalized quaternion pipeline only after sampling.
 
-* Extended pointer-free compact hierarchies with PCH1 v2 node policy.
+* Extended pointer-free compact hierarchies with HIER node policy.
   Caller-owned nodes now preserve translation/rotation/scale
   suppression, hidden evaluation, and descendant pruning. A new pose
   traversal applies component suppression before matrix construction and uses
   the established animation and hierarchy paths without allocation or matrix
   decomposition.
 
-* Added pointer-free PCM2 morph-weight animation. Checked `PMW1` APIs bind one
+* Added pointer-free CHNK morph-weight animation. Checked `WGHT` APIs bind one
   scalar track per sparse target to a specific hierarchy-node instance,
   cross-validate node/model/shape ownership, and materialize directly into the
   existing caller-owned animation and compact-shape runtime. The glTF/GLB host
@@ -368,75 +362,75 @@ lifecycle and naming conventions.
   deformed model without trusting its reference-pose bounds.
 
 * Extended the bounded glTF/GLB host importer to emit every unique mesh
-  in the selected scene as an independent PCM2 model ordinal. Scene nodes bind
+  in the selected scene as an independent CHNK model ordinal. Scene nodes bind
   the corresponding model, repeated instances share it, exact local bounds
   and resource ownership remain per-model, and raw or LZ4-framed streams are
   reloaded together before publication. Optional cooked caches are built,
   assigned, materialized, and checked independently for every model. Authored
   general-N skins, inverse-bind skeletons, and sparse morph targets now follow
   the same per-model ownership and type-ordinal rules.
-* Added pointer-free PCM2 per-model metadata. Checked `PMT1` APIs bind required
+* Added pointer-free CHNK per-model metadata. Checked `MODL` APIs bind required
   vertex and polygon streams to exact local bounds and typed optional-section
   ordinals, cross-validate the complete table against its asset, and load any
   model without allocation. The host converter now emits and reopens this
   table for every section-directory asset.
-* Extended PCM2 from one model to checked nonzero vertex and polygon stream
+* Extended CHNK from one model to checked nonzero vertex and polygon stream
   sets. Workspace and load APIs admit every equal-ordinal legacy pair without
   allocation, while the established single-model calls remain ordinal-zero
-  wrappers. Explicit PMT1 version-two pairs may also select streams beyond
+  wrappers. Explicit MODL pairs may also select streams beyond
   that common equal-ordinal range.
 * Added bounded host-side glTF 2.0 and GLB input to the compact-model
-  converter. One selected scene and its unique mesh set can populate PCM2
+  converter. One selected scene and its unique mesh set can populate CHNK
   geometry, hierarchy, deterministic PBR-derived material state, exact
   general-N skin weights, inverse-bind skeleton bindings, sparse morph targets,
   and one STEP/LINEAR TRS animation. Unsupported semantics are rejected rather
   than silently flattened, and the parser remains host-only.
-* Added portable pointer-free PCM2 skeleton bindings. Checked `PSK1` APIs
+* Added portable pointer-free CHNK skeleton bindings. Checked `SKEL` APIs
   validate unique hierarchy-node mappings and finite inverse-bind matrices,
   materialize into caller-owned records, and build existing position/normal
   skin palettes from completed hierarchy world matrices without allocation.
-* Added portable PCM2 cooked-cache sections for ordinary, two-volume, and
-  modifier compact geometry. Fixed-width `PCC1` records round-trip into the
+* Added portable CHNK cooked-cache sections for ordinary, two-volume, and
+  modifier compact geometry. Fixed-width `CACH` records round-trip into the
   existing caller-owned prepared-cache objects without serializing pointers,
   host-sized fields, or VRAM addresses. With `--cooked-cache`, the model
-  converter emits and validates an ordinary cooked cache for PCM2 output.
+  converter emits and validates an ordinary cooked cache for CHNK output.
 
-* Added a portable PCM2 volume-data section. It retains exact compact
+* Added a portable CHNK volume-data section. It retains exact compact
   triangle, quad, and strip records in a checked pointer-free directory,
   preserves zero-to-three per-triangle user words, and delegates expansion to
   the existing modifier-volume topology iterator. Standalone collision data
   can be bound against an admitted model before use, while the host pipeline
   extracts, reloads, and verifies volume records automatically.
-* Added a portable PCM2 animation section. Checked APIs validate pointer-free
+* Added a portable CHNK animation section. Checked APIs validate pointer-free
   transform bindings, channel types, gapless finite keys, canonical values,
   fallbacks, and checksums, then materialize caller-owned keys, track views,
   transform/visibility bindings, rotation modes, and an existing animation
-  clip. PAT1 version 3 retains quaternion, XYZ Euler, or ZXY Euler rotation
+  clip. ANIM retains quaternion, XYZ Euler, or ZXY Euler rotation
   tracks and explicit cubic Hermite tangents. The host pipeline emits and
   reopens an explicit root-translation fixture without introducing a container
   clock or a second interpolation engine.
-* Added a portable PCM2 sparse morph-target section. Checked target APIs
+* Added a portable CHNK sparse morph-target section. Checked target APIs
   validate pointer-free target spans and finite indexed deltas, expose
   individual records, and materialize directly into the existing compact
   shape runtime using caller-owned storage. The host pipeline can emit and
   reopen a single explicit offset target today; scene importers provide wider
   authored target sets without adding another morph engine.
-* Added a portable PCM2 variable-influence skin section. Checked target APIs
+* Added a portable CHNK variable-influence skin section. Checked target APIs
   validate pointer-free spans and weights, expose indexed records, and
   materialize directly into the existing general-skin runtime using only
   caller-owned storage. The host scene pipeline can serialize, reopen, and
   verify a rigid integration fixture today; later scene importers provide
   authored joint data without adding another deformation engine.
-* Added a portable PCM2 hierarchy-section contract and the first canonical
+* Added a portable CHNK hierarchy-section contract and the first canonical
   host scene-IR output path. Checked target APIs admit finite parent-before-
   child nodes and bind stable model ordinals into the existing allocation-free
   compact hierarchy using caller-owned storage. The converter can emit and
   reopen an explicit single-model root today, while later scene importers can
   populate the same IR without adding pointer trees or another runtime scene
   system.
-* Added a backward-compatible PCM2 compact-model asset directory beside PCM1.
+* Added the CHNK model directory.
   It validates checksummed, offset-ordered, nonoverlapping section descriptors;
-  requires nonzero vertex and polygon stream sets; and exposes legacy
+  requires nonzero vertex and polygon stream sets; and exposes
   equal-ordinal models plus repeatable
   optional typed or application sections through checked lookup and
   allocation-free materialization APIs. Raw aligned data remains zero-copy,
@@ -624,7 +618,7 @@ lifecycle and naming conventions.
   vertex and polygon sections, bounded workspace queries, header and decoded-
   stream CRCs, raw zero-copy loading, and optional codec callbacks. The model
   converter can emit raw assets or LZ4 Frame-compressed vertex partitions.
-* Added pointer-free PCM2 texture-resource manifests with sorted stable
+* Added pointer-free CHNK texture-resource manifests with sorted stable
   identifiers, primary/secondary usage, complete model-integrity validation,
   checked texture-table admission, and direct preparation through the existing
   fixed-slot residency adapter. The converter emits and round-trips the

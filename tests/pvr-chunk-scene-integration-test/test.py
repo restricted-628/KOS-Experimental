@@ -43,7 +43,7 @@ def main():
     run(executable, source, True)
     original = source.read_bytes()
     with tempfile.TemporaryDirectory(prefix="kos-scene-test-") as temp:
-        damaged = pathlib.Path(temp) / "damaged.pcm"
+        damaged = pathlib.Path(temp) / "damaged.chk"
         damaged.write_bytes(original[:-1])
         run(executable, damaged, False, "scene-open")
 
@@ -53,7 +53,7 @@ def main():
         skins = []
         for index in range(count):
             kind, _, offset = struct.unpack_from("<3I", original, 64 + index * 32)
-            if kind == 6:  # PCM2 general-skin section type
+            if kind == 6:  # CHNK general-skin section type
                 skins.append(offset)
         assert len(skins) == 2
         corrupted = bytearray(original)

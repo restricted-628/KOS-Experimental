@@ -11,7 +11,7 @@ __BEGIN_DECLS
 
 typedef struct lz4_seek_iso lz4_seek_iso_t;
 
-/** Open an exact sector-aligned KLS1 extent within a regular /cd file.
+/** Open an exact sector-aligned KLZS extent within a regular /cd file.
     Reads metadata synchronously. Borrow a dedicated open file description
     and a running LZ4_BLOCK_DECODE service through close. Supply a nonzero
     execution timeout in ms per disc request. Serialize all calls from an
@@ -20,7 +20,7 @@ lz4_seek_iso_t *lz4_seek_iso_open(file_t fd, uint32_t base, uint32_t span,
                                   lz4_block_service_t *decoder, uint32_t timeout);
 uint32_t lz4_seek_iso_size(const lz4_seek_iso_t *stream);
 
-/** Synchronous positioned reader for parsing directories, including PTX1.
+/** Synchronous positioned reader for parsing directories, including indexed PVM.
     Pass the stream as context. Clips at EOF and returns bytes copied, or
     -1 with errno. Reuses the DMA arena and rejects an active range (EBUSY). */
 ptrdiff_t lz4_seek_iso_read_at(void *context, uint64_t offset, void *dst, size_t bytes);

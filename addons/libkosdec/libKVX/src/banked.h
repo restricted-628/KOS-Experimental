@@ -36,9 +36,9 @@ static int bank_open(kvx_player *p) {
     uint8_t *h = d->cache;
     if(d->bytes % SECTOR_BYTES || fs_seek(d->fd, 0, SEEK_SET) != 0 ||
        fs_read(d->fd, h, SECTOR_BYTES) != SECTOR_BYTES ||
-       memcmp(h, "KVX3", 4) || get32(h+4) != (WIDTH | HEIGHT<<16) ||
+       memcmp(h, "KVX\0", 4) || get32(h+4) != (WIDTH | HEIGHT<<16) ||
        get32(h+8) != FPS || get32(h+12) != AUDIO_RATE ||
-       get32(h+20) != d->bytes || memcmp(h+24, "YA4S", 4))
+       get32(h+20) != d->bytes || memcmp(h+24, "BANK", 4))
         return -1;
     unsigned ticks = get32(h+16);
     if(!ticks || ticks > MAX_GROUPS * BANK / TICK)
@@ -48,7 +48,7 @@ static int bank_open(kvx_player *p) {
     unsigned more = (sector - 1) * SECTOR_BYTES;
     if(more + SECTOR_BYTES > d->capacity ||
        (more && fs_read(d->fd, h + SECTOR_BYTES, more) != (ssize_t)more) ||
-       directory_crc(h, count) != get32(h+28))
+       (KOS_ASSET_CHECKS && directory_crc(h, count) != get32(h+28)))
         return -1;
 
     p->offsets = malloc((2 * count + 1) * sizeof(uint32_t));

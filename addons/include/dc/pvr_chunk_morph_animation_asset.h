@@ -31,11 +31,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PMW1` at the start of the section. */
-#define PVR_CHUNK_MORPH_ANIMATION_MAGIC UINT32_C(0x31574d50)
+/** \brief Little-endian bytes `WGHT` at the start of the section. */
+#define PVR_CHUNK_MORPH_ANIMATION_MAGIC UINT32_C(0x54484757)
 
-/** \brief Current serialized morph-animation version. */
-#define PVR_CHUNK_MORPH_ANIMATION_VERSION 2u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_MORPH_ANIMATION_RESERVED 0u
 
 /** \brief Fixed section header size. */
 #define PVR_CHUNK_MORPH_ANIMATION_HEADER_BYTES 64u
@@ -97,17 +97,16 @@ typedef struct pvr_chunk_morph_animation_section_view {
     size_t key_count;
     float start_time;
     float end_time;
-    uint16_t version;
+    uint16_t reserved;
     uint16_t key_bytes;
 } pvr_chunk_morph_animation_section_view_t;
 
-/** \brief Parse and completely validate one morph-animation section.
+/** \brief Open one morph-animation section.
 
     Bindings must be ordered by unique hierarchy-node index. Channel and key
     spans are gapless, every channel has one scalar STEP, LINEAR, or explicit
     cubic Hermite track, and all finite keys are strictly ordered. The complete
-    image and both CRCs are
-    admitted before \p view changes.
+    image is validated with both CRCs on the host before \p view changes.
 */
 int pvr_chunk_morph_animation_section_open(
     const void *data, size_t size,
@@ -136,7 +135,7 @@ int pvr_chunk_morph_animation_section_key_get(
 /** \brief Cross-check instance bindings against scene and model metadata.
 
     \p shapes is indexed by morph-section ordinal. Each hierarchy node must
-    reference the recorded model; that model's PMT1 record must own a shape
+    reference the recorded model; that model's MODL record must own a shape
     section whose target count exactly matches the binding's channel count.
 */
 int pvr_chunk_morph_animation_section_validate_scene(

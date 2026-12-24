@@ -9,7 +9,7 @@
     \ingroup pvr_chunk_model
 
     A catalog keeps logical clips independent from their serialized channel
-    families. Each pointer-free record names optional PAT1 transform and PMW1
+    families. Each pointer-free record names optional ANIM transform and WGHT
     morph-section ordinals, so mixed and single-family clips require no empty
     placeholder sections.
 */
@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PAC1` at the start of a catalog. */
-#define PVR_CHUNK_ANIMATION_CATALOG_MAGIC UINT32_C(0x31434150)
+/** \brief Little-endian bytes `ACAT` at the start of a catalog. */
+#define PVR_CHUNK_ANIMATION_CATALOG_MAGIC UINT32_C(0x54414341)
 
-/** \brief Current serialized catalog version. */
-#define PVR_CHUNK_ANIMATION_CATALOG_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_ANIMATION_CATALOG_RESERVED 0u
 
 /** \brief Fixed serialized catalog header size. */
 #define PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES 64u
@@ -68,9 +68,9 @@ typedef struct pvr_chunk_animation_catalog_view {
     size_t string_bytes;
 } pvr_chunk_animation_catalog_view_t;
 
-/** \brief Parse and completely validate one pointer-free catalog.
+/** \brief Open one pointer-free catalog.
 
-    Validation covers framing, checksums, canonical packed names, unique
+    Host validation covers framing, checksums, canonical packed names, unique
     nonempty names, finite ordered time ranges, flags, and the requirement that
     every logical clip reference at least one channel-family section.
 */
@@ -93,10 +93,10 @@ int pvr_chunk_animation_catalog_find(
     const char *name, size_t name_bytes, size_t *index,
     pvr_chunk_animation_catalog_clip_t *clip);
 
-/** \brief Verify every catalog ordinal resolves in a checked PCM2 asset.
+/** \brief Verify every catalog ordinal resolves in a checked CHNK asset.
 
     This validates directory relationships without decoding the referenced
-    PAT1 or PMW1 data, so compressed animation sections remain supported.
+    ANIM or WGHT data, so compressed animation sections remain supported.
 */
 int pvr_chunk_animation_catalog_validate_asset(
     const pvr_chunk_animation_catalog_view_t *view,

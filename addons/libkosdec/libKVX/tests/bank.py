@@ -16,8 +16,8 @@ def checked(header, data):
 
 
 def verify(src, dst):
-    assert src[:4] == b'KVX2' and dst[:4] == b'KVX3'
-    assert src[4:20] == dst[4:20] and src[24:28] == dst[24:28] == b'YA4S'
+    assert src[:4] == b'KVX\0' and dst[:4] == b'KVX\0'
+    assert src[4:20] == dst[4:20] and src[24:28] == b'INTL' and dst[24:28] == b'BANK'
     assert word(src, 20) == len(src) and word(dst, 20) == len(dst)
     ticks = word(src, 16)
     groups = (ticks * 1600 + 16383) // 16384
@@ -67,8 +67,8 @@ def fixture(ticks):
     for i in range(1, ticks):
         pos = (i+16)*1600
         body += checked(pack('<II', 2 << 24, 0), audio[pos:pos+1600])
-    header = pack('<4sHHIIII4s', b'KVX2', 640, 448, 30, 48000, ticks,
-                  32+len(lead)+len(body), b'YA4S')
+    header = pack('<4sHHIIII4s', b'KVX\0', 640, 448, 30, 48000, ticks,
+                  32+len(lead)+len(body), b'INTL')
     return checked(header, lead) + body
 
 

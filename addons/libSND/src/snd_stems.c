@@ -46,7 +46,7 @@ int snd_stems_open(snd_stems_t *s, snd_asset_reader_t read, void *user,
         return -1;
     uint32_t rate = header[2], channels = header[3], tracks = header[4], frames = header[5];
     uint32_t stride = channels * tracks * 2;
-    if(memcmp(header, "KOSSTM1", 8) || rate < 8000 || rate > 48000 ||
+    if(memcmp(header, "KOSSTEM", 8) || rate < 8000 || rate > 48000 ||
        !channels || channels > 2 || !tracks || tracks > SND_STEMS_MAX ||
        !frames || (uint64_t)frames * stride != size - 32 || scratch_bytes < stride)
         return invalid();

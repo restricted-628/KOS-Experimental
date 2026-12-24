@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_skeleton_asset.h>
 
 #include <dc/sh4zam.h>
@@ -133,14 +134,14 @@ int pvr_chunk_skeleton_section_open(
     }
     if(size < PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SKELETON_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SKELETON_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_SKELETON_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_SKELETON_SECTION_JOINT_BYTES ||
        read_le16(bytes + 22) != MATRIX_BYTES ||
        !bytes_are_zero(bytes + HEADER_RESERVED_OFFSET,
                        HEADER_RESERVED_BYTES) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -157,9 +158,9 @@ int pvr_chunk_skeleton_section_open(
        payload_bytes > UINT32_MAX - PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES ||
        file_bytes != PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES +
                      payload_bytes ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
            bytes + PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES,
-           payload_bytes)) {
+           payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -170,7 +171,7 @@ int pvr_chunk_skeleton_section_open(
     parsed.joints = bytes + PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES;
     parsed.joint_count = joint_count;
     parsed.node_count = node_count;
-    parsed.version = PVR_CHUNK_SKELETON_SECTION_VERSION;
+    parsed.reserved = PVR_CHUNK_SKELETON_SECTION_RESERVED;
 
     for(index = 0; index < parsed.joint_count; ++index) {
         const uint8_t *record = (const uint8_t *)parsed.joints +
@@ -211,8 +212,9 @@ int pvr_chunk_skeleton_section_joint_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skeleton_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_skeleton_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.joint_count) {
         errno = ENOENT;
@@ -240,8 +242,9 @@ int pvr_chunk_skeleton_section_materialize(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_skeleton_section_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_skeleton_section_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(joint_capacity < checked.joint_count) {
         errno = ENOSPC;

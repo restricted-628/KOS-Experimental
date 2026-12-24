@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_resource_asset.h>
 
 #include <errno.h>
@@ -94,7 +95,8 @@ static int checked_view(const pvr_chunk_resource_section_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    return pvr_chunk_resource_section_open(view->data, view->size, checked);
+    return PVR_RECHECK(view, checked,
+           pvr_chunk_resource_section_open(view->data, view->size, checked));
 }
 
 int pvr_chunk_resource_section_open(
@@ -114,15 +116,15 @@ int pvr_chunk_resource_section_open(
     }
     if(size < PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_RESOURCE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_RESOURCE_SECTION_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_RESOURCE_SECTION_RESERVED ||
        read_le16(bytes + 6) != PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 16) != PVR_CHUNK_RESOURCE_SECTION_ENTRY_BYTES ||
        read_le16(bytes + 18) || read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED2_OFFSET) ||
        read_le32(bytes + HEADER_RESERVED3_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -136,9 +138,9 @@ int pvr_chunk_resource_section_open(
                             PVR_CHUNK_RESOURCE_SECTION_ENTRY_BYTES ||
        entries_bytes != file_bytes -
                             PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
            bytes + PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES,
-           entries_bytes)) {
+           entries_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -148,7 +150,7 @@ int pvr_chunk_resource_section_open(
     parsed.size = file_bytes;
     parsed.entries = bytes + PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES;
     parsed.entry_count = entry_count;
-    parsed.version = PVR_CHUNK_RESOURCE_SECTION_VERSION;
+    parsed.reserved = PVR_CHUNK_RESOURCE_SECTION_RESERVED;
     for(index = 0; index < parsed.entry_count; ++index) {
         const uint8_t *encoded = (const uint8_t *)parsed.entries +
             index * PVR_CHUNK_RESOURCE_SECTION_ENTRY_BYTES;
@@ -255,7 +257,8 @@ int pvr_chunk_resource_section_validate_model(
             errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&model->model, &admitted) < 0 ||
+    if(PVR_RECHECK(model, &admitted,
+           pvr_chunk_model_open(&model->model, &admitted)) < 0 ||
        pvr_chunk_polygon_iterator_init(&iterator,
            admitted.model.polygon_words,
            admitted.model.polygon_word_count) < 0)

@@ -13,8 +13,8 @@ __BEGIN_DECLS
 /** \addtogroup pvr_chunk_render
     @{
 */
-#define PVR_CHUNK_UV_SECTION_MAGIC UINT32_C(0x31565550) /**< PUV1. */
-#define PVR_CHUNK_UV_SECTION_VERSION 1u
+#define PVR_CHUNK_UV_SECTION_MAGIC UINT32_C(0x54535655) /**< UVST. */
+#define PVR_CHUNK_UV_SECTION_RESERVED 0u
 #define PVR_CHUNK_UV_SECTION_HEADER_BYTES 40u
 
 /** \brief Host/runtime input to explicit serialization, never a wire struct.
@@ -22,13 +22,13 @@ __BEGIN_DECLS
     bindings can share this source; different UV sets use different sources.
 */
 typedef struct pvr_chunk_uv_asset_source {
-    uint32_t model; /**< Ordered model-view ordinal, as in PML1/PMT1. */
+    uint32_t model; /**< Ordered model-view ordinal, as in LAYR/MODL. */
     const pvr_chunk_uv_t *uv;
     size_t uv_count;
 } pvr_chunk_uv_asset_source_t;
 
-/** \brief PML1 entry ordinal selects a source in the PUV1 source table.
-    Bindings must be sorted by layer, with no duplicates. Unbound PML1 entries
+/** \brief LAYR entry ordinal selects a source in the UVST source table.
+    Bindings must be sorted by layer, with no duplicates. Unbound LAYR entries
     retain canonical UVs. A bound entry's affine rows map the selected UVs.
 */
 typedef struct pvr_chunk_uv_asset_binding {
@@ -62,7 +62,7 @@ int pvr_chunk_uv_section_write(const pvr_chunk_uv_asset_source_t *sources,
     size_t source_count, const pvr_chunk_uv_asset_binding_t *bindings,
     size_t binding_count, void *data, size_t capacity);
 
-/** \brief Validate exact framing, CRCs, ordered bindings and UV payload.
+/** \brief Open UV bindings. Host tools also verify the CRCs.
     Allows unaligned bytes. Failure preserves view; it cannot overlap input.
     This is structural admission, not model/layer semantic validation.
 */
@@ -87,10 +87,10 @@ int pvr_chunk_uv_section_find(const pvr_chunk_uv_section_view_t *view,
 int pvr_chunk_uv_section_decode(const pvr_chunk_uv_section_view_t *view,
     size_t source, pvr_chunk_uv_t *uv, size_t capacity);
 
-/** \brief Load-time gate against PML1 and ordered model views.
-    Revalidates sections, PML1 ranges and every source's ordinary-model count;
+/** \brief Load-time gate against LAYR and ordered model views.
+    Revalidates sections, LAYR ranges and every source's ordinary-model count;
     each binding's model must equal its layer's model. Texture/recipe admission
-    remains separate. Required PCM2 feature acknowledgment alone is not this
+    remains separate. Required CHNK feature acknowledgment alone is not this
     semantic check. No output, allocation, pinning or automatic scene loading.
 */
 int pvr_chunk_uv_section_validate_layers(const pvr_chunk_uv_section_view_t *view,

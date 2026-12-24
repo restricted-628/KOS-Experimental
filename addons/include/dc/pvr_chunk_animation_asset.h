@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PAT1` at the start of an animation section. */
-#define PVR_CHUNK_ANIMATION_SECTION_MAGIC UINT32_C(0x31544150)
+/** \brief Little-endian bytes `ANIM` at the start of an animation section. */
+#define PVR_CHUNK_ANIMATION_SECTION_MAGIC UINT32_C(0x4d494e41)
 
-/** \brief Current serialized animation-section version. */
-#define PVR_CHUNK_ANIMATION_SECTION_VERSION 3u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_ANIMATION_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized animation header size. */
 #define PVR_CHUNK_ANIMATION_SECTION_HEADER_BYTES 64u
@@ -103,13 +103,13 @@ typedef struct pvr_chunk_animation_section_view {
     size_t key_count;
     float start_time;
     float end_time;
-    uint16_t version;
+    uint16_t reserved;
     uint16_t key_bytes;
 } pvr_chunk_animation_section_view_t;
 
-/** \brief Parse and completely validate one serialized animation clip.
+/** \brief Open one serialized animation clip.
 
-    Validation covers framing, checksums, channel kinds, gapless key spans,
+    Host validation covers framing, checksums, channel kinds, gapless key spans,
     finite strictly ordered keys, quaternion magnitude, canonical unused key
     components, fallback transforms, and transform-to-track references.
 */

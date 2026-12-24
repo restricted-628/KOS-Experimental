@@ -5,11 +5,11 @@
 */
 
 /** \file    dc/pvr_chunk_asset.h
-    \brief   Versioned containers for independently stored Chunk model data.
+    \brief   Section directories for independently stored Chunk model data.
     \ingroup pvr_chunk_model
 
     A Chunk model asset keeps vertex and polygon streams independently
-    addressable. PCM1 stores those two streams in a small fixed header. PCM2
+    addressable. The container
     adds a checked directory for optional resources, deformation, hierarchy,
     animation, collision, cache, or application sections. Every section may
     be stored raw or through an optional codec. Container parsing and raw
@@ -32,20 +32,10 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PCM1` at the start of a version-one asset. */
-#define PVR_CHUNK_ASSET_MAGIC UINT32_C(0x314d4350)
+/** \brief Little-endian bytes `CHNK` at the start of a directory asset. */
+#define PVR_CHUNK_ASSET_DIRECTORY_MAGIC UINT32_C(0x4b4e4843)
 
-/** \brief Little-endian bytes `PCM2` at the start of a directory asset. */
-#define PVR_CHUNK_ASSET_DIRECTORY_MAGIC UINT32_C(0x324d4350)
-
-/** \brief Current Chunk model asset format version. */
-#define PVR_CHUNK_ASSET_VERSION 1u
-
-/** \brief Size of the version-one fixed header in bytes. */
-#define PVR_CHUNK_ASSET_HEADER_BYTES 96u
-
-/** \brief Version of the extensible section-directory container. */
-#define PVR_CHUNK_ASSET_DIRECTORY_VERSION 2u
+#define PVR_CHUNK_ASSET_DIRECTORY_RESERVED 0u
 
 /** \brief Fixed header bytes in a section-directory container. */
 #define PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES 64u
@@ -64,7 +54,7 @@ typedef enum pvr_chunk_asset_codec {
 
 /** \brief Stable semantic identifiers for section-directory entries.
 
-    PCM2 requires at least one vertex and one polygon stream. Equal type-local
+    CHNK requires at least one vertex and one polygon stream. Equal type-local
     ordinals form the legacy implicit model pairs, while a model-table section
     may pair either stream independently. Other section types are optional and
     may appear more than once. Unknown nonzero identifiers remain queryable so
@@ -89,16 +79,16 @@ typedef enum pvr_chunk_asset_section_type {
     PVR_CHUNK_ASSET_SECTION_ANIMATION_CATALOG = 14,
     PVR_CHUNK_ASSET_SECTION_TEXTURE_IMAGES = 15,
     PVR_CHUNK_ASSET_SECTION_MATERIAL_LAYERS = 16,
-    /** Independent UV sources and PML1 entry associations (PUV1). */
+    /** Independent UV sources and LAYR entry associations (UVST). */
     PVR_CHUNK_ASSET_SECTION_UV_SOURCES = 17
 } pvr_chunk_asset_section_type_t;
 
 /** Required rendering meaning; older readers reject this formerly zero bit.
     Mandatory for MATERIAL_LAYERS and UV_SOURCES sections. */
 #define PVR_CHUNK_ASSET_SECTION_REQUIRED UINT32_C(1)
-/** Explicit loader support for PML1 auxiliary material associations. */
+/** Explicit loader support for LAYR auxiliary material associations. */
 #define PVR_CHUNK_ASSET_FEATURE_MATERIAL_LAYERS UINT32_C(1)
-/** \brief Consumer understands PUV1 associations and independent UV sources. */
+/** \brief Consumer understands UVST associations and independent UV sources. */
 #define PVR_CHUNK_ASSET_FEATURE_UV_SOURCES UINT32_C(2)
 
 /** \brief First section identifier reserved for application-defined data. */
@@ -125,11 +115,11 @@ typedef struct pvr_chunk_asset_view {
     pvr_chunk_asset_section_t polygon;
     float center[3];
     float radius;
-    const void *section_directory; /**< NULL for synthetic PCM1 sections. */
+    const void *section_directory; /**< Borrowed directory. */
     size_t section_directory_bytes;
     size_t section_count;          /**< Includes required model streams. */
     size_t model_count;            /**< Legacy equal-ordinal pair count. */
-    uint16_t version;              /**< 1 for PCM1 or 2 for PCM2. */
+    uint16_t reserved;              /**< Reserved, must be zero. */
     uint16_t header_bytes;
 } pvr_chunk_asset_view_t;
 
@@ -163,7 +153,7 @@ typedef int (*pvr_chunk_asset_decoder_t)(
 
 /** \brief Parse and structurally validate a bounded Chunk model asset.
 
-    This checks framing, arithmetic, section separation, fixed-header CRC,
+    This checks framing, arithmetic, section separation, host-side header CRC,
     codec fields, finite bounds, and natural stream sizes. It does not decode
     compressed data or validate Chunk model records.
 
@@ -187,8 +177,7 @@ int pvr_chunk_asset_requirements_check(const pvr_chunk_asset_view_t *view,
 
 /** \brief Return one checked section by directory order.
 
-    PCM1 exposes its two fixed streams as synthetic entries zero and one.
-    PCM2 entries are ordered by increasing stored-data offset. The returned
+    CHNK entries are ordered by increasing stored-data offset. The returned
     section borrows immutable bytes from the asset.
 
     \retval 0 Success.
@@ -215,7 +204,7 @@ int pvr_chunk_asset_section_find(const pvr_chunk_asset_view_t *view,
     pvr_chunk_asset_section_workspace_query(), and
     pvr_chunk_asset_section_load(), avoiding assumptions about optional
     directory entries. The asset must remain immutable through those
-    operations. PCM1 returns its synthetic stream indices.
+    operations.
 
     \retval 0 Success.
     \retval -1 Failure with errno set as for pvr_chunk_asset_section_get(),
@@ -235,7 +224,7 @@ int pvr_chunk_asset_section_workspace_query(
     const pvr_chunk_asset_view_t *view, size_t index,
     pvr_chunk_asset_section_workspace_requirements_t *requirements);
 
-/** \brief Materialize and CRC-check one checked section.
+/** \brief Materialize one section. Host and diagnostic builds check its CRC.
 
     On success, \a decoded either borrows immutable raw asset bytes or points
     to the supplied workspace. No allocation or section-specific parsing is
@@ -258,7 +247,7 @@ int pvr_chunk_asset_workspace_query(
 
 /** \brief Query workspace required to materialize one model ordinal.
 
-    PCM1 provides only ordinal zero. In PCM2, each ordinal pairs the Nth vertex
+    Each ordinal pairs the Nth vertex
     stream with the Nth polygon stream. The asset bounds are conservative for
     every model in the container; a future optional metadata section may
     narrow them without changing this loading contract.
@@ -269,7 +258,7 @@ int pvr_chunk_asset_model_workspace_query(
 
 /** \brief Query workspace for an explicit vertex/polygon stream pair.
 
-    This is the allocation-free foundation used by model-table version two.
+    This is the allocation-free foundation used by the model table.
     It permits several canonical polygon segments to share one immutable
     vertex stream without duplicating geometry. Both ordinals are type-local.
 */
@@ -281,8 +270,8 @@ int pvr_chunk_asset_pair_workspace_query(
 /** \brief Materialize and fully admit a Chunk model from an asset.
 
     Workspace may be NULL only when the query reports zero bytes. It must be
-    32-byte aligned otherwise. The decoded bytes are CRC-checked before the
-    normal Chunk model validator publishes \a model_view. No hidden memory,
+    32-byte aligned otherwise. Host and diagnostic builds check decoded CRCs before
+    the loader publishes \a model_view. No hidden memory,
     thread, fiber, or service is created. Workspace may not overlap the source
     asset.
 */

@@ -14,13 +14,13 @@ the same files under `upstream/lib`. The public LZ4 block, high-compression,
 Frame and xxHash header paths in `addons/include` link to the pinned headers.
 
 `<kos/pvr_chunk_asset_lz4.h>` supplies the optional LZ4 Frame decoder callback
-for versioned Chunk model assets. It accepts one exact frame, checks its
+for Chunk files. It accepts one exact frame, checks its
 declared content size and dictionary identifier, leaves frame checksums on,
 rejects trailing bytes, and exposes a manually stepped decoder with a caller-
 selected output budget. Dictionaries remain caller-owned and optional.
 Keep previously decoded bytes unchanged until completion. Linked frames
-can use this contiguous output as history across steps. The adapter updates
-the section CRC with a 1 KiB read-only table shared by all decoders.
+can use this contiguous output as history across steps. Host and diagnostic builds
+verify the decoded section CRC. Normal target builds skip that extra pass.
 The original constructors allocate private scratch for every state or job.
 The shared service option below reserves scratch once. Both policies
 validate headers and capacity before submission and perform no heap
@@ -58,7 +58,7 @@ budget.
 | Consumer | Entry point | Extra frame buffers |
 | --- | --- | --- |
 | Whole resident section | `pvr_chunk_asset_lz4_decode_direct` | None for independent blocks without a dictionary |
-| Synchronous libPVR loader | `pvr_chunk_asset_lz4_decode_for_loader` | Same direct path, with libPVR checking the section CRC |
+| Synchronous libPVR loader | `pvr_chunk_asset_lz4_decode_for_loader` | Same direct path, with libPVR handling diagnostic CRCs |
 | Manual steps | `pvr_chunk_asset_lz4_state_create_with_scratch` | Borrow one aligned arena until destruction |
 | Queued steps | `pvr_chunk_asset_lz4_job_create_for_service` | Reuse the service arena while active |
 
@@ -66,8 +66,8 @@ Direct decoding allocates a small header context, checks each stored block
 and decodes into its final span. It checks exact lengths, EndMark, trailing
 bytes and any enabled checksums. Linked frames and dictionaries fall back
 to the general Frame decoder. Discard output after an error. Use the
-loader callback only where libPVR verifies the decoded CRC before publishing
-the section. Standalone decoders verify that CRC themselves.
+loader callback with libPVR. In host and diagnostic builds libPVR checks the
+decoded CRC for that path. Standalone decoders perform their own diagnostic check.
 
 For [queued decoding](../../examples/dreamcast/pvr/chunk_asset/chunk-asset.c),
 give `pvr_chunk_asset_lz4_service_create_with_scratch` an exclusive,
@@ -112,8 +112,8 @@ and a preallocated workspace on the requesting thread.
 
 ## Seekable assets
 
-Use KLS1 for random reads from a packed file or one AFS member. Keep existing
-Block and Frame consumers on their respective formats. KLS1 adds an index to
+Use KLZS for random reads from a packed file or one AFS member. Keep existing
+Block and Frame consumers on their respective formats. KLZS adds an index to
 independent raw blocks. It requires its own reader.
 
 ```sh
@@ -185,18 +185,18 @@ driver request allocations and the caller's output. Stream long assets in
 bounded ranges. The [disc probe](../../tests/lz4-seek-test/dreamcast.c)
 demonstrates cancellation, retry and byte comparison.
 
-For [PTX1 texture streaming](../../doc/manual/textures.md#streaming-a-compressed-archive-to-vram),
+For [PVM texture streaming](../../doc/manual/textures.md#streaming-a-compressed-archive-to-vram),
 use `lz4_seek_iso_read_at` while the stream is idle to parse the directory.
 Then queue individual texture ranges by their decoded offsets.
 
-### KLS1 layout
+### KLZS layout
 
 All integers are little-endian 32-bit words. Both packed and decoded lengths
 must fit a positive signed 32-bit file offset. Empty input is valid.
 
 | Offset | Contents |
 | --- | --- |
-| 0 | Four ASCII bytes `KLS1` |
+| 0 | Four ASCII bytes `KLZS` |
 | 4 | Decoded byte count |
 | 8 | Block size in bytes |
 | 12 | Number of blocks, rounding up |
@@ -213,7 +213,7 @@ to 2048 bytes with zeros. Padding is outside the verified payload.
 Run `make -C tests/lz4-seek-test test` for the host round trips. For a disc
 probe, compile `tests/lz4-seek-test/dreamcast.c` with kos-cc and link with
 `-lLZ4`. Place a 4-byte to 256 KiB sample.bin and its sample.kls in the
-disc root. Look for `KLS1 PASS` on the serial console.
+disc root. Look for `KLZS PASS` on the serial console.
 
 ## VMU save payloads
 

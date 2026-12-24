@@ -1,11 +1,11 @@
 /* KallistiOS ##version##
-   Private wire constants shared by the KLS1 reader and host packer. */
+   Private wire constants shared by the KLZS reader and host packer. */
 #ifndef KOS_LZ4_SEEK_FORMAT_H
 #define KOS_LZ4_SEEK_FORMAT_H
 
 #include <stdint.h>
 
-#define KLS_MAGIC "KLS1"
+#define KLS_MAGIC "KLZS"
 #define KLS_HEADER 24u
 #define KLS_ENTRY 8u
 #define KLS_SECTOR 2048u

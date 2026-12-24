@@ -109,8 +109,8 @@ end-stream
             "regions=2\ncells=1\nstreams=2\nasset_bytes=968\n"
         )
         data = asset.read_bytes()
-        assert data[:4] == b"PCA1"
-        assert struct.unpack_from("<HHIIII", data, 4) == (1, 64, 968, 1, 2, 9)
+        assert data[:4] == b"CELL"
+        assert struct.unpack_from("<HHIIII", data, 4) == (0, 64, 968, 1, 2, 9)
         assert zlib.crc32(data[64:]) & 0xFFFFFFFF == struct.unpack_from(
             "<I", data, 44
         )[0]

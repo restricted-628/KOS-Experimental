@@ -5,7 +5,7 @@
 
 TARGET = chunk-asset.elf
 MODEL_SOURCE = chunk-asset-model.obj
-MODEL_ASSET = chunk-asset-model.pcm
+MODEL_ASSET = chunk-asset-model.chk
 GENERATED_MODEL = chunk-asset-model.c
 MODEL_CONVERTER = $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert
 BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
@@ -29,7 +29,7 @@ $(BIN2C):
 
 $(MODEL_ASSET): $(MODEL_SOURCE) $(MODEL_CONVERTER)
 	$(MODEL_CONVERTER) --join-strips --texture-id 7 --emit-asset \
-		--section-directory --cooked-cache \
+		--cooked-cache \
 		--scene-root --rigid-skin --morph-target 1 0 0 \
 		--animation-offset 2 4 6 --lz4-vertices \
 		$(MODEL_SOURCE) $@

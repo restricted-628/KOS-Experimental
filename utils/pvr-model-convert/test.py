@@ -387,51 +387,15 @@ f 1/1/1 2/2/1 3/3/1
         assert str(source) not in generated_text
         compile_embedded(generated, root)
 
-        raw_asset = root / "triangle-raw.pcm"
+        raw_asset = root / "triangle-raw.chk"
+        bad = root / "model.bin"
+        result = invoke(converter, "--emit-asset", source, bad)
+        assert result.returncode == 2 and ".chk" in result.stderr and not bad.exists()
+        directory_asset = root / "triangle-directory.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
             "--emit-asset",
-            source,
-            raw_asset,
-        )
-        assert result.returncode == 0, result.stderr
-        raw_bytes = raw_asset.read_bytes()
-        assert result.stdout == (
-            REPORT + f"asset_bytes={len(raw_bytes)}\nvertex_codec=raw\n"
-        )
-        assert raw_bytes[:4] == b"PCM1"
-        assert struct.unpack_from("<HHI", raw_bytes, 4) == (
-            1, 96, len(raw_bytes)
-        )
-        assert zlib.crc32(raw_bytes[:80]) == struct.unpack_from(
-            "<I", raw_bytes, 80
-        )[0]
-        vertex_offset, vertex_stored, vertex_decoded, vertex_crc = (
-            struct.unpack_from("<4I", raw_bytes, 32)
-        )
-        polygon_offset, polygon_stored, polygon_decoded, polygon_crc = (
-            struct.unpack_from("<4I", raw_bytes, 56)
-        )
-        assert struct.unpack_from("<H", raw_bytes, 48)[0] == 0
-        assert struct.unpack_from("<H", raw_bytes, 72)[0] == 0
-        assert vertex_stored == vertex_decoded == len(vertices.read_bytes())
-        assert polygon_stored == polygon_decoded == len(polygons.read_bytes())
-        assert raw_bytes[vertex_offset:vertex_offset + vertex_stored] == (
-            vertices.read_bytes()
-        )
-        assert raw_bytes[polygon_offset:polygon_offset + polygon_stored] == (
-            polygons.read_bytes()
-        )
-        assert vertex_crc == zlib.crc32(vertices.read_bytes())
-        assert polygon_crc == zlib.crc32(polygons.read_bytes())
-
-        directory_asset = root / "triangle-directory.pcm"
-        result = invoke(
-            converter,
-            "--texture-id", "7",
-            "--emit-asset",
-            "--section-directory",
             source,
             directory_asset,
         )
@@ -439,11 +403,11 @@ f 1/1/1 2/2/1 3/3/1
         directory_bytes = directory_asset.read_bytes()
         assert result.stdout == (
             REPORT + f"asset_bytes={len(directory_bytes)}\n"
-            "vertex_codec=raw\nasset_container=pcm2\n"
+            "vertex_codec=raw\nasset_container=chunk\n"
         )
-        assert directory_bytes[:4] == b"PCM2"
+        assert directory_bytes[:4] == b"CHNK"
         assert struct.unpack_from("<HHI", directory_bytes, 4) == (
-            2, 64, len(directory_bytes)
+            0, 64, len(directory_bytes)
         )
         assert zlib.crc32(directory_bytes[:60]) == struct.unpack_from(
             "<I", directory_bytes, 60
@@ -482,9 +446,9 @@ f 1/1/1 2/2/1 3/3/1
             resource_descriptor[2]:resource_descriptor[2] +
             resource_descriptor[3]
         ]
-        assert resource[:4] == b"PRT1"
+        assert resource[:4] == b"RSRC"
         assert struct.unpack_from("<HHIIHHI", resource, 4) == (
-            1, 48, 56, 1, 8, 0, 8
+            0, 48, 56, 1, 8, 0, 8
         )
         assert struct.unpack_from("<HHI", resource, 48) == (7, 1, 0)
         assert zlib.crc32(resource[48:]) == struct.unpack_from(
@@ -497,9 +461,9 @@ f 1/1/1 2/2/1 3/3/1
             model_table_descriptor[2]:model_table_descriptor[2] +
             model_table_descriptor[3]
         ]
-        assert model_table[:4] == b"PMT1"
+        assert model_table[:4] == b"MODL"
         assert struct.unpack_from("<HHIIH", model_table, 4) == (
-            2, 32, 96, 1, 64
+            0, 32, 96, 1, 64
         )
         assert zlib.crc32(model_table[32:]) == struct.unpack_from(
             "<I", model_table, 20
@@ -511,12 +475,11 @@ f 1/1/1 2/2/1 3/3/1
             0, 0, 0, 0xffffffff, 0xffffffff, 0xffffffff,
             0xffffffff, 0xffffffff, 0xffffffff, 0,
         )
-        cooked_asset = root / "triangle-cooked.pcm"
+        cooked_asset = root / "triangle-cooked.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
             "--emit-asset",
-            "--section-directory",
             "--cooked-cache",
             source,
             cooked_asset,
@@ -533,9 +496,9 @@ f 1/1/1 2/2/1 3/3/1
         cooked = cooked_asset_bytes[
             cooked_descriptor[2]:cooked_descriptor[2] + cooked_descriptor[3]
         ]
-        assert cooked[:4] == b"PCC1"
+        assert cooked[:4] == b"CACH"
         assert struct.unpack_from("<HHIHH4I", cooked, 4) == (
-            1, 128, len(cooked), 1, 0, 1, 3, 3, 0
+            0, 128, len(cooked), 1, 0, 1, 3, 3, 0
         )
         assert zlib.crc32(cooked[128:]) == struct.unpack_from(
             "<I", cooked, 84
@@ -544,12 +507,11 @@ f 1/1/1 2/2/1 3/3/1
             "<I", cooked, 124
         )[0]
 
-        scene_asset = root / "triangle-scene.pcm"
+        scene_asset = root / "triangle-scene.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
             "--emit-asset",
-            "--section-directory",
             "--scene-root",
             source,
             scene_asset,
@@ -558,7 +520,7 @@ f 1/1/1 2/2/1 3/3/1
         scene_bytes = scene_asset.read_bytes()
         assert result.stdout == (
             REPORT + f"asset_bytes={len(scene_bytes)}\n"
-            "vertex_codec=raw\nasset_container=pcm2\n"
+            "vertex_codec=raw\nasset_container=chunk\n"
             "hierarchy_nodes=1\n"
         )
         assert struct.unpack_from("<I", scene_bytes, 32)[0] == 5
@@ -572,9 +534,9 @@ f 1/1/1 2/2/1 3/3/1
         hierarchy = scene_bytes[
             hierarchy_offset:hierarchy_offset + hierarchy_size
         ]
-        assert hierarchy[:4] == b"PCH1"
+        assert hierarchy[:4] == b"HIER"
         assert struct.unpack_from("<HHIIH", hierarchy, 4) == (
-            2, 32, 112, 1, 80
+            0, 32, 112, 1, 80
         )
         assert zlib.crc32(hierarchy[32:]) == struct.unpack_from(
             "<I", hierarchy, 20
@@ -592,12 +554,11 @@ f 1/1/1 2/2/1 3/3/1
             0.0, 0.0, 0.0, 1.0,
         )
 
-        skin_asset = root / "triangle-scene-skin.pcm"
+        skin_asset = root / "triangle-scene-skin.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
             "--emit-asset",
-            "--section-directory",
             "--scene-root",
             "--rigid-skin",
             "--morph-target", "1.5", "-2.0", "0.25",
@@ -609,7 +570,7 @@ f 1/1/1 2/2/1 3/3/1
         skin_asset_bytes = skin_asset.read_bytes()
         assert result.stdout == (
             REPORT + f"asset_bytes={len(skin_asset_bytes)}\n"
-            "vertex_codec=raw\nasset_container=pcm2\n"
+            "vertex_codec=raw\nasset_container=chunk\n"
             "hierarchy_nodes=1\n"
             "general_skin_spans=3\n"
             "general_skin_weights=3\n"
@@ -629,9 +590,9 @@ f 1/1/1 2/2/1 3/3/1
         skin_offset = skin_descriptor[2]
         skin_size = skin_descriptor[3]
         skin = skin_asset_bytes[skin_offset:skin_offset + skin_size]
-        assert skin[:4] == b"PSG1"
+        assert skin[:4] == b"SKIN"
         assert struct.unpack_from("<HHIIIIHHII", skin, 4) == (
-            1, 48, 84, 3, 3, 1, 8, 4, 24, 12
+            0, 48, 84, 3, 3, 1, 8, 4, 24, 12
         )
         assert zlib.crc32(skin[48:]) == struct.unpack_from(
             "<I", skin, 36
@@ -658,9 +619,9 @@ f 1/1/1 2/2/1 3/3/1
         skeleton = skin_asset_bytes[
             skeleton_offset:skeleton_offset + skeleton_size
         ]
-        assert skeleton[:4] == b"PSK1"
+        assert skeleton[:4] == b"SKEL"
         assert struct.unpack_from("<HHIIIHHI", skeleton, 4) == (
-            1, 48, 128, 1, 1, 80, 64, 80
+            0, 48, 128, 1, 1, 80, 64, 80
         )
         assert zlib.crc32(skeleton[48:]) == struct.unpack_from(
             "<I", skeleton, 28
@@ -684,9 +645,9 @@ f 1/1/1 2/2/1 3/3/1
         shape_offset = shape_descriptor[2]
         shape_size = shape_descriptor[3]
         shape = skin_asset_bytes[shape_offset:shape_offset + shape_size]
-        assert shape[:4] == b"PMS1"
+        assert shape[:4] == b"MRPH"
         assert struct.unpack_from("<HHIIIHHII", shape, 4) == (
-            1, 48, 84, 1, 1, 8, 28, 8, 28
+            0, 48, 84, 1, 1, 8, 28, 8, 28
         )
         assert zlib.crc32(shape[48:]) == struct.unpack_from(
             "<I", shape, 32
@@ -709,9 +670,9 @@ f 1/1/1 2/2/1 3/3/1
         animation = skin_asset_bytes[
             animation_offset:animation_offset + animation_size
         ]
-        assert animation[:4] == b"PAT1"
+        assert animation[:4] == b"ANIM"
         assert struct.unpack_from("<HHIIII", animation, 4) == (
-            3, 64, 256, 1, 1, 2
+            0, 64, 256, 1, 1, 2
         )
         assert struct.unpack_from("<HHHHIIIff", animation, 24) == (
             64, 16, 56, 0, 64, 16, 112, 0.0, 1.0
@@ -793,9 +754,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0]}],
             "scene": 0,
         }), encoding="utf-8")
-        gltf_asset = root / "triangle-gltf.pcm"
+        gltf_asset = root / "triangle-gltf.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             gltf_source, gltf_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -816,8 +777,8 @@ f 1/1/1 2/2/1 3/3/1
             gltf_hierarchy_offset:
             gltf_hierarchy_offset + gltf_hierarchy_size
         ]
-        assert gltf_hierarchy[:4] == b"PCH1"
-        assert struct.unpack_from("<H", gltf_hierarchy, 4)[0] == 2
+        assert gltf_hierarchy[:4] == b"HIER"
+        assert struct.unpack_from("<H", gltf_hierarchy, 4)[0] == 0
         assert struct.unpack_from("<I", gltf_hierarchy, 12)[0] == 2
         assert struct.unpack_from("<II", gltf_hierarchy, 32) == (
             0xffffffff, 0xffffffff
@@ -896,9 +857,9 @@ f 1/1/1 2/2/1 3/3/1
         instance_source.write_text(
             json.dumps(instance_document), encoding="utf-8"
         )
-        instance_asset = root / "triangle-instances.pcm"
+        instance_asset = root / "triangle-instances.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             instance_source, instance_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -945,7 +906,7 @@ f 1/1/1 2/2/1 3/3/1
         )
         instance_asset.write_bytes(b"instance sentinel")
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             unsupported_instance_source, instance_asset,
         )
         assert result.returncode == 1
@@ -1010,9 +971,9 @@ f 1/1/1 2/2/1 3/3/1
             "scene": 0,
         }
         color_source.write_text(json.dumps(color_document), encoding="utf-8")
-        color_asset = root / "triangle-color.pcm"
+        color_asset = root / "triangle-color.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             color_source, color_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1046,12 +1007,12 @@ f 1/1/1 2/2/1 3/3/1
         unlit_material["doubleSided"] = True
         del unlit_document["meshes"][0]["primitives"][0]["attributes"]["NORMAL"]
         unlit_source = root / "unlit.gltf"
-        unlit_asset = root / "unlit.pcm"
+        unlit_asset = root / "unlit.chk"
         for required in (True, False):
             if not required:
                 del unlit_document["extensionsRequired"]
             unlit_source.write_text(json.dumps(unlit_document), encoding="utf-8")
-            result = invoke(converter, "--emit-asset", "--section-directory",
+            result = invoke(converter, "--emit-asset",
                             "--cooked-cache", unlit_source, unlit_asset)
             assert result.returncode == 0, result.stderr
             unlit_bytes = unlit_asset.read_bytes()
@@ -1079,7 +1040,7 @@ f 1/1/1 2/2/1 3/3/1
         del unlit_material["extensions"]
         unlit_source.write_text(json.dumps(unlit_document), encoding="utf-8")
         unlit_asset.write_bytes(b"unlit sentinel")
-        result = invoke(converter, "--emit-asset", "--section-directory",
+        result = invoke(converter, "--emit-asset",
                         unlit_source, unlit_asset)
         assert result.returncode != 0
         assert unlit_asset.read_bytes() == b"unlit sentinel"
@@ -1107,9 +1068,9 @@ f 1/1/1 2/2/1 3/3/1
         color3_source.write_text(
             json.dumps(color3_document), encoding="utf-8"
         )
-        color3_asset = root / "triangle-color3.pcm"
+        color3_asset = root / "triangle-color3.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             color3_source, color3_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1254,9 +1215,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0]}],
             "scene": 0,
         }), encoding="utf-8")
-        multi_gltf_asset = root / "two-meshes.pcm"
+        multi_gltf_asset = root / "two-meshes.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             "--cooked-cache",
             multi_gltf_source, multi_gltf_asset,
         )
@@ -1312,9 +1273,9 @@ f 1/1/1 2/2/1 3/3/1
             "index": 0
         }
         mixed_source = root / "mixed-unlit.gltf"
-        mixed_asset = root / "mixed-unlit.pcm"
+        mixed_asset = root / "mixed-unlit.chk"
         mixed_source.write_text(json.dumps(mixed_document), encoding="utf-8")
-        result = invoke(converter, "--emit-asset", "--section-directory",
+        result = invoke(converter, "--emit-asset",
                         "--cooked-cache", mixed_source, mixed_asset)
         assert result.returncode == 0, result.stderr
         mixed_bytes = mixed_asset.read_bytes()
@@ -1339,7 +1300,7 @@ f 1/1/1 2/2/1 3/3/1
             multi_descriptors[14][2]:
             multi_descriptors[14][2] + multi_descriptors[14][3]
         ]
-        assert multi_table[:4] == b"PMT1"
+        assert multi_table[:4] == b"MODL"
         assert struct.unpack_from("<I", multi_table, 12)[0] == 2
         assert struct.unpack_from("<3I", multi_table, 32) == (
             0, 0, 0
@@ -1364,9 +1325,9 @@ f 1/1/1 2/2/1 3/3/1
             multi_descriptors[15][2]:
             multi_descriptors[15][2] + multi_descriptors[15][3]
         ]
-        assert multi_texture[:4] == b"PTX1"
+        assert multi_texture[:4] == b"TEXS"
         assert struct.unpack_from("<HHIIHHI", multi_texture, 4) == (
-            1, 64, len(multi_texture), 1, 32, 0, 96
+            0, 64, len(multi_texture), 1, 32, 0, 96
         )
         assert struct.unpack_from("<HBBHHHHIII", multi_texture, 64) == (
             0, 1, 0, 8, 8, 0, 0, 96, 128,
@@ -1463,9 +1424,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0, 1]}],
             "scene": 0,
         }), encoding="utf-8")
-        topology_asset = root / "topology-and-uv-transform.pcm"
+        topology_asset = root / "topology-and-uv-transform.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             "--join-strips", topology_source, topology_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1512,9 +1473,9 @@ f 1/1/1 2/2/1 3/3/1
             transform["scale"] = scale
             transform["rotation"] = 0
             variant_source = root / f"uv-{name}.gltf"
-            variant_asset = root / f"uv-{name}.pcm"
+            variant_asset = root / f"uv-{name}.chk"
             variant_source.write_text(json.dumps(document), encoding="utf-8")
-            result = invoke(converter, "--emit-asset", "--section-directory",
+            result = invoke(converter, "--emit-asset",
                             *(["--flip-v"] if flip else []),
                             variant_source, variant_asset)
             assert result.returncode == 0, result.stderr
@@ -1557,9 +1518,9 @@ f 1/1/1 2/2/1 3/3/1
             "baseColorTexture"]["extensions"]["KHR_texture_transform"]["texCoord"] = 2
         missing_source = root / "uv-missing-set.gltf"
         missing_source.write_text(json.dumps(missing_uv_set), encoding="utf-8")
-        missing_asset = root / "uv-missing-set.pcm"
+        missing_asset = root / "uv-missing-set.chk"
         missing_asset.write_bytes(b"UV sentinel")
-        result = invoke(converter, "--emit-asset", "--section-directory",
+        result = invoke(converter, "--emit-asset",
                         missing_source, missing_asset)
         assert result.returncode == 1
         assert missing_asset.read_bytes() == b"UV sentinel"
@@ -1575,14 +1536,14 @@ f 1/1/1 2/2/1 3/3/1
         )
         topology_asset.write_bytes(b"topology sentinel")
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             unsupported_source, topology_asset,
         )
         assert result.returncode == 1
         assert topology_asset.read_bytes() == b"topology sentinel"
 
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             "--lz4-vertices", multi_gltf_source, multi_gltf_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1594,12 +1555,6 @@ f 1/1/1 2/2/1 3/3/1
         assert multi_lz4_descriptors[0][7] == 1
         assert sum(descriptor[0] == 1
                    for descriptor in multi_lz4_descriptors) == 1
-
-        result = invoke(converter, "--emit-asset", gltf_source, gltf_asset)
-        assert result.returncode == 2
-        assert result.stderr == (
-            "glTF input requires --emit-asset --section-directory\n"
-        )
 
         skin_joints = bytes((0, 0, 0, 0,
                              1, 0, 0, 0,
@@ -1675,9 +1630,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0]}],
             "scene": 0,
         }), encoding="utf-8")
-        gltf_skin_asset = root / "triangle-gltf-skin.pcm"
+        gltf_skin_asset = root / "triangle-gltf-skin.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             gltf_skin_source, gltf_skin_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1731,9 +1686,9 @@ f 1/1/1 2/2/1 3/3/1
         detached_skin_source.write_text(
             json.dumps(detached_skin_document), encoding="utf-8"
         )
-        detached_skin_asset = root / "detached-skeleton.pcm"
+        detached_skin_asset = root / "detached-skeleton.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             detached_skin_source, detached_skin_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1775,9 +1730,9 @@ f 1/1/1 2/2/1 3/3/1
         specialized_source.write_text(
             json.dumps(specialized_document), encoding="utf-8"
         )
-        specialized_asset = root / "mesh-skin-specializations.pcm"
+        specialized_asset = root / "mesh-skin-specializations.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             "--lz4-vertices",
             specialized_source, specialized_asset,
         )
@@ -1908,9 +1863,9 @@ f 1/1/1 2/2/1 3/3/1
         many_skin_source.write_text(
             json.dumps(many_skin_document), encoding="utf-8"
         )
-        many_skin_asset = root / "many-influence-skin.pcm"
+        many_skin_asset = root / "many-influence-skin.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             many_skin_source, many_skin_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -1944,8 +1899,8 @@ f 1/1/1 2/2/1 3/3/1
             json.dumps(unbound_document), encoding="utf-8"
         )
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
-            unbound_source, root / "unbound-skin-attributes.pcm",
+            converter, "--emit-asset",
+            unbound_source, root / "unbound-skin-attributes.chk",
         )
         assert result.returncode != 0
 
@@ -2010,9 +1965,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0]}],
             "scene": 0,
         }), encoding="utf-8")
-        gltf_morph_asset = root / "triangle-gltf-morph.pcm"
+        gltf_morph_asset = root / "triangle-gltf-morph.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             gltf_morph_source, gltf_morph_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2046,8 +2001,8 @@ f 1/1/1 2/2/1 3/3/1
             gltf_morph_animation_offset:
             gltf_morph_animation_offset + gltf_morph_animation_size
         ]
-        assert gltf_morph_animation[:4] == b"PMW1"
-        assert struct.unpack_from("<H", gltf_morph_animation, 4) == (2,)
+        assert gltf_morph_animation[:4] == b"WGHT"
+        assert struct.unpack_from("<H", gltf_morph_animation, 4) == (0,)
         assert struct.unpack_from("<4I", gltf_morph_animation, 12) == (
             1, 1, 1, 2
         )
@@ -2090,9 +2045,9 @@ f 1/1/1 2/2/1 3/3/1
         cubic_morph_source.write_text(
             json.dumps(cubic_morph_document), encoding="utf-8"
         )
-        cubic_morph_asset = root / "triangle-cubic-morph.pcm"
+        cubic_morph_asset = root / "triangle-cubic-morph.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             cubic_morph_source, cubic_morph_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2164,9 +2119,9 @@ f 1/1/1 2/2/1 3/3/1
             "scenes": [{"nodes": [0]}],
             "scene": 0,
         }), encoding="utf-8")
-        gltf_animation_asset = root / "triangle-gltf-animation.pcm"
+        gltf_animation_asset = root / "triangle-gltf-animation.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             gltf_animation_source, gltf_animation_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2226,9 +2181,9 @@ f 1/1/1 2/2/1 3/3/1
         cubic_animation_source.write_text(
             json.dumps(cubic_animation_document), encoding="utf-8"
         )
-        cubic_animation_asset = root / "triangle-cubic-animation.pcm"
+        cubic_animation_asset = root / "triangle-cubic-animation.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             cubic_animation_source, cubic_animation_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2283,9 +2238,9 @@ f 1/1/1 2/2/1 3/3/1
         cubic_rotation_source.write_text(
             json.dumps(cubic_rotation_document), encoding="utf-8"
         )
-        cubic_rotation_asset = root / "triangle-cubic-rotation.pcm"
+        cubic_rotation_asset = root / "triangle-cubic-rotation.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             cubic_rotation_source, cubic_rotation_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2365,9 +2320,9 @@ f 1/1/1 2/2/1 3/3/1
         multi_animation_source.write_text(
             json.dumps(multi_animation_document), encoding="utf-8"
         )
-        multi_animation_asset = root / "multi-animation.pcm"
+        multi_animation_asset = root / "multi-animation.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             multi_animation_source, multi_animation_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2396,7 +2351,7 @@ f 1/1/1 2/2/1 3/3/1
             catalog_descriptor[2]:
             catalog_descriptor[2] + catalog_descriptor[3]
         ]
-        assert catalog[:4] == b"PAC1"
+        assert catalog[:4] == b"ACAT"
         assert struct.unpack_from("<II", catalog, 8) == (169, 3)
         assert struct.unpack_from("<H", catalog, 16)[0] == 32
         assert struct.unpack_from("<II", catalog, 20) == (96, 9)
@@ -2419,9 +2374,9 @@ f 1/1/1 2/2/1 3/3/1
         duplicate_name_source.write_text(
             json.dumps(duplicate_name_document), encoding="utf-8"
         )
-        duplicate_name_asset = root / "duplicate-animation-names.pcm"
+        duplicate_name_asset = root / "duplicate-animation-names.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             duplicate_name_source, duplicate_name_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2458,9 +2413,9 @@ f 1/1/1 2/2/1 3/3/1
         matrix_animation_source.write_text(
             json.dumps(matrix_animation_document), encoding="utf-8"
         )
-        matrix_animation_asset = root / "matrix-animation.pcm"
+        matrix_animation_asset = root / "matrix-animation.chk"
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             matrix_animation_source, matrix_animation_asset,
         )
         assert result.returncode == 0, result.stderr
@@ -2493,17 +2448,16 @@ f 1/1/1 2/2/1 3/3/1
             json.dumps(sheared_animation_document), encoding="utf-8"
         )
         result = invoke(
-            converter, "--emit-asset", "--section-directory",
-            sheared_animation_source, root / "sheared-animation.pcm",
+            converter, "--emit-asset",
+            sheared_animation_source, root / "sheared-animation.chk",
         )
         assert result.returncode != 0
 
-        directory_lz4 = root / "triangle-directory-lz4.pcm"
+        directory_lz4 = root / "triangle-directory-lz4.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
             "--emit-asset",
-            "--section-directory",
             "--lz4-vertices",
             source,
             directory_lz4,
@@ -2518,7 +2472,7 @@ f 1/1/1 2/2/1 3/3/1
             lz4_descriptor[2]:lz4_descriptor[2] + 4
         ] == b"\x04\x22\x4d\x18"
 
-        lz4_asset = root / "triangle-lz4.pcm"
+        lz4_asset = root / "triangle-lz4.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
@@ -2531,14 +2485,14 @@ f 1/1/1 2/2/1 3/3/1
         lz4_bytes = lz4_asset.read_bytes()
         assert result.stdout == (
             REPORT +
-            f"asset_bytes={len(lz4_bytes)}\nvertex_codec=lz4-frame\n"
+            f"asset_bytes={len(lz4_bytes)}\nvertex_codec=lz4-frame\nasset_container=chunk\n"
         )
-        assert struct.unpack_from("<H", lz4_bytes, 48)[0] == 1
-        lz4_vertex_offset = struct.unpack_from("<I", lz4_bytes, 32)[0]
+        assert struct.unpack_from("<H", lz4_bytes, 92)[0] == 1
+        lz4_vertex_offset = struct.unpack_from("<I", lz4_bytes, 72)[0]
         assert lz4_bytes[lz4_vertex_offset:lz4_vertex_offset + 4] == (
             b"\x04\x22\x4d\x18"
         )
-        lz4_again = root / "triangle-lz4-again.pcm"
+        lz4_again = root / "triangle-lz4-again.chk"
         result = invoke(
             converter,
             "--texture-id", "7",
@@ -2557,46 +2511,13 @@ f 1/1/1 2/2/1 3/3/1
         assert result.stderr == "--lz4-vertices requires --emit-asset\n"
 
         result = invoke(
-            converter, "--emit-asset", "--cooked-cache", source, raw_asset
-        )
-        assert result.returncode == 2
-        assert result.stderr == (
-            "--cooked-cache requires --emit-asset --section-directory\n"
-        )
-
-        result = invoke(
-            converter, "--emit-asset", "--scene-root", source, raw_asset
-        )
-        assert result.returncode == 2
-        assert result.stderr == (
-            "--scene-root requires --emit-asset --section-directory\n"
-        )
-
-        result = invoke(
-            converter, "--emit-asset", "--rigid-skin", source, raw_asset
-        )
-        assert result.returncode == 2
-        assert result.stderr == (
-            "--rigid-skin requires --emit-asset --section-directory\n"
-        )
-
-        result = invoke(
-            converter, "--emit-asset", "--morph-target", "1", "0", "0",
-            source, raw_asset
-        )
-        assert result.returncode == 2
-        assert result.stderr == (
-            "--morph-target requires --emit-asset --section-directory\n"
-        )
-
-        result = invoke(
-            converter, "--emit-asset", "--section-directory",
+            converter, "--emit-asset",
             "--animation-offset", "1", "0", "0", source, raw_asset
         )
         assert result.returncode == 2
         assert result.stderr == (
             "--animation-offset requires --emit-asset "
-            "--section-directory --scene-root\n"
+            "--scene-root\n"
         )
 
         generated_again = root / "test-model-again.c"

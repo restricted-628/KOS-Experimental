@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_model.h>
 
 #include <errno.h>
@@ -326,6 +327,8 @@ static int validate_floats(const uint32_t *data, size_t count,
     size_t i;
     size_t component;
 
+    if(!KOS_ASSET_CHECKS)
+        return 0;
     for(i = 0; i < count; ++i) {
         for(component = 0; component < number; ++component) {
             if(!isfinite(word_float(data[i * stride + first + component]))) {
@@ -624,6 +627,10 @@ static int validate_strip_attributes(uint8_t type, const uint16_t *words) {
 
 static int validate_index(const pvr_chunk_model_t *model, uint16_t index,
                           pvr_chunk_model_info_t *info) {
+    /* The converter checks every reference against the vertex ranges.
+       Preserve the counters used to plan runtime storage. */
+    if(!KOS_ASSET_CHECKS)
+        return checked_add(&info->index_references, 1u);
     int defined = vertex_index_defined(model, index);
 
     if(defined <= 0) {
@@ -862,7 +869,7 @@ int pvr_chunk_model_validate(const pvr_chunk_model_t *model,
 
     if(rv < 0 || !saw_end)
         return -1;
-    if(validate_unique_vertex_ranges(model) < 0)
+    if(PVR_ASSET_INVALID(validate_unique_vertex_ranges(model) < 0))
         return -1;
 
     saw_end = 0;
@@ -1030,7 +1037,8 @@ int pvr_chunk_model_plan_query(
         return -1;
     }
 
-    if(pvr_chunk_model_open(&view->model, &admitted) < 0 ||
+    if(PVR_RECHECK(view, &admitted,
+           pvr_chunk_model_open(&view->model, &admitted)) < 0 ||
        collect_vertex_pages(&admitted, pages, &result.indexed_pages) < 0)
         return -1;
 
@@ -1083,7 +1091,8 @@ int pvr_chunk_model_plan_build(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_model_open(&view->model, &admitted) < 0 ||
+    if(PVR_RECHECK(view, &admitted,
+           pvr_chunk_model_open(&view->model, &admitted)) < 0 ||
        collect_vertex_pages(&admitted, pages, &page_count) < 0)
         return -1;
 

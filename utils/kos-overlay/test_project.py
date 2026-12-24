@@ -14,7 +14,7 @@ from test_plan import BASE
 
 
 def config():
-    return {"version": 1,
+    return {
             "slots": [{"name": "game", "profile": "p1", "base": hex(BASE), "bytes": 8192}],
             "members": [{"name": "menu", "slot": "game", "elf": "menu.elf"},
                         {"name": "play", "slot": "game", "elf": "play.elf"}]}

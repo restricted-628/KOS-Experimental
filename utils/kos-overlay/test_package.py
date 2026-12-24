@@ -54,7 +54,7 @@ class PackageTests(unittest.TestCase):
             data, identity = pack(elf, base, 8192, profile, compact=True)
             self.assertEqual(len(data), 128 + 8)
             self.assertEqual(data[128:], elf[0x100:0x108])
-            self.assertEqual(identity["version"], 3)
+            self.assertEqual(identity["layout"], "PK")
             verify(data, identity, elf)
             with self.assertRaises(ValueError):
                 verify(data, identity)
@@ -66,7 +66,7 @@ class PackageTests(unittest.TestCase):
         package, manifest = pack(elf, BASE, 8192)
         self.assertEqual(HEADER.size, 64)
         self.assertEqual(DESCRIPTOR.size, 32)
-        self.assertEqual(package[:8], b"DCo@\x01\x00\x40\x00")
+        self.assertEqual(package[:8], b"DCo@EL\x40\x00")
         self.assertEqual(package[128:], elf)
         self.assertEqual(manifest["elf_sha256"], hashlib.sha256(elf).hexdigest())
         self.assertNotEqual(manifest["elf_sha256"], manifest["package_sha256"])
@@ -75,7 +75,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(DESCRIPTOR.unpack_from(package, 96)[:4], (4096, 4, 8, 0x104))
         # Frozen before profile 2: framing, descriptors, ELF and manifest stay compatible.
         self.assertEqual(manifest["package_sha256"],
-                         "801aa8c328777e6a26ea65b98d2947dab1262297c270cbf5f7f98039cd20fba9")
+                         "e3ec818662c3d520c7b7ab8d15245cfb438551bdc0a441f4339ce9d6f55cc9db")
 
     def test_explicit_translated_profile(self):
         base = 0x101ff000  # Cross a second-level table boundary.

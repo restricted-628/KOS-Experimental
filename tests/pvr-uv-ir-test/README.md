@@ -23,7 +23,7 @@ references for transformed, flipped, reflected and collapsed glTF fixtures,
 and checks that a missing selected UV set preserves the output file.
 
 The companion `pvr-chunk-uv-asset-test` exercises selection through the actual
-PML1/PUV1 codecs and runtime renderer, including a collapsed base mapping,
+LAYR/UVST codecs and runtime renderer, including a collapsed base mapping,
 independently baked coordinates, seams and reversed strips. This suite alone
 is host-tool behavior, not a completed auxiliary material importer, PVR image
 test or physical-hardware result.

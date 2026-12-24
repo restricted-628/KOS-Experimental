@@ -5,7 +5,7 @@
 
 TARGET = chunk-opacity.elf
 MODEL_SOURCE = chunk-opacity.gltf
-MODEL_ASSET = chunk-opacity.pcm
+MODEL_ASSET = chunk-opacity.chk
 GENERATED_ASSET = chunk-opacity-asset.c
 MODEL_CONVERTER = $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert
 BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
@@ -29,7 +29,7 @@ $(BIN2C):
 
 $(MODEL_ASSET): $(MODEL_SOURCE) $(MODEL_CONVERTER)
 	$(MODEL_CONVERTER) --join-strips --emit-asset \
-		--section-directory $(MODEL_SOURCE) $@
+		$(MODEL_SOURCE) $@
 
 $(GENERATED_ASSET): $(MODEL_ASSET) $(BIN2C)
 	$(BIN2C) $(MODEL_ASSET) $@ chunk_opacity_asset

@@ -31,7 +31,7 @@ def main():
     run([ld, "--version"])
     with tempfile.TemporaryDirectory(prefix="kos-overlay-project-") as temp:
         temp = Path(temp)
-        config = {"version": 1, "slots": [
+        config = {"slots": [
             dict(name="game", profile="p1", base="0x8c100000", bytes=8192),
             dict(name="worker", profile="vm", base="0x100000", bytes=8192)],
             "members": [dict(name=n, slot=s, elf=n + ".elf")

@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_cell_asset.h>
 
 #include <errno.h>
@@ -12,7 +13,7 @@
 #include <stdint.h>
 #include <string.h>
 
-/* PCA1 keeps complete cells, stream spans, and partial cell keys in three
+/* CELL keeps complete cells, stream spans, and partial cell keys in three
    contiguous fixed-record arrays. Stream records use global key ordinals, so
    admission can prove every key has exactly one owner before pointers are
    materialized into the existing runtime. */
@@ -471,7 +472,7 @@ int pvr_cell_asset_encode(const pvr_cell_state_t *base_cells,
     }
 
     write_le32(bytes, PVR_CELL_ASSET_MAGIC);
-    write_le16(bytes + 4, PVR_CELL_ASSET_VERSION);
+    write_le16(bytes + 4, PVR_CELL_ASSET_RESERVED);
     write_le16(bytes + 6, PVR_CELL_ASSET_HEADER_BYTES);
     write_le32(bytes + 8, (uint32_t)required);
     write_le32(bytes + 12, (uint32_t)cell_count);
@@ -518,15 +519,15 @@ int pvr_cell_asset_open(const void *data, size_t size,
     }
     if(size < PVR_CELL_ASSET_HEADER_BYTES ||
        read_le32(bytes) != PVR_CELL_ASSET_MAGIC ||
-       read_le16(bytes + 4) != PVR_CELL_ASSET_VERSION ||
+       read_le16(bytes + 4) != PVR_CELL_ASSET_RESERVED ||
        read_le16(bytes + 6) != PVR_CELL_ASSET_HEADER_BYTES ||
        read_le16(bytes + 24) != PVR_CELL_ASSET_STATE_BYTES ||
        read_le16(bytes + 26) != PVR_CELL_ASSET_STREAM_BYTES ||
        read_le16(bytes + 28) != PVR_CELL_ASSET_KEY_BYTES ||
        read_le16(bytes + 30) ||
        !bytes_zero(bytes + HEADER_RESERVED_OFFSET, 12u) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -549,8 +550,8 @@ int pvr_cell_asset_open(const void *data, size_t size,
     }
     payload_bytes = (uint64_t)cell_bytes + stream_bytes + key_bytes;
     if(payload_bytes != file_bytes - PVR_CELL_ASSET_HEADER_BYTES ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
-           bytes + PVR_CELL_ASSET_HEADER_BYTES, (size_t)payload_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+           bytes + PVR_CELL_ASSET_HEADER_BYTES, (size_t)payload_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -625,7 +626,8 @@ static int reopen_view(const pvr_cell_asset_view_t *view,
         errno = EINVAL;
         return -1;
     }
-    if(pvr_cell_asset_open(view->data, view->size, checked) < 0)
+    if(PVR_RECHECK(view, checked,
+           pvr_cell_asset_open(view->data, view->size, checked)) < 0)
         return -1;
     if(view->cells != checked->cells ||
        view->cell_count != checked->cell_count ||

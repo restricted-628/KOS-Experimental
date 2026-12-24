@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PVL1` at the start of a volume section. */
-#define PVR_CHUNK_VOLUME_SECTION_MAGIC UINT32_C(0x314c5650)
+/** \brief Little-endian bytes `VOLM` at the start of a volume section. */
+#define PVR_CHUNK_VOLUME_SECTION_MAGIC UINT32_C(0x4d4c4f56)
 
-/** \brief Current serialized volume-section version. */
-#define PVR_CHUNK_VOLUME_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_VOLUME_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized volume-section header size. */
 #define PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES 48u
@@ -56,7 +56,7 @@ typedef struct pvr_chunk_volume_section_view {
     const uint16_t *words;
     size_t word_count;
     size_t triangle_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_volume_section_view_t;
 
 /** \brief Caller-owned iterator across every record in a volume section.
@@ -72,9 +72,9 @@ typedef struct pvr_chunk_volume_section_iterator {
     int active;
 } pvr_chunk_volume_section_iterator_t;
 
-/** \brief Parse and completely validate one serialized volume section.
+/** \brief Open one serialized volume section.
 
-    Validation covers framing, checksums, reserved fields, gapless record
+    Host validation covers framing, checksums, reserved fields, gapless record
     spans, exact compact-record sizes, and every triangle/quad/strip payload.
     The source must be at least 16-bit aligned and remain immutable while the
     view or any record borrowed from it is in use.

@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <string.h>
 
+/* Host tools verify authored payloads. Target readers still bound all
+   media reads and compressed blocks. */
+#include <kos/asset_checks.h>
+
 enum {
     WIDTH = 640, HEIGHT = 448, PIXELS = WIDTH * HEIGHT, YUV = PIXELS * 3 / 2,
     AUDIO_RATE = 48000, FPS = 30, TICK = AUDIO_RATE / FPS, LEAD = 16,
@@ -46,22 +50,22 @@ static inline unsigned ahead(unsigned frames) {
 }
 
 static inline void header(uint8_t *p, unsigned frames, unsigned bytes) {
-    memcpy(p, "KVX2", 4);
+    memcpy(p, "KVX\0", 4);
     put32(p+4, WIDTH | HEIGHT<<16);
     put32(p+8, FPS);
     put32(p+12, AUDIO_RATE);
     put32(p+16, frames);
     put32(p+20, bytes);
-    memcpy(p+24, "YA4S", 4);
+    memcpy(p+24, "INTL", 4);
     put32(p+28, ~update(update(~0u, p, 28), p+HEADER, ahead(frames)));
 }
 
 static inline unsigned check_header(const uint8_t *p, unsigned bytes) {
     unsigned frames = get32(p+16);
     if(!frames || bytes < HEADER || frames > (bytes-HEADER)/(TICK+RECORD) ||
-       memcmp(p,"KVX2",4) || get32(p+4) != (WIDTH | HEIGHT<<16) ||
+       memcmp(p,"KVX\0",4) || get32(p+4) != (WIDTH | HEIGHT<<16) ||
        get32(p+8) != FPS || get32(p+12) != AUDIO_RATE || bytes != get32(p+20) ||
-       memcmp(p+24,"YA4S",4))
+       memcmp(p+24,"INTL",4))
         return 0;
     return frames;
 }

@@ -41,12 +41,13 @@ Uncertain submission pins the session. There is no seeking or error concealment.
 
 ## Interleaved layout
 
-Both layouts are KVX. The four-byte signatures identify incompatible audio
-layouts, not release numbers. The interleaved layout uses little-endian
+Both layouts are KVX. Both start with the same signature. The layout field
+selects interleaved or banked audio. Host tools verify authored CRCs. Rebuild
+with `KOS_ASSET_CHECKS=1` for playback diagnostics. The interleaved layout uses little-endian
 fields, reflected ZIP CRC-32 and no padding or trailing records.
 
-- Header: `KVX2`, u16 width/height, u32 fps, sample rate, tick count and
-  total file bytes, `YA4S`, u32 CRC over bytes 0–27 then the lead audio.
+- Header: `KVX\0`, u16 width/height, u32 fps, sample rate, tick count and
+  total file bytes, `INTL` (interleaved YA4S), u32 CRC over bytes 0–27 then the lead audio.
 - Lead: first min(16, tick count) audio ticks. Each stereo pair is a byte,
   left high nibble, right low. Split successive samples low first per
   channel. Never restart prediction at tick boundaries.
@@ -103,7 +104,7 @@ running toward silence. The sound ring occupies **32 KiB ARAM** instead
 of 16 KiB. There is no 50 KiB player audio queue. The schedule uses
 8 bytes per group plus 4 in main RAM, excluding driver state.
 
-- Same header with magic `KVX3`. Header CRC covers bytes 0–27 then
+- Same header with the layout field set to `BANK`. Header CRC covers bytes 0–27 then
   N video group lengths and N+1 audio CRCs (all u32), padded to a sector
   after the CRC-covered directory. N = ceil(ticks × 1600 / 16384).
 - Physical order: directory, V0, A0, A1, then Vg and A(g+1) for g=1..N−1.

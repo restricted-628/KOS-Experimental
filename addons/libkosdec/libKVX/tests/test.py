@@ -58,14 +58,14 @@ with tempfile.TemporaryDirectory() as tmp:
         at = end
     assert at == len(blob)
     assert audio == bytes(l * 16 + r for l, r in zip(yamaha(left), yamaha(right)))
-    assert blob[:4] == b"KVX2"
+    assert blob[:4] == b"KVX\0"
     bad = work / "bad.kvx"
     for position in (0, 4, 8, 12, 16, 20, 24, 28, 32, lead, lead+4, lead+11, lead+12, -1):
         damaged = bytearray(blob)
         damaged[position] ^= 1
         bad.write_bytes(damaged)
         run("kvxcheck", bad, fail=True)
-    for sample in (b"KVX1"+blob[4:], blob[:31], blob[:-1], blob + b"\0"):
+    for sample in (b"BAD!"+blob[4:], blob[:31], blob[:-1], blob + b"\0"):
         bad.write_bytes(sample)
         run("kvxcheck", bad, fail=True)
     # Distinct texels in each quadrant across both twiddle squares.

@@ -21,18 +21,18 @@ __BEGIN_DECLS
 /** \addtogroup pvr_chunk_binding
     @{
 */
-#define PVR_CHUNK_LAYER_SECTION_MAGIC UINT32_C(0x314c4d50) /**< PML1. */
-#define PVR_CHUNK_LAYER_SECTION_VERSION 1u
+#define PVR_CHUNK_LAYER_SECTION_MAGIC UINT32_C(0x5259414c) /**< LAYR. */
+#define PVR_CHUNK_LAYER_SECTION_RESERVED 0u
 #define PVR_CHUNK_LAYER_SECTION_HEADER_BYTES 32u
 #define PVR_CHUNK_LAYER_SECTION_ENTRY_BYTES 64u
 
 /** \brief One layer associated with a contiguous range of source strips.
 
-    Model ordinals refer to the loader's ordered model-view array (PMT1 order
+    Model ordinals refer to the loader's ordered model-view array (MODL order
     for a multi-model asset), not texture or polygon-section ordinals. Strips
     are numbered before filtering, clipping or topology expansion; ordinary
     prepared caches retain that order. Ranges must be sorted by model/first
-    strip and must not overlap. One layer per strip is supported in version 1.
+    strip and must not overlap. Each strip supports one layer.
 */
 typedef struct pvr_chunk_layer_entry {
     uint32_t model;
@@ -68,7 +68,7 @@ int pvr_chunk_layer_section_write(const pvr_chunk_layer_entry_t *entries,
 
 /** \brief Validate exact framing, CRCs, ranges, reserved fields and metadata.
 
-    Version 1 uses the draw's canonical UVs plus the layer's affine transform.
+    The layer uses the draw's canonical UVs plus the layer's affine transform.
     Independent UV selectors are rejected, not discarded. This validates the
     section, not a concrete model array or VRAM table. Failure preserves view;
     view must not overlap source bytes.
@@ -95,7 +95,7 @@ int pvr_chunk_layer_section_find(const pvr_chunk_layer_section_view_t *view,
     Revalidates referenced models and checks source strip bounds. This is an
     explicit load-time gate, not a render-loop call. Texture existence and
     recipe/profile admission are checked later by resolve_layer(); callers
-    must pin these auxiliary identifiers in addition to PRT1 resources, using
+    must pin these auxiliary identifiers in addition to RSRC resources, using
     prepare_residency() or their own ownership policy. The layer-aware scene
     loader calls this range check before publishing a hierarchy, but does not
     select a recipe. Ordinary scene loading rejects required layer sections.
@@ -113,11 +113,11 @@ int pvr_chunk_layer_section_validate_table(
 
 /** \brief Verify packaged images cover every auxiliary texture identifier.
 
-    Revalidates both PML1 and PTX1 before checking identifiers. Missing images
+    Revalidates both LAYR and TEXS before checking identifiers. Missing images
     report ENOENT. Shared identifiers and unused packaged images are allowed.
     This optional load-time gate performs no allocation, pinning or upload and
-    changes neither input. PRT1 continues to describe direct stream usage;
-    packaged requirements are the union of those IDs and the PML1 layer IDs.
+    changes neither input. RSRC continues to describe direct stream usage;
+    packaged requirements are the union of those IDs and the LAYR layer IDs.
     Surface-specific recipe admission still occurs during resolve_layer().
     Applications providing textures externally can use validate_table() instead.
 */

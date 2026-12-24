@@ -232,7 +232,7 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [screenshot](video/screenshot/) — **Writes host files** — Press A to save one PPM of a SH4ZAM color cycle through DC Tool
 - [pvr](pvr/)
   - [background_plane](pvr/background_plane/) — Replaces the solid background with checked per-scene RGB triangle geometry and verifies its configuration lifetime
-  - [cell_asset](pvr/cell_asset/) — Compiles a declarative cell manifest into PCA1, then materializes, animates, priority-sorts, and routes one resolved cell sprite across opaque, punch-through, and translucent lists
+  - [cell_asset](pvr/cell_asset/) — Compiles a declarative cell manifest into CELL, then materializes, animates, priority-sorts, and routes one resolved cell sprite across opaque, punch-through, and translucent lists
   - [cheap_shadow](pvr/cheap_shadow/) — Toggle cheap shadow rendering with A
   - [chunk_asset](pvr/chunk_asset/) — Generates a versioned Chunk model asset, cooperatively decodes LZ4 through an opt-in service, destroys that service, and renders through caller-owned deformation and residency
   - [chunk_asset_disc](pvr/chunk_asset_disc/) — Reads a Chunk model asset through direct GD-DMA and optionally a leased GAPS/G2 staging path, then verifies LZ4 decoding and reports separate transport and decode timings
@@ -245,7 +245,7 @@ Build these comparisons with `gmake -C examples showcase`. Each program runs ind
   - [chunk_skin](pvr/chunk_skin/) — Binds explicit normalized joint influences, builds a reusable canonical source, and renders a moving deformed pose through constant-time model-index lookup
   - [chunk_spotlight](pvr/chunk_spotlight/) — Moves a prepared cone light across a host-cooked room and checks its falloff in RGB565.
   - [chunk_toon](pvr/chunk_toon/) — Subdivides a prepared Chunk model at a moving scalar shade threshold, preserving attributes and strip winding without per-frame allocation
-  - [chunk_volume_asset](pvr/chunk_volume_asset/) — Opens pointer-free PCM2 volume data, binds its indices to a model, and iterates collision metadata through the shared modifier-volume topology decoder
+  - [chunk_volume_asset](pvr/chunk_volume_asset/) — Opens pointer-free CHNK volume data, binds its indices to a model, and iterates collision metadata through the shared modifier-volume topology decoder
   - [chunk_wire](pvr/chunk_wire/) — Draws a prepared Chunk strip as full mesh, outside-boundary, or consecutive-path wireframe geometry using clipped constant-width screen-space quads
   - [clipping](pvr/clipping/) — Combines per-scene pixel bounds with a checked tile-granular user-clip command
   - [fb_tex](pvr/fb_tex/) — Use a framebuffer as a texture

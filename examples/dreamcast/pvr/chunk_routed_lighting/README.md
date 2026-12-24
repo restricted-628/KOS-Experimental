@@ -32,7 +32,7 @@ UVs and alpha, and rejection of an invalid update.
 ## Drawing with this policy
 
 - Author the two-volume strip, its independent UVs, and its material masks
-  on the development machine. The build runs the Chunk planner and PCC1
+  on the development machine. The build runs the Chunk planner and CACH
   serializer on the host. The Dreamcast opens the resulting section,
   materializes native storage and admits it once for repeated draws.
 - Call `sh4der_kos_routed_lighting_prepare()` when a light or the material routing changes.

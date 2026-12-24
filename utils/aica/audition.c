@@ -1,5 +1,5 @@
 /* Host audition of the subset used by the native effects constructors.
-   stdin is one DSP1 image followed by pairs of little-endian PCM16 inputs. */
+   stdin is one DSPP image followed by pairs of little-endian PCM16 inputs. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <dc/sound/pack.h>

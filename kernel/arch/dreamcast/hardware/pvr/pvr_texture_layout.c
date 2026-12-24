@@ -162,7 +162,7 @@ static int surface_init(pvr_txr_surface_t *surface, uint32_t width,
         size_t offset;
         top_size = indexed_vq_span(integer_log2(width), format, &offset);
         surface->data_size = offset + top_size;
-        /* Reserve complete 64-bit fetches, keeping padding out of PTX1. */
+        /* Reserve complete 64-bit fetches, keeping padding out of TEXS. */
         surface->byte_size = codebook_size + ((surface->data_size + 7u) & ~7u);
         return 0;
     }

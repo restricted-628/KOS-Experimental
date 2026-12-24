@@ -26,13 +26,13 @@ $(CONVERTER):
 grid.obj: $(EXAMPLE)/generate-grid.py
 	$(PYTHON) $< $@
 
-grid.pcm: grid.obj $(CONVERTER)
-	$(CONVERTER) --emit-asset --section-directory $< $@
+grid.chk: grid.obj $(CONVERTER)
+	$(CONVERTER) --emit-asset $< $@
 
-test: $(TARGET) grid.pcm
-	$(PYTHON) test.py ./$(TARGET) grid.pcm
+test: $(TARGET) grid.chk
+	$(PYTHON) test.py ./$(TARGET) grid.chk
 
 clean:
-	rm -f $(TARGET) grid.obj grid.pcm
+	rm -f $(TARGET) grid.obj grid.chk
 
 include ../../utils/Makefile.sh4zam-state

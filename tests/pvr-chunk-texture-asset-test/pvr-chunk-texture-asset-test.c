@@ -46,7 +46,7 @@ static void build_section(uint8_t bytes[224]) {
 
     memset(bytes, 0, 224);
     store_le32(bytes, PVR_CHUNK_TEXTURE_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_TEXTURE_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, 224);
     store_le32(bytes + 12, 1);
@@ -112,7 +112,7 @@ int main(void) {
 
     build_section(bytes);
     assert(pvr_chunk_texture_section_open(bytes, sizeof(bytes), &view) == 0);
-    assert(view.entry_count == 1 && view.version == 1);
+    assert(view.entry_count == 1 && view.reserved == 0);
     assert(pvr_chunk_texture_section_entry_get(&view, 0, &image) == 0);
     assert(image.identifier == 7 && image.width == 8 && image.height == 8);
     assert(image.format == PVR_TXR_SURFACE_RGB565);

@@ -29,7 +29,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define CHUNK_ASSET_BYTES 0u
 #endif
 #ifndef CHUNK_ASSET_PATH
-#define CHUNK_ASSET_PATH "/cd/chunk-asset-model.pcm"
+#define CHUNK_ASSET_PATH "/cd/chunk-asset-model.chk"
 #endif
 #ifndef CHUNK_ASSET_SECTOR_TYPE
 #define CHUNK_ASSET_SECTOR_TYPE GDROM_DIRECT_SECTOR_MODE1

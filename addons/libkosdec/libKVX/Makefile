@@ -7,9 +7,9 @@ SH_CC ?= kos-cc
 SH_AR ?= sh-elf-ar
 SH_CFLAGS ?= -O2
 VQDIR = ../../libVQ
-BASE = -std=gnu17 -Wall -Wextra -Werror -Iinclude -fno-fast-math -ffp-contract=off
+BASE = -I../../include -std=gnu17 -Wall -Wextra -Werror -Iinclude -fno-fast-math -ffp-contract=off
 HOST = $(HOST_CC) $(BASE) $(HOST_FLAGS) $(CPPFLAGS)
-HEADERS = $(wildcard src/*.h include/kosdec/*.h tools/*.h)
+HEADERS = ../../include/kos/asset_checks.h $(wildcard src/*.h include/kosdec/*.h tools/*.h)
 ARCHIVE = $(BUILD)/libKVX.a
 .PHONY: host test sanitize sh4 example vq
 host: $(BUILD)/kvxenc $(BUILD)/kvxcheck

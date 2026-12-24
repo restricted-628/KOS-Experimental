@@ -41,8 +41,8 @@ def unique_pairs(pairs):
 
 
 def project(raw):
-    fields(raw, ("version", "slots", "members", "imports") if isinstance(raw, dict)
-           and "imports" in raw else ("version", "slots", "members"), "project")
+    fields(raw, ("slots", "members", "imports") if isinstance(raw, dict)
+           and "imports" in raw else ("slots", "members"), "project")
     declared = raw.get("imports", {})
     require(isinstance(declared, dict), "imports must map ELF names to P1 addresses")
     imports = {}
@@ -52,7 +52,6 @@ def project(raw):
         address = number(value)
         require(0x8c000000 <= address < 0x8e000000, "resident import outside P1")
         imports[symbol] = address
-    require(type(raw["version"]) is int and raw["version"] == 1, "unsupported version")
     require(isinstance(raw["slots"], list) and raw["slots"], "slots must be a nonempty list")
     require(isinstance(raw["members"], list) and raw["members"], "members must be a nonempty list")
     slots, members = {}, {}
@@ -91,7 +90,7 @@ def project(raw):
     for slot in slots.values():
         require(not any(slot["base"] <= value < slot["base"] + slot["bytes"]
                         for value in imports.values()), "resident import overlaps slot")
-    return {"version": 1, "imports": imports, "slots": sorted(slots.values(), key=lambda s: s["name"]),
+    return {"imports": imports, "slots": sorted(slots.values(), key=lambda s: s["name"]),
             "members": sorted(members.values(), key=lambda m: m["name"])}
 
 
@@ -191,7 +190,7 @@ def packages(config, root, *, compact=False):
                ",\n".join(crows), "};"]
     outputs["dco_project.h"] = ("\n".join(header) + "\n").encode()
     outputs["dco_project.c"] = ("\n".join(source) + "\n").encode()
-    outputs["project.json"] = json_bytes(dict(version=1, slots=config["slots"], members=rows,
+    outputs["project.json"] = json_bytes(dict(slots=config["slots"], members=rows,
                                               resident_link_checked=False))
     return outputs
 
@@ -268,7 +267,7 @@ def resident_check(config, image, ram_end, stack_bytes, heap_symbol):
                 section[2] == 3 and section[3] == base and section[5] == slot["bytes"],
                 "slot must exactly match its dedicated writable NOBITS reservation")
         checked.append(slot["name"])
-    return dict(version=1, resident_sha256=hashlib.sha256(image).hexdigest(),
+    return dict(resident_sha256=hashlib.sha256(image).hexdigest(),
                 heap_start=heap, ram_end=ram_end, stack_bytes=stack_bytes,
                 checked_p1_slots=checked, vm_backing_checked=False)
 

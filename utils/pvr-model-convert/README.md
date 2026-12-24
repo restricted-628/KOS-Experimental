@@ -9,15 +9,15 @@ runtime validators before temporary output is published.
 pvr-model-convert [--flip-winding] [--flip-v] [--join-strips | --no-join-strips] \
     [--texture-id ID | --material NAME=ID ...] \
     [--material-library FILE ...] \
-    [--emit-c SYMBOL | --emit-asset [--section-directory \
+    [--emit-c SYMBOL | --emit-asset \
      [--scene-root] [--rigid-skin] [--morph-target DX DY DZ] \
-     [--animation-offset DX DY DZ]] \
+     [--animation-offset DX DY DZ] [--cooked-cache] \
      [--lz4-vertices]] [--] \
     INPUT.{obj,gltf,glb} \
-    {VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.pcm}
+    {VERTICES.bin POLYGONS.bin | MODEL.c | MODEL.chk}
 ```
 
-glTF and GLB input require `--emit-asset --section-directory`. The host-only
+glTF and GLB input require `--emit-asset`. The host-only
 importer uses cgltf and adds no parser, allocation, or code to a Dreamcast
 program. It accepts one selected scene and any nonzero set of mesh/skin
 specializations, including repeated nodes and static `EXT_mesh_gpu_instancing`
@@ -28,11 +28,11 @@ selected coordinates before compact encoding. It retains stable texture
 ordinals, parent-before-child node transforms, and STEP, LINEAR, or
 CUBICSPLINE translation, rotation, scale, and morph-weight channels. Multiple
 animations retain source order and may independently contain transform-only,
-morph-only, or combined channels. Each distinct mesh/skin pair becomes one PCM2
+morph-only, or combined channels. Each distinct mesh/skin pair becomes one CHNK
 model ordinal with exact local bounds and its own resource manifest, general-N
 skin, inverse-bind skeleton, and sparse position/normal morph sections when
 authored. Specializations and otherwise identical models share immutable
-vertex and polygon sections through PMT1 version 2 instead of copying stream
+vertex and polygon sections through MODL instead of copying stream
 payloads. Skin joints outside the selected scene, together with the minimum
 ancestor chain needed to evaluate them, become transform-only hierarchy nodes;
 unselected meshes are never drawn implicitly. General-N weights are normalized
@@ -61,7 +61,7 @@ and previously caused the builders to fall back to +Z. Mixed primitives with
 and without normals use separate record runs. Batches obey the 16-bit payload
 limit using the actual 3/4/6/7-word vertex stride. Strip normals remain present
 for corner-aware rendering; this does not collapse OBJ hard-normal seams into
-an arbitrary indexed normal. Existing PCM2 assets need reconversion to receive
+an arbitrary indexed normal. Existing CHNK assets need reconversion to receive
 the glTF normal fix; no binary format version change is required.
 
 `KHR_materials_unlit`, whether optional or required, emits authored
@@ -94,7 +94,7 @@ Explicit cubic-spline tangents retain their time-derivative meaning and are not
 silently mapped to Catmull-Rom interpolation. PBR base color, metallic, and
 roughness are converted deterministically into compact diffuse, ambient,
 specular, and exponent state. Referenced base-color images are compiled into
-the checked `PTX1` section; VRAM placement, residency, and non-base-color image
+the checked `TEXS` section; VRAM placement, residency, and non-base-color image
 roles remain application resource policy.
 
 Base UV baking uses the host-only `pvr-uv-ir` module: source-set identity,
@@ -116,8 +116,8 @@ other target FP modes, clipping or texture sampling.
 
 The compiler must supply the final strip-reference order, including seam
 duplicates, not deduplicated position indices. A shared result returns relative
-PML1 rows. An independent result returns identity rows: bake authored auxiliary
-coordinates once into a full-model PUV1 source, then bind the relevant PML1
+LAYR rows. An independent result returns identity rows: bake authored auxiliary
+coordinates once into a full-model UVST source, then bind the relevant LAYR
 entries to it. Different attribute sets never become shared merely because
 their current coordinates coincide. Invalid late corners still fail after an
 earlier corner has forced fallback; failure leaves the selection unchanged.
@@ -143,17 +143,17 @@ Default imports still reject active emissive materials. For an explicitly
 approximate opaque-material conversion, use:
 
 ```sh
-pvr-model-convert --emit-asset --section-directory --pvr-emissive \
-    --join-strips --cooked-cache scene.gltf scene.pcm
+pvr-model-convert --emit-asset --pvr-emissive \
+    --join-strips --cooked-cache scene.gltf scene.chk
 ```
 
-The profile uses existing PCM2 sections and the existing PVR emissive pass;
+The profile uses existing CHNK sections and the existing PVR emissive pass;
 it adds no target API or model-format version. It handles textured or constant
 emission, multiple models/materials, alternate TEXCOORD sets,
 KHR_texture_transform, winding/V flips, strip joining and optional LZ4/cooked
-base geometry. Each emitted auxiliary corner is stored in a full-model PUV1
+base geometry. Each emitted auxiliary corner is stored in a full-model UVST
 source; ordinary geometry's quantized UVs cannot change it. Adjacent strips
-with the same emissive material share one PML1 range. Identity layer rows
+with the same emissive material share one LAYR range. Identity layer rows
 prevent applying the baked transform twice.
 
 The color policy is deliberate: decode image RGB from sRGB, multiply by the
@@ -175,12 +175,12 @@ are rejected. Unlit materials continue to ignore lighting fallback fields;
 zero emission produces no layer/UV section. This does not reinterpret occlusion
 as a full-surface lightmap.
 
-PML1 and PUV1 are marked required. Load with
+LAYR and UVST are marked required. Load with
 `pvr_chunk_scene_asset_load_layers_uv()` and consume its layer/UV associations;
 an ordinary loader must not silently omit the emissive pass. Pin base and
 auxiliary textures and select an appropriate opaque-base/emissive recipe before
 rendering. The converter runs this same layer-aware loader and checks every
-auxiliary identifier against PTX1 before publishing its output. Import does
+auxiliary identifier against TEXS before publishing its output. Import does
 not automatically schedule passes or allocate VRAM. RAM/VRAM costs occur only
 for content using the extra UV source, images and pass.
 
@@ -287,102 +287,94 @@ consumer code with, for example:
 extern const pvr_chunk_model_t ship_model;
 ```
 
-`--emit-asset` writes the small PCM1 two-stream container by default.
-`--lz4-vertices` independently compresses its vertex stream with a checksummed
-LZ4 Frame. `--section-directory` instead writes PCM2, retaining the same two
-required streams in an extensible checksummed directory. A two-stream PCM2 is
-larger than PCM1 and is intended as the host-pipeline base for optional
-resource, deformation, hierarchy, animation, collision, cache, or application
-sections; models which need none of those should keep PCM1.
+`--emit-asset` requires a `.chk` output path and always writes a CHNK
+directory with independently stored vertex and polygon streams. Use
+`--lz4-vertices` to compress the vertex stream in a checksummed LZ4 frame.
 
-Every converter-produced PCM2 also carries one pointer-free `PMT1` model
+Every converter-produced CHNK also carries one pointer-free `MODL` model
 table. Each record associates a model ordinal with its exact local bounding
 sphere and the typed optional-section ordinals owned by that model. The
-converter reopens and cross-validates this table against the complete PCM2
+converter reopens and cross-validates this table against the complete CHNK
 directory before publishing the asset. Optional resource, cooked-cache,
 general-skin, skeleton, and morph sections are resolved independently per
 model; section ordinals remain correct when only some models own a given
 section type. Target-side table query and load calls use caller-owned workspace
 and allocate nothing.
 
-`--cooked-cache` adds a pointer-free `PCC1` ordinary prepared-cache section to
-PCM2. The converter builds it through the target cache planner, serializes it,
+`--cooked-cache` adds a pointer-free `CACH` ordinary prepared-cache section to
+CHNK. The converter builds it through the target cache planner, serializes it,
 reopens it, and materializes it before publishing the asset. It is opt-in
 because it trades additional file size for avoiding Chunk stream traversal
 and indexed vertex assembly after loading. Runtime storage remains caller-owned
 and texture identifiers are rebound normally; no host pointer, `size_t`, or
-VRAM address is stored. The option requires both `--emit-asset` and
-`--section-directory`.
+VRAM address is stored. The option requires `--emit-asset`.
 
-If an admitted polygon stream contains Chunk volume records, PCM2 also
-receives a pointer-free `PVL1` volume-data section. The host tool preserves the
+If an admitted polygon stream contains Chunk volume records, CHNK also
+receives a pointer-free `VOLM` volume-data section. The host tool preserves the
 original triangle, quad, strip, winding, and user-word representation, reloads
 it through the target parser, and verifies every index against the model. No
 section is emitted when the model has no volumes.
 
-When a polygon stream references textures, PCM2 automatically receives a
-pointer-free `PRT1` resource manifest. It contains the unique sorted 13-bit
+When a polygon stream references textures, CHNK automatically receives a
+pointer-free `RSRC` resource manifest. It contains the unique sorted 13-bit
 identifiers and whether each appears in primary or secondary texture state.
 The converter reloads the section and proves it exactly matches the admitted
 model. Paths, material names, surfaces, and VRAM addresses remain outside the
 runtime asset, and an untextured model receives no resource section.
 
-`--scene-root` adds one admitted PCH1 version 2 hierarchy section to PCM2. Its
+`--scene-root` adds one admitted HIER hierarchy section to CHNK. Its
 root has an identity local transform and references model ordinal zero, proving
 the same host-IR, serialization, generic section-loading, and target binding
 path that multi-node scene importers use without inventing a second runtime
 hierarchy.
-The option deliberately requires `--section-directory`; it is a pipeline
-integration primitive, not an implicit scene graph wrapped around ordinary
-PCM1 output.
 
-`--rigid-skin` adds one admitted `PSG1` general-skin section to PCM2. Every
+
+`--rigid-skin` adds one admitted `SKIN` general-skin section to CHNK. Every
 admitted model vertex receives one full-weight influence from joint zero. This
 is an integration fixture for the host serializer, generic section loader,
 target parser/materializer, and existing variable-influence runtime binder. It
 does not infer an authored skeleton from OBJ and is not a replacement for a
-scene importer that owns real joint and weight data. The option likewise
-requires `--section-directory`.
+scene importer that owns real joint and weight data. The option requires `--emit-asset`.
 
-When that fixture is paired with `--scene-root`, PCM2 also receives a `PSK1`
+When that fixture is paired with `--scene-root`, CHNK also receives a `SKEL`
 skeleton section mapping joint zero to the hierarchy root with an identity
 inverse bind. Authored glTF skins use the same section for every joint. The
 runtime materializes those bindings into caller-owned records and builds the
 existing position/normal skin palette from completed hierarchy world matrices;
 the asset format owns no pose, allocator, clock, or hidden matrix storage.
 
-`--morph-target DX DY DZ` adds one admitted `PMS1` sparse morph-target
-section to PCM2. The target applies the supplied finite position delta to
+`--morph-target DX DY DZ` adds one admitted `MRPH` sparse morph-target
+section to CHNK. The target applies the supplied finite position delta to
 model vertex zero and leaves its normal unchanged. This is a narrow authoring
 and integration primitive for the host serializer, generic section loader,
 target parser/materializer, and existing model-aware shape binder; OBJ has no
 morph-target grammar, so the option does not infer or import wider shape data.
 Scene importers supply any number of sparse authored targets to the same
-serializer. The option requires `--section-directory`.
+serializer. The option requires `--emit-asset`.
 
-`--animation-offset DX DY DZ` adds one admitted `PAT1` animation section to
-PCM2. A two-key linear vector track moves the explicit scene root from zero to
+`--animation-offset DX DY DZ` adds one admitted `ANIM` animation section to
+CHNK. A two-key linear vector track moves the explicit scene root from zero to
 the supplied finite offset over the clip interval `[0, 1]`. The target parser
 materializes the clip into the existing animation track, transform, visibility,
 sampling, blending, and playback runtime; the container adds no second clock
-or interpolation engine. New output uses PAT1 version 3, which retains
+or interpolation engine. ANIM retains
 quaternion, XYZ Euler, or ZXY Euler rotation tracks and explicit cubic Hermite
 tangents. This bounded fixture requires
 `--scene-root`, while scene importers supply wider authored clips to the same
 serializer.
 
-Authored glTF morph-weight channels use a separate pointer-free `PMW1`
+Authored glTF morph-weight channels use a separate pointer-free `WGHT`
 section. Each hierarchy-node binding identifies the instanced model and owns
-one scalar STEP, LINEAR, or CUBICSPLINE track per sparse `PMS1` target. This
+one scalar STEP, LINEAR, or CUBICSPLINE track per sparse `MRPH` target. This
 keeps independently
 animated instances distinct even when they share one model ordinal. The
 converter cross-validates every node, model, morph-section ordinal, and target
 count before publication; the target materializer reuses the existing scalar
-track and `pvr_chunk_shape_channel_t` runtime with caller-owned arrays. `PMW1`
+track and `pvr_chunk_shape_channel_t` runtime with caller-owned arrays. `WGHT`
 adds no clock, evaluator, or retained pose.
 
 When glTF supplies multiple animations, the converter emits one pointer-free
-`PAC1` catalog plus only the `PAT1` and `PMW1` sections each clip actually
+`ACAT` catalog plus only the `ANIM` and `WGHT` sections each clip actually
 needs. Catalog records map source order and optional unique names to independent
 section ordinals and a combined time range, so transform-only and morph-only
 clips require no empty placeholders. Unnamed clips and legal duplicate source

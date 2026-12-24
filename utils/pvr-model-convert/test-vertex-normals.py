@@ -50,9 +50,9 @@ def convert(converter, root, count, normals=True, colors=False, mixed=False):
            "bufferViews": views, "accessors": accessors,
            "meshes": [{"primitives": primitives}], "nodes": [{"mesh": 0}],
            "scenes": [{"nodes": [0]}], "scene": 0}
-    source, output = root / "normals.gltf", root / "normals.pcm"
+    source, output = root / "normals.gltf", root / "normals.chk"
     source.write_text(json.dumps(doc))
-    result = subprocess.run([str(converter), "--emit-asset", "--section-directory",
+    result = subprocess.run([str(converter), "--emit-asset",
                              str(source), str(output)], capture_output=True, text=True)
     assert result.returncode == 0 and not result.stderr, result
     data = output.read_bytes()

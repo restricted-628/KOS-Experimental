@@ -21,10 +21,10 @@ $(BIN2C):
 grid.obj: generate-grid.py
 	$(PYTHON) $< $@
 
-grid.pcm: grid.obj $(CONVERTER)
-	$(CONVERTER) --emit-asset --section-directory $< $@
+grid.chk: grid.obj $(CONVERTER)
+	$(CONVERTER) --emit-asset $< $@
 
-grid-asset.c: grid.pcm $(BIN2C)
+grid-asset.c: grid.chk $(BIN2C)
 	$(BIN2C) $< $@ grid_asset
 
 grid-asset.o: grid-asset.c
@@ -36,4 +36,4 @@ run: $(TARGET)
 	$(KOS_LOADER) $(TARGET)
 
 clean:
-	-rm -f $(TARGET) $(OBJS) grid.obj grid.pcm grid-asset.c
+	-rm -f $(TARGET) $(OBJS) grid.obj grid.chk grid-asset.c

@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_animation_catalog.h>
 
 #include <errno.h>
@@ -101,14 +102,14 @@ int pvr_chunk_animation_catalog_open(
     }
     if(size < PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_ANIMATION_CATALOG_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_ANIMATION_CATALOG_VERSION ||
+       read_le16(bytes + 4) != PVR_CHUNK_ANIMATION_CATALOG_RESERVED ||
        read_le16(bytes + 6) !=
            PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES ||
        read_le16(bytes + HEADER_RECORD_BYTES_OFFSET) !=
            PVR_CHUNK_ANIMATION_CATALOG_RECORD_BYTES ||
        read_le16(bytes + HEADER_RESERVED0_OFFSET) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -130,9 +131,9 @@ int pvr_chunk_animation_catalog_open(
        records_bytes > size - PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES ||
        string_bytes != size - PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES -
                            records_bytes ||
-       read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET) != crc32_bytes(
            bytes + PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES,
-           size - PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES)) {
+           size - PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
@@ -200,8 +201,9 @@ int pvr_chunk_animation_catalog_clip_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_catalog_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_catalog_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.clip_count) {
         errno = ENOENT;
@@ -226,8 +228,9 @@ int pvr_chunk_animation_catalog_find(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_catalog_open(
-           view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_catalog_open(
+           view->data, view->size, &checked)) < 0)
         return -1;
     for(candidate = 0; candidate < checked.clip_count; ++candidate) {
         pvr_chunk_animation_catalog_clip_t decoded;
@@ -256,9 +259,11 @@ int pvr_chunk_animation_catalog_validate_asset(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_animation_catalog_open(
-           view->data, view->size, &checked) < 0 ||
-       pvr_chunk_asset_open(asset->data, asset->size, &checked_asset) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_animation_catalog_open(
+           view->data, view->size, &checked)) < 0 ||
+       PVR_RECHECK(asset, &checked_asset,
+           pvr_chunk_asset_open(asset->data, asset->size, &checked_asset)) < 0)
         return -1;
     for(index = 0; index < checked.clip_count; ++index) {
         pvr_chunk_animation_catalog_clip_t clip;

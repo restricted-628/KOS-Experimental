@@ -15,7 +15,7 @@ sys.dont_write_bytecode = True
 
 
 def sections(blob):
-    assert blob[:4] == b"PCM2"
+    assert blob[:4] == b"CHNK"
     assert struct.unpack_from("<I", blob, 8)[0] == len(blob)
     assert zlib.crc32(blob[:60]) == struct.unpack_from("<I", blob, 60)[0]
     count, offset, size = struct.unpack_from("<3I", blob, 32)
@@ -82,11 +82,11 @@ def run(converter, root, invoke, png_rgba):
     document = fixture(png_rgba)
 
     def convert(doc, name, flags=(), good=True, profile=True):
-        source, output = root / (name + ".gltf"), root / (name + ".pcm")
+        source, output = root / (name + ".gltf"), root / (name + ".chk")
         source.write_text(json.dumps(doc), encoding="utf-8")
         if not good:
             output.write_bytes(b"unchanged output")
-        result = invoke(converter, "--emit-asset", "--section-directory",
+        result = invoke(converter, "--emit-asset",
                         *(["--pvr-emissive"] if profile else []),
                         *flags, source, output)
         assert "AddressSanitizer" not in result.stderr
@@ -105,18 +105,18 @@ def run(converter, root, invoke, png_rgba):
     assert struct.unpack_from("<I", blob, 12)[0] == 0  # Reserved, not features.
     parts = sections(blob)
     layers, uv, textures = parts[16][0], parts[17][0], parts[15][0]
-    assert layers[:4] == b"PML1" and len(layers) == 96
+    assert layers[:4] == b"LAYR" and len(layers) == 96
     assert struct.unpack_from("<IIIHH", layers, 32) == (0, 0, 1, 2, 1)
     assert layers[48:53] == bytes([0, 0, 1, 2, 4])
     assert struct.unpack_from("<I6f", layers, 56) == (
         0xffffff, 1, 0, 0, 0, 1, 0)
-    assert uv[:4] == b"PUV1"
+    assert uv[:4] == b"UVST"
     assert struct.unpack_from("<II", uv, 12) == (1, 1)
     assert struct.unpack_from("<4I", uv, 40) == (0, 0, 4, 0)
     assert struct.unpack_from("<2I", uv, 56) == (0, 0)
     expected_uv = (2.25, -1, -1.75, -1, 2.25, -0.5, -1.75, -0.5)
     assert struct.unpack_from("<8f", uv, 64) == expected_uv
-    assert textures[:4] == b"PTX1"
+    assert textures[:4] == b"TEXS"
     assert struct.unpack_from("<I", textures, 12)[0] == 2
     images = [struct.unpack_from("<HBBHHHHIII", textures, 64 + 32 * i)
               for i in range(2)]
@@ -187,7 +187,7 @@ def run(converter, root, invoke, png_rgba):
     assert struct.unpack_from("<I", zero_blob, 12)[0] == 0
     assert 16 not in sections(zero_blob) and 17 not in sections(zero_blob)
     # Fresh processes vary allocator placement. Earlier malloc-based blobs
-    # intermittently violated the direct PTX1 loader's 32-byte alignment.
+    # intermittently violated the direct TEXS loader's 32-byte alignment.
     for i in range(16):
         assert convert(zero, "zero-repeat-" + str(i)) == zero_blob
     for name, edit in (

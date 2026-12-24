@@ -29,11 +29,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PSK1` at the start of a skeleton section. */
-#define PVR_CHUNK_SKELETON_SECTION_MAGIC UINT32_C(0x314b5350)
+/** \brief Little-endian bytes `SKEL` at the start of a skeleton section. */
+#define PVR_CHUNK_SKELETON_SECTION_MAGIC UINT32_C(0x4c454b53)
 
-/** \brief Current serialized skeleton version. */
-#define PVR_CHUNK_SKELETON_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_SKELETON_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized skeleton header size. */
 #define PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES 48u
@@ -61,10 +61,10 @@ typedef struct pvr_chunk_skeleton_section_view {
     const void *joints;
     size_t joint_count;
     size_t node_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_skeleton_section_view_t;
 
-/** \brief Parse and completely validate one skeleton section.
+/** \brief Open one skeleton section.
 
     Framing, checksums, reserved bytes, joint/node counts, unique node
     bindings, and every finite inverse-bind component are validated before

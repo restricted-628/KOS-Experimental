@@ -356,7 +356,7 @@ delegates section CRC verification to libPVR. Standalone decoders keep
 their own checks. VMU compression is an optional application payload.
 The package codec and filesystem retain their existing contracts.
 
-KLS1 is an optional indexed asset format. Keep synchronous byte readers
+KLZS is an optional indexed asset format. Keep synchronous byte readers
 independent of the executor. The ISO adapter borrows a dedicated descriptor
 and the game's decoder service through retirement. The 32 KiB packer default
 is a starting point for workload testing. Existing Block, Frame, AFS and
@@ -416,10 +416,10 @@ loading. Compiled skin/morph/animation formats remain separate follow-ups, not
 implemented features. Coordinate graphics asset interfaces with storage/codec
 owners; keep numerical behavior and file/I/O/RAM costs explicit.
 
-**Implementation, 2026-10-03:** Ordinary PCC1 now has header-only sizing and a
+**Implementation, 2026-10-03:** Ordinary CACH now has header-only sizing and a
 single-admission native draw constructor; chunk-scene uses that path. Existing
 checked APIs and outer-container/codec checks remain intact. Host operation
-counts confirm three full PCC1 admissions become one; timing is unmeasured.
+counts confirm three full CACH admissions become one; timing is unmeasured.
 See the matching CHANGELOG.fork.md entry for validation limits.
 
 **Owner decision, 2026-12-20:** Optimize opaque Chunk strips by default at
@@ -688,7 +688,7 @@ The host plan is not a frozen runtime ABI, image-subset admission or a new archi
 format. Existing ELF libraries, fiber providers and storage defaults are unchanged.
 
 **Accepted fixed-P1 runtime slice, 2026-10-20:** The owner's continuation and
-the reconciled Kernel/Fibers/Storage reviews establish the independent `DCo@` v1
+the reconciled Kernel/Fibers/Storage reviews establish the independent `DCo@`
 package and optional `libkosoverlay`. This supersedes the initial host-only
 implementation status, not the executable-MMU boundary. Build the addon explicitly;
 no default discovery or dependency change. It is not `MWo@` binary/debugger
@@ -748,7 +748,7 @@ IIX, instruction reuse and timing validation remain separate unrun gates.
 ### D20 milestone — explicit translated overlay consumer
 
 **Accepted software slice, 2026-10-21:** `ovl_slot_create_vm` binds the optional
-addon to the existing executable VM owner. Independent DCo@ v1 profile 2 uses
+addon to the existing executable VM owner. Independent DCo@ profile 2 uses
 4 KiB pages in the accepted translated arena; profile 1 and the P1 constructor
 remain unchanged and do not require enabling the MMU. There is no automatic
 backend choice, demand-paged execution, relocation or provider/scheduler change.
@@ -792,7 +792,7 @@ from this decision.
 **Accepted host/build slice, 2026-10-21:** Games explicitly choose named slots,
 member placement and replacement times. `utils/kos-overlay/project.py` generates
 P1 linker reservations, member base fragments and resident package catalogs from
-a versioned project manifest. It reuses DCo@ v1 unchanged. Final resident-link
+a project manifest. It reuses DCo@ unchanged. Final resident-link
 checking covers dedicated P1 NOBITS reservations, section overlap and explicit
 RAM/heap/stack bounds; VM backing and physical aliases remain runtime/application
 responsibilities. This is not generic module/ABI negotiation or scheduling.
@@ -825,8 +825,8 @@ resident profiles. A caller may supply an immutable complete package in
 memory. Fixed-address resident references require a final link check. Keep
 a live acquisition for named member functions and objects.
 
-DCo@ v2 adds bounded startup and teardown tables for freestanding C and C++.
-Ordinary members still use v1. The debugger follows slot and package identity.
+DCo@ adds bounded startup and teardown tables for freestanding C and C++.
+The debugger follows slot and package identity.
 This supersedes the earlier restriction on constructors. No exception
 unwinding, live relocation, vendor file compatibility or overlay paging.
 
@@ -1094,3 +1094,18 @@ Use a stable decision ID. Record the decision, reason/tradeoff, user authority,
 implementation anchor and validation limits. Mark a replaced decision as
 superseded with a link to its replacement rather than silently erasing history.
 Integration owns this file; subsystem chats propose updates in their handoffs.
+
+## D27 — SDK asset packaging
+
+**Owner policy, 2026-12-23.** Unreleased fork file formats use descriptive
+identifiers. Do not add revision numbers without explicit owner direction.
+Maintain just the current encoding in SDK documentation and tools. Use
+only .chk for packaged Chunk files. KVX carries a layout field for its two
+audio modes. PVM carries standard texture records and can add a KOSX index
+when native layouts or sparse IDs require it.
+
+Validate authored content before deployment. Host checks remain enabled.
+On SH-4, libPVR, the Chunk LZ4 adapter and KVX use KOS_ASSET_CHECKS for
+optional diagnostics. Keep borrowed views immutable. File and DMA completion,
+decoder bounds, dynamic capacity, executable identity and resource lifetimes
+depend on runtime state.

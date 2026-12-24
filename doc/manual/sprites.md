@@ -122,7 +122,7 @@ vector math would add overhead without useful parallel work.
 The core stream/list, transform, priority, material metadata, color, and 2D/3D
 geometry paths are complete. `pvr-cell-convert` provides host-side declarative
 authoring for atlas regions, base cell tables, independent stream lists, and
-every partial key field. It emits checked PCA1 state plus normalized atlas
+every partial key field. It emits checked CELL state plus normalized atlas
 geometry rather than introducing a target-side content parser.
 
 `examples/dreamcast/pvr/cell_asset` exercises that production path end to end.
@@ -133,12 +133,12 @@ rectangle-order A/B/C/D attributes are reordered to the A/B/D/C topology
 required by a complete triangle strip.
 
 Texture conversion and general scene-editor import remain separate host-tool
-concerns. They do not require another cell runtime or changes to the PCA1
+concerns. They do not require another cell runtime or changes to the CELL
 contract.
 
 ## Cell-sprite assets
 
-`PCA1` is the pointer-free storage form for the cell-sprite runtime. It stores
+`CELL` is the pointer-free storage form for the cell-sprite runtime. It stores
 complete base cells and any number of independently timed key streams. Atlas
 geometry, texture residency, whole-sprite placement, clocks, events, and PVR
 submission remain application-owned.
@@ -176,7 +176,7 @@ uninitialized storage.
 
 The host-only `pvr-cell-convert` utility consumes a strict declarative manifest
 and an atlas image. It checks pixel regions against the inspected image,
-normalizes their UV coordinates, writes PCA1 through the same public encoder,
+normalizes their UV coordinates, writes CELL through the same public encoder,
 reopens that result through the target validator, and emits a C
 `pvr_sprite_atlas_t`. The image itself and its path are not stored. See
 `utils/pvr-cell-convert/README.md` for the complete grammar.
@@ -198,7 +198,7 @@ resolved by the same application atlas and pass-routing policy used for cells
 authored directly in C.
 
 `examples/dreamcast/pvr/cell_asset` is the complete build and runtime example:
-it creates an atlas fixture, compiles a declarative manifest, embeds PCA1,
+it creates an atlas fixture, compiles a declarative manifest, embeds CELL,
 materializes it into fixed caller-owned arrays, samples three streams, and
 routes the resolved cells across three PVR polygon lists.
 

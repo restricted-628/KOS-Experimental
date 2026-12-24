@@ -28,11 +28,11 @@ __BEGIN_DECLS
     @{
 */
 
-/** \brief Little-endian bytes `PMS1` at the start of a shape section. */
-#define PVR_CHUNK_SHAPE_SECTION_MAGIC UINT32_C(0x31534d50)
+/** \brief Little-endian bytes `MRPH` at the start of a shape section. */
+#define PVR_CHUNK_SHAPE_SECTION_MAGIC UINT32_C(0x4850524d)
 
-/** \brief Current serialized shape-section version. */
-#define PVR_CHUNK_SHAPE_SECTION_VERSION 1u
+/** \brief Reserved header field, always zero. */
+#define PVR_CHUNK_SHAPE_SECTION_RESERVED 0u
 
 /** \brief Fixed serialized shape-section header size. */
 #define PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES 48u
@@ -57,12 +57,12 @@ typedef struct pvr_chunk_shape_section_view {
     size_t target_count;
     const void *deltas;
     size_t delta_count;
-    uint16_t version;
+    uint16_t reserved;
 } pvr_chunk_shape_section_view_t;
 
-/** \brief Parse and completely validate one sparse shape section.
+/** \brief Open one sparse shape section.
 
-    Validation covers framing, checksums, reserved fields, gapless nonempty
+    Host validation covers framing, checksums, reserved fields, gapless nonempty
     target spans, finite deltas, and strictly increasing vertex indices inside
     each target. Whether an index exists in a particular model is deliberately
     left to pvr_chunk_shape_bind().

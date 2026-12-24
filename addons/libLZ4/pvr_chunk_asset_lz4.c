@@ -5,6 +5,7 @@
 */
 
 #include <kos/pvr_chunk_asset_lz4.h>
+#include <kos/asset_checks.h>
 
 /* Error classification is a static API of the pinned LZ4 release. */
 #define LZ4F_STATIC_LINKING_ONLY
@@ -355,7 +356,7 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
         if(LZ4F_isError(result))
             return state_fail(state, frame_errno(result));
 
-        if(!state->loader_crc)
+        if(KOS_ASSET_CHECKS && !state->loader_crc)
             state->crc = crc32_update(state->crc,
                                       state->destination + state->output_offset,
                                       output_bytes);
@@ -372,7 +373,7 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
         return PVR_CHUNK_ASSET_LZ4_MORE;
     if(state->source_offset != state->section.stored_bytes ||
        state->output_offset != state->section.decoded_bytes ||
-       (!state->loader_crc && ~state->crc != state->section.decoded_crc32))
+       (KOS_ASSET_CHECKS && !state->loader_crc && ~state->crc != state->section.decoded_crc32))
         return state_fail(state, EILSEQ);
 
     state->complete = true;
@@ -464,7 +465,8 @@ static int direct(const pvr_chunk_asset_section_t *section, void *destination,
                              section->stored_bytes - offset, destination, bytes,
                              req.block_bytes, &info) < 0)
         return -1;
-    if(!loader_crc && ~crc32_update(UINT32_MAX, destination, bytes) != section->decoded_crc32) {
+    if(KOS_ASSET_CHECKS && !loader_crc &&
+       ~crc32_update(UINT32_MAX, destination, bytes) != section->decoded_crc32) {
         errno = EILSEQ;
         return -1;
     }

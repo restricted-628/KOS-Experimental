@@ -7,11 +7,11 @@ texture/material integration checks for SH-4.
 
 The suite covers hierarchy/model-table serialization, scene materialization,
 shared decoded geometry, deferred-control rejection and required material/UV
-metadata. The UV-aware cases use a two-model PCM2 scene containing PML1 and PUV1,
+metadata. The UV-aware cases use a two-model CHNK scene containing LAYR and UVST,
 then select, decode and bind a returned UV source to the loaded model. Geometry
 sharing must remain intact and workspace requirements must not grow to reserve
-UV arrays automatically. The same PCM2 fixture packages two RGB565 images in
-PTX1, with a shared base/layer image and a distinct auxiliary image. Host checks
+UV arrays automatically. The same CHNK fixture packages two RGB565 images in
+TEXS, with a shared base/layer image and a distinct auxiliary image. Host checks
 admit the complete image payloads and verify missing-image, corruption, shared
 identifier and unused-image behavior before any GPU allocation.
 

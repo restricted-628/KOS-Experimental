@@ -2,16 +2,17 @@
    Independent UV source tables and layer bindings.
    Copyright (C) 2026 Joseph Black
 */
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_uv_asset.h>
 #include <errno.h>
 #include <float.h>
 #include <math.h>
 #include <string.h>
 
-_Static_assert(sizeof(float) == 4, "PUV1 requires 32-bit floats");
-_Static_assert(FLT_RADIX == 2, "PUV1 requires binary floats");
-_Static_assert(FLT_MANT_DIG == 24, "PUV1 requires binary32 precision");
-_Static_assert(FLT_MAX_EXP == 128, "PUV1 requires binary32 range");
+_Static_assert(sizeof(float) == 4, "UVST requires 32-bit floats");
+_Static_assert(FLT_RADIX == 2, "UVST requires binary floats");
+_Static_assert(FLT_MANT_DIG == 24, "UVST requires binary32 precision");
+_Static_assert(FLT_MAX_EXP == 128, "UVST requires binary32 range");
 
 static uint32_t get32(const uint8_t *p) {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
@@ -120,7 +121,7 @@ int pvr_chunk_uv_section_write(const pvr_chunk_uv_asset_source_t *sources,
     size_t first = 0;
     memset(p, 0, bytes);
     put32(p, PVR_CHUNK_UV_SECTION_MAGIC);
-    put32(p + 4, 1u | (40u << 16));
+    put32(p + 4, PVR_CHUNK_UV_SECTION_RESERVED | (40u << 16));
     put32(p + 8, (uint32_t)bytes);
     put32(p + 12, (uint32_t)source_count);
     put32(p + 16, (uint32_t)binding_count);
@@ -158,13 +159,13 @@ int pvr_chunk_uv_section_open(const void *data, size_t size,
         return -1;
     }
     if(size < 40 || get32(p) != PVR_CHUNK_UV_SECTION_MAGIC ||
-       get32(p + 4) != (1u | (40u << 16)) || get32(p + 8) != size ||
+       get32(p + 4) != (PVR_CHUNK_UV_SECTION_RESERVED | (40u << 16)) || get32(p + 8) != size ||
        get32(p + 20) != (16u | (8u << 16)) || get32(p + 24) != 8 ||
-       get32(p + 36) != crc(p, 36))
+       PVR_ASSET_INVALID(get32(p + 36) != crc(p, 36)))
         return invalid();
     size_t sources = get32(p + 12), bindings = get32(p + 16), uvs = get32(p + 28);
     if(pvr_chunk_uv_section_query(sources, bindings, uvs, &bytes) < 0 ||
-       bytes != size || get32(p + 32) != crc(p + 40, bytes - 40))
+       bytes != size || PVR_ASSET_INVALID(get32(p + 32) != crc(p + 40, bytes - 40)))
         return invalid();
     for(size_t i = 0; i < sources; ++i) {
         const uint8_t *s = p + 40 + i * 16;
@@ -257,8 +258,10 @@ int pvr_chunk_uv_section_validate_layers(const pvr_chunk_uv_section_view_t *view
     pvr_chunk_uv_section_view_t checked;
     pvr_chunk_layer_section_view_t checked_layers;
     if(!view || !layers) { errno = EINVAL; return -1; }
-    if(pvr_chunk_uv_section_open(view->data, view->size, &checked) < 0 ||
-       pvr_chunk_layer_section_open(layers->data, layers->size, &checked_layers) < 0 ||
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_uv_section_open(view->data, view->size, &checked)) < 0 ||
+       PVR_RECHECK(layers, &checked_layers,
+           pvr_chunk_layer_section_open(layers->data, layers->size, &checked_layers)) < 0 ||
        pvr_chunk_layer_section_validate_models(&checked_layers, models, model_count) < 0)
         return -1;
     const uint8_t *p = checked.data;

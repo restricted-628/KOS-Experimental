@@ -2,6 +2,7 @@
    Pointer-free auxiliary layer associations.
    Copyright (C) 2026 Joseph Black
 */
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_layer_asset.h>
 #include <errno.h>
 #include <float.h>
@@ -9,10 +10,10 @@
 #include <string.h>
 #include "pvr_chunk_layer_internal.h"
 
-_Static_assert(sizeof(float) == 4, "PML1 requires 32-bit floats");
-_Static_assert(FLT_RADIX == 2, "PML1 requires binary floats");
-_Static_assert(FLT_MANT_DIG == 24, "PML1 requires binary32 precision");
-_Static_assert(FLT_MAX_EXP == 128, "PML1 requires binary32 range");
+_Static_assert(sizeof(float) == 4, "LAYR requires 32-bit floats");
+_Static_assert(FLT_RADIX == 2, "LAYR requires binary floats");
+_Static_assert(FLT_MANT_DIG == 24, "LAYR requires binary32 precision");
+_Static_assert(FLT_MAX_EXP == 128, "LAYR requires binary32 range");
 
 static int invalid(void) {
     errno = EILSEQ;
@@ -136,7 +137,7 @@ int pvr_chunk_layer_section_write(const pvr_chunk_layer_entry_t *entries,
     }
     memset(p, 0, bytes);
     write32(p, PVR_CHUNK_LAYER_SECTION_MAGIC);
-    write16(p + 4, 1);
+    write16(p + 4, PVR_CHUNK_LAYER_SECTION_RESERVED);
     write16(p + 6, 32);
     write32(p + 8, (uint32_t)bytes);
     write32(p + 12, (uint32_t)count);
@@ -183,14 +184,14 @@ int pvr_chunk_layer_section_open(const void *data, size_t size,
     }
     if(size < 32 || (uintptr_t)data > UINTPTR_MAX - size ||
        read32(p) != PVR_CHUNK_LAYER_SECTION_MAGIC ||
-       read16(p + 4) != 1 || read16(p + 6) != 32 ||
+       read16(p + 4) != PVR_CHUNK_LAYER_SECTION_RESERVED || read16(p + 6) != 32 ||
        read32(p + 8) != size || read16(p + 16) != 64 ||
        read16(p + 18) || read32(p + 24) ||
-       read32(p + 28) != crc32(p, 28))
+       PVR_ASSET_INVALID(read32(p + 28) != crc32(p, 28)))
         return invalid();
     count = read32(p + 12);
     if(pvr_chunk_layer_section_query(count, &bytes) < 0 || bytes != size ||
-       read32(p + 20) != crc32(p + 32, size - 32))
+       PVR_ASSET_INVALID(read32(p + 20) != crc32(p + 32, size - 32)))
         return invalid();
     for(size_t i = 0; i < count; ++i) {
         const uint8_t *r = p + 32 + i * 64;
@@ -284,7 +285,7 @@ int pvr_chunk_layer_section_validate_models(
         const pvr_chunk_layer_section_view_t *view,
         const pvr_chunk_model_view_t *models, size_t model_count) {
     pvr_chunk_layer_section_view_t checked;
-    pvr_chunk_model_view_t model;
+    size_t strips = 0;
     uint32_t previous = 0;
     if(!view || !models || !model_count ||
        model_count > SIZE_MAX / sizeof(*models) ||
@@ -292,7 +293,8 @@ int pvr_chunk_layer_section_validate_models(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_layer_section_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_layer_section_open(view->data, view->size, &checked)) < 0)
         return -1;
     for(size_t i = 0; i < checked.entry_count; ++i) {
         pvr_chunk_layer_entry_t e;
@@ -300,15 +302,17 @@ int pvr_chunk_layer_section_validate_models(
         if(e.model >= model_count)
             return invalid();
         if(!i || e.model != previous) {
-            if(pvr_chunk_model_open(&models[e.model].model, &model) < 0)
+            pvr_chunk_model_view_t model;
+            if(PVR_RECHECK(&models[e.model], &model,
+                   pvr_chunk_model_open(&models[e.model].model, &model)) < 0)
                 return -1;
             if(model.info.requirements) {
                 errno = ENOTSUP;
                 return -1;
             }
+            strips = model.info.strips;
         }
-        if(e.first_strip >= model.info.strips ||
-           e.strip_count > model.info.strips - e.first_strip)
+        if(e.first_strip >= strips || e.strip_count > strips - e.first_strip)
             return invalid();
         previous = e.model;
     }

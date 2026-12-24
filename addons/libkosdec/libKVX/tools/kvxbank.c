@@ -39,7 +39,7 @@ static int convert(FILE *src,FILE *audio,FILE *out) {
     kvx_reader r={.bytes=(uint32_t)size,.pull=pull,.context=src};
     if(read_lead(&r)!=1 || r.frames>MAX_GROUPS*BANK/TICK) return -1;
     memcpy(meta,r.data,HEADER);
-    memcpy(meta,"KVX3",4);
+    memcpy(meta+24,"BANK",4);
     if(fwrite(r.audio,1,r.sound_bytes,audio)!=r.sound_bytes) return -1;
     unsigned groups=(r.frames*TICK+BANK-1)/BANK;
     unsigned at=directory_sectors(groups)*SECTOR_BYTES;

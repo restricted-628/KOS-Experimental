@@ -15,7 +15,7 @@ static int fail(int error) {
 
 int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes) {
     const uint8_t *p = image;
-    if(!pack || !p || bytes < 32 || memcmp(p, "KOSPACK1", 8) || word(p + 12) != bytes)
+    if(!pack || !p || bytes < 32 || memcmp(p, "KOSPACKS", 8) || word(p + 12) != bytes)
         return fail(EINVAL);
     if(pack->borrows)
         return fail(EBUSY);
@@ -179,7 +179,7 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
        asset->type != SND_ASSET_DSP || asset->bytes != 1448)
         return fail(EINVAL);
     const uint8_t *p = asset->data;
-    if(memcmp(p, "DSP1", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7])
+    if(memcmp(p, "DSPP", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7])
         return fail(EINVAL);
     snd_dsp_program_init(program);
     program->ring_size = (snd_dsp_ring_size_t)p[5];

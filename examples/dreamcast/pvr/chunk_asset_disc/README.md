@@ -12,8 +12,8 @@ The generated fixture uses stable texture identifier 7 only to preserve the
 shared model's authored UV stream; this benchmark does not allocate or upload
 a texture because it performs no rendering.
 
-The build creates `chunk-asset-model.pcm`; place that file at the root of the
-test ISO as `/chunk-asset-model.pcm`. The normal ISO9660 path is used only to
+The build creates `chunk-asset-model.chk`; place that file at the root of the
+test ISO as `/chunk-asset-model.chk`. The normal ISO9660 path is used only to
 discover its FAD and exact recorded size. Defining both `CHUNK_ASSET_FAD` and
 `CHUNK_ASSET_BYTES` bypasses even that metadata lookup. The GAPS comparison is
 skipped when the bridge is absent, another owner holds it, or a resident

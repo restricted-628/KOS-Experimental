@@ -4,6 +4,7 @@
    Copyright (C) 2026 Joseph Black
 */
 
+#include "pvr_asset_internal.h"
 #include <dc/pvr_chunk_scene.h>
 
 #include <errno.h>
@@ -108,7 +109,7 @@ int pvr_chunk_scene_hierarchy_open(
     pvr_chunk_scene_node_t node;
     uint32_t file_bytes;
     uint32_t node_count;
-    uint16_t version;
+    uint16_t reserved;
     uint16_t node_stride;
     size_t node_bytes;
     size_t index;
@@ -123,14 +124,14 @@ int pvr_chunk_scene_hierarchy_open(
        read_le32(bytes) != PVR_CHUNK_SCENE_HIERARCHY_MAGIC ||
        read_le16(bytes + 6) != PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES ||
        read_le16(bytes + 18) || read_le32(bytes + 24) ||
-       read_le32(bytes + HEADER_CRC_OFFSET) !=
-           crc32_bytes(bytes, HEADER_CRC_BYTES)) {
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
+           crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
 
-    version = read_le16(bytes + 4);
-    if(version != PVR_CHUNK_SCENE_HIERARCHY_VERSION) {
+    reserved = read_le16(bytes + 4);
+    if(reserved != PVR_CHUNK_SCENE_HIERARCHY_RESERVED) {
         errno = EILSEQ;
         return -1;
     }
@@ -149,8 +150,8 @@ int pvr_chunk_scene_hierarchy_open(
     node_bytes = (size_t)node_count * node_stride;
     if(node_bytes !=
            file_bytes - PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES ||
-       read_le32(bytes + 20) != crc32_bytes(
-           bytes + PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES, node_bytes)) {
+       PVR_ASSET_INVALID(read_le32(bytes + 20) != crc32_bytes(
+           bytes + PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES, node_bytes))) {
         errno = EILSEQ;
         return -1;
     }
@@ -168,7 +169,7 @@ int pvr_chunk_scene_hierarchy_open(
     parsed.nodes = bytes + PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES;
     parsed.node_count = node_count;
     parsed.node_stride = node_stride;
-    parsed.version = version;
+    parsed.reserved = reserved;
     *view = parsed;
     return 0;
 }
@@ -184,7 +185,8 @@ int pvr_chunk_scene_hierarchy_node_get(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_scene_hierarchy_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_scene_hierarchy_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(index >= checked.node_count) {
         errno = ENOENT;
@@ -212,7 +214,8 @@ static int hierarchy_bind(
         errno = EINVAL;
         return -1;
     }
-    if(pvr_chunk_scene_hierarchy_open(view->data, view->size, &checked) < 0)
+    if(PVR_RECHECK(view, &checked,
+           pvr_chunk_scene_hierarchy_open(view->data, view->size, &checked)) < 0)
         return -1;
     if(checked.node_count && !nodes) {
         errno = EINVAL;

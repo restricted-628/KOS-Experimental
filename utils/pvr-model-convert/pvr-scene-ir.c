@@ -283,7 +283,7 @@ int pvr_scene_ir_serialize_morph_animation(
         return -1;
     }
     store_le32(bytes + 0, PVR_CHUNK_MORPH_ANIMATION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_MORPH_ANIMATION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_MORPH_ANIMATION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_MORPH_ANIMATION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)animation->binding_count);
@@ -394,7 +394,7 @@ int pvr_scene_ir_serialize_animation_catalog(
         return -1;
     }
     store_le32(bytes, PVR_CHUNK_ANIMATION_CATALOG_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_ANIMATION_CATALOG_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_ANIMATION_CATALOG_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)clip_count);
@@ -518,7 +518,7 @@ int pvr_scene_ir_serialize_volumes(
     }
 
     store_le32(bytes, PVR_CHUNK_VOLUME_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_VOLUME_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_VOLUME_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)record_count);
@@ -1268,7 +1268,7 @@ int pvr_scene_ir_serialize_hierarchy(const pvr_scene_ir_t *scene,
     }
 
     store_le32(bytes, PVR_CHUNK_SCENE_HIERARCHY_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_SCENE_HIERARCHY_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_SCENE_HIERARCHY_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_SCENE_HIERARCHY_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)scene->node_count);
@@ -1387,7 +1387,7 @@ int pvr_scene_ir_serialize_general_skin(
     }
 
     store_le32(bytes, PVR_CHUNK_SKIN_GENERAL_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_SKIN_GENERAL_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_SKIN_GENERAL_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)skin->span_count);
@@ -1539,7 +1539,7 @@ int pvr_scene_ir_serialize_shapes(
     }
 
     store_le32(bytes, PVR_CHUNK_SHAPE_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_SHAPE_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_SHAPE_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)shapes->target_count);
@@ -1954,7 +1954,7 @@ int pvr_scene_ir_serialize_animation(
     }
 
     store_le32(bytes, PVR_CHUNK_ANIMATION_SECTION_MAGIC);
-    store_le16(bytes + 4, PVR_CHUNK_ANIMATION_SECTION_VERSION);
+    store_le16(bytes + 4, PVR_CHUNK_ANIMATION_SECTION_RESERVED);
     store_le16(bytes + 6, PVR_CHUNK_ANIMATION_SECTION_HEADER_BYTES);
     store_le32(bytes + 8, (uint32_t)file_bytes);
     store_le32(bytes + 12, (uint32_t)source->transform_count);
