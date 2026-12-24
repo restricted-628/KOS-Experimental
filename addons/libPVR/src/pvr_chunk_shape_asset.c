@@ -117,12 +117,12 @@ int pvr_chunk_shape_section_open(
     }
     if(size < PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SHAPE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SHAPE_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_SHAPE_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_SHAPE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_SHAPE_SECTION_TARGET_BYTES ||
        read_le16(bytes + 22) != PVR_CHUNK_SHAPE_SECTION_DELTA_BYTES ||
-       read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
-       read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED0_OFFSET)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED1_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

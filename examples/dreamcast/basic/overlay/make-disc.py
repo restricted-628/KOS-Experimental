@@ -28,7 +28,7 @@ out = args.output.resolve()
 out.mkdir(parents=True, exist_ok=False)
 root = out / 'files'
 root.mkdir()
-names = ('A.DCO', 'B.DCO', 'BADHEAD.DCO', 'BADHASH.DCO')
+names = ('A.DCO', 'B.DCO', 'BADHEAD.DCO', 'BADID.DCO')
 for name in names:
     shutil.copyfile(binary.parent / name, root / name)
 subprocess.run([str(scramble), str(binary), str(root / '1ST_READ.BIN')], check=True)

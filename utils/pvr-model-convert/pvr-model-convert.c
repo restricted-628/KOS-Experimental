@@ -5535,9 +5535,8 @@ static int build_asset_blob(const output_streams_t *streams,
 
         preferences.frameInfo.blockSizeID = LZ4F_max64KB;
         preferences.frameInfo.blockMode = LZ4F_blockIndependent;
-        preferences.frameInfo.contentChecksumFlag =
-            LZ4F_contentChecksumEnabled;
-        preferences.frameInfo.blockChecksumFlag = LZ4F_blockChecksumEnabled;
+        /* The host reopens the asset and verifies its decoded section CRC.
+           Leave optional Frame checksums out of the deployed stream. */
         preferences.frameInfo.contentSize = vertex_bytes;
         preferences.autoFlush = 1;
         preferences.favorDecSpeed = 1;
@@ -5939,9 +5938,8 @@ static int chunk_host_section_add(chunk_host_section_t *sections,
 
         preferences.frameInfo.blockSizeID = LZ4F_max64KB;
         preferences.frameInfo.blockMode = LZ4F_blockIndependent;
-        preferences.frameInfo.contentChecksumFlag =
-            LZ4F_contentChecksumEnabled;
-        preferences.frameInfo.blockChecksumFlag = LZ4F_blockChecksumEnabled;
+        /* The host reopens the asset and verifies its decoded section CRC.
+           Leave optional Frame checksums out of the deployed stream. */
         preferences.frameInfo.contentSize = decoded_bytes;
         preferences.autoFlush = 1;
         preferences.favorDecSpeed = 1;

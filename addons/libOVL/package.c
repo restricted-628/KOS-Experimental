@@ -40,10 +40,10 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     p->compact = !memcmp(h + 4, "PK", 2);
     if(memcmp(h, "DCo@", 4) || (!p->compact && memcmp(h + 4, "EL", 2)) ||
        h[6] != OVL_HEADER_BYTES || h[7] ||
-       (KOS_ASSET_CHECKS && little_endian(h + 8)) ||
        little_endian(h + 28) != expected_profile ||
        little_endian(h + 44) != OVL_DESCRIPTOR_BYTES)
         return invalid();
+    p->member_id = little_endian(h + 8);
     p->init_offset = little_endian(h + 48);
     p->init_count = little_endian(h + 52);
     p->fini_offset = little_endian(h + 56);
@@ -102,7 +102,7 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
         s->memory_bytes = little_endian(d + 8);
         s->file_offset = little_endian(d + 12);
         s->permissions = little_endian(d + 16);
-        /* Scatter and VM preparation happen before the digest is known. */
+        /* Bound actual scatter and VM preparation even for packed input. */
         if(!s->memory_bytes || s->file_bytes > s->memory_bytes ||
            s->memory_offset > p->slot_bytes ||
            s->memory_bytes > p->slot_bytes - s->memory_offset ||

@@ -133,17 +133,15 @@ static void vm_runtime_tests(void) {
     assert(ovl_load(slot, "/cd/member.dco", &trusted, &result) < 0 && errno == ENOEXEC);
     assert(slot->active && slot->generation == 1 && !unloads && !slot->load);
     image[28] = OVL_PROFILE_VM;
-    for(unsigned fault = 0; fault < 3; ++fault) {
+    for(unsigned fault = 0; fault < 2; ++fault) {
         reset_io();
         if(fault == 0) fail_at = 129;
-        if(fault == 1) image[image_bytes - 1] ^= 1;
-        if(fault == 2) close_error = ENOSPC;
+        if(fault == 1) close_error = ENOSPC;
         int published_before = vm_publishes;
         assert(ovl_load(slot, "/cd/member.dco", &trusted, &result) < 0);
         assert(!result.image_admitted && !slot->active && !slot->cleanup_pending);
         assert(!slot->load && !slot->region->data && closes == 1 && unloads == 1);
         assert(!loads && vm_publishes == published_before);
-        if(fault == 1) image[image_bytes - 1] ^= 1;
         reset_io();
         assert(!ovl_load(slot, "/cd/member.dco", &trusted, &result));
     }

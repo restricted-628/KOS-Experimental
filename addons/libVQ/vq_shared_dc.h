@@ -17,8 +17,8 @@ typedef struct {
     uint32_t format;
 } vq_shared_dc_view_t;
 
-/* Scene-thread API. Validate and copy once; no CPU asset loan survives
- * open. The result owns one VRAM allocation, not one per view.
+/* Scene-thread API. Open copies the prevalidated group once into one VRAM
+ * allocation. The caller can release the CPU copy after open returns.
  * All errors are negative errno. Start with a NULL handle. */
 int vq_shared_dc_open(vq_shared_dc_t **group, const vq_shared_t *asset);
 

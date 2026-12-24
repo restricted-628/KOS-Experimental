@@ -198,13 +198,13 @@ static int check_header(const uint8_t *bytes, size_t size,
 
     if(size < PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_TEXTURE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_TEXTURE_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_TEXTURE_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_TEXTURE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 16) != PVR_CHUNK_TEXTURE_SECTION_ENTRY_BYTES ||
-       read_le16(bytes + 18) ||
-       memcmp(bytes + HEADER_RESERVED_OFFSET,
+       PVR_ASSET_INVALID(read_le16(bytes + 18)) ||
+       PVR_ASSET_INVALID(memcmp(bytes + HEADER_RESERVED_OFFSET,
               (const uint8_t[HEADER_CRC_OFFSET - HEADER_RESERVED_OFFSET]){0},
-              HEADER_CRC_OFFSET - HEADER_RESERVED_OFFSET) ||
+              HEADER_CRC_OFFSET - HEADER_RESERVED_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

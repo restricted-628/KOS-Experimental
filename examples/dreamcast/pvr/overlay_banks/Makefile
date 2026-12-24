@@ -8,7 +8,7 @@ endif
 CONVERT = $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert
 HOST_CC ?= cc
 .PHONY: all clean
-BANKS = a.bin b.bin bad.bin indexed.bin
+BANKS = a.bin b.bin indexed.bin
 all: $(TARGET) $(BANKS)
 include $(KOS_BASE)/Makefile.rules
 

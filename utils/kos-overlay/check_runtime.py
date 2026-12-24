@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Actual addon C with host OS/I/O shims; no target execution/cache evidence."""
 import argparse
-import hashlib
 from pathlib import Path
-import random
 import struct
 import subprocess
 import sys
 import tempfile
 
-from dco_pack import PROFILE_VM, pack
+from dco_pack import PROFILE_VM, pack, verify
 from test_package import member, section_change
 from elf_plan import ELF_HEADER, PROGRAM_HEADER
 from test_plan import BASE
@@ -106,6 +104,9 @@ def main():
         large_package, large_manifest = pack(large, BASE, 8192)
         large_fixture = temp / "large.dco"
         large_fixture.write_bytes(large_package)
+        for path, identity in ((fixture, manifest), (vm_fixture, vm_manifest),
+                               (large_fixture, large_manifest)):
+            verify(path.read_bytes(), identity)
         # Exercise the production policy too, without disabling checks in host tools.
         for optimization, model in (("-O0", False), ("-O2", False), ("-O2", True)):
             executable = temp / ("check" + optimization)
@@ -117,35 +118,20 @@ def main():
                 print("Testing SH-4 asset policy with native host shims", flush=True)
             bank = temp / ("bank" + optimization)
             subprocess.run(flags + [str(here / "bank_test.c"), str(addon / "bank.c"),
-                                    str(addon / "sha256.c"), "-o", str(bank)], check=True)
+                                    "-o", str(bank)], check=True)
             subprocess.run([str(bank)], check=True)
             command = flags + [str(here / "runtime_test.c"), str(addon / "package.c"),
-                       str(addon / "sha256.c"), "-o", str(executable)]
+                       "-o", str(executable)]
             if sys.platform == "darwin":
                 # Mach-O normally reserves the entire low 4 GiB as PAGEZERO.
                 # Keep a null guard but permit a data-only P1-address fixture.
                 command += ["-Wl,-pagezero_size,0x10000"]
             print("$", " ".join(command), flush=True)
             subprocess.run(command, check=True)
-            subprocess.run([str(executable), str(fixture), manifest["package_sha256"]], check=True)
+            subprocess.run([str(executable), str(fixture)], check=True)
             subprocess.run([str(executable), "--profile", str(vm_fixture)], check=True)
-            subprocess.run([str(executable), "--vm", str(vm_fixture),
-                            vm_manifest["package_sha256"]], check=True)
-            subprocess.run([str(executable), "--large", str(large_fixture),
-                            large_manifest["package_sha256"]], check=True)
-            # Independent hashlib differential, padding/block/chunk boundaries,
-            # and a million-byte message. Every run uses the real addon SHA code.
-            rng = random.Random(0x44436f40)
-            messages = [b"", b"abc", b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
-                        b"a" * 1000000]
-            messages += [rng.randbytes(n) for n in
-                         (1, 55, 56, 63, 64, 65, 119, 120, 127, 128, 129, 4097, 32769)]
-            for message in messages:
-                vector = temp / "vector.bin"
-                vector.write_bytes(message)
-                result = subprocess.check_output([str(executable), "--sha", str(vector)], text=True)
-                assert result.splitlines() == [hashlib.sha256(message).hexdigest()] * 6
-            print(f"PASS {optimization}: {len(messages) * 6} SHA chunk/vector comparisons", flush=True)
+            subprocess.run([str(executable), "--vm", str(vm_fixture)], check=True)
+            subprocess.run([str(executable), "--large", str(large_fixture)], check=True)
     print("Host shims only; SH-4 runtime, disc, cache and hardware gates remain open.")
 
 

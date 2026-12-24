@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <lz4frame.h>
+#include <kos/asset_checks.h>
 #include <kos/pvr_chunk_asset_lz4.h>
 
 /* Exercise the real service loop with an observable scheduler double. The
@@ -98,7 +99,7 @@ static void allocation_test(bool linked, size_t size, size_t budget) {
     state = pvr_chunk_asset_lz4_state_create(&section, output + 1, size, NULL);
     assert(state);
     creation_calls = test_alloc_calls;
-    assert(creation_calls == 4); /* wrapper, context, input and output scratch */
+    assert(creation_calls == (KOS_ASSET_CHECKS ? 4u : 2u));
     for(size_t i = 0; i < size + 2; ++i)
         assert(output[i] == 0xa5);
     assert(pvr_chunk_asset_lz4_state_get_progress(state, &progress) == 0);
@@ -368,7 +369,8 @@ static void dictionary_test(bool linked, bool shared) {
     assert(pvr_chunk_asset_lz4_get_requirements(&section, &dict, &requirements) == 0);
     assert(requirements.dictionary_bytes == sizeof(dictionary_bytes));
     assert(requirements.independent_blocks == !linked);
-    assert(requirements.scratch_bytes == 131076u + (linked ? 131072u : 0));
+    assert(requirements.scratch_bytes == (KOS_ASSET_CHECKS ? 131076u + (linked ? 131072u : 0) :
+                                          65536u + (linked ? 65536u : 0)));
     pvr_chunk_asset_lz4_limits_t limits = {
         requirements.block_bytes, requirements.scratch_bytes, !linked
     };
@@ -573,7 +575,54 @@ static void requirements_error_test(void) {
 #include "block-cases.h"
 #include "workspace-cases.h"
 
+/* Exercise the Dreamcast descriptor path against the same pinned codec.
+   Damaging only hashes must leave the exact output and decode bounds intact. */
+static void packed_frames(void) {
+    for(unsigned linked = 0; linked < 2; ++linked) {
+        pvr_chunk_asset_section_t section = fixture(sizeof(plain), linked);
+        size_t n = LZ4F_headerSize(encoded, section.stored_bytes);
+        assert(!LZ4F_isError(n));
+        encoded[n - 1] ^= 1;
+        encoded[n + 4 + (frame_read32(encoded + n) & 0x7fffffff)] ^= 1;
+        encoded[section.stored_bytes - 1] ^= 1;
+        section.decoded_crc32 ^= 1;
+        memset(output, 0, sizeof(output));
+        assert(!pvr_chunk_asset_lz4_decode_direct(&section, output, sizeof(plain), NULL));
+        assert(!memcmp(output, plain, sizeof(plain)));
+        memset(output, 0, sizeof(output));
+        assert(!pvr_chunk_asset_lz4_decode(&section, output, sizeof(plain), NULL));
+        assert(!memcmp(output, plain, sizeof(plain)));
+        --section.stored_bytes;
+        assert(pvr_chunk_asset_lz4_decode_direct(&section, output, sizeof(plain), NULL) < 0);
+        assert(pvr_chunk_asset_lz4_decode(&section, output, sizeof(plain), NULL) < 0);
+        for(size_t i = 1; i < n; ++i) {
+            section.stored_bytes = i;
+            assert(pvr_chunk_asset_lz4_decode(&section, output, sizeof(plain), NULL) < 0);
+        }
+        pvr_chunk_asset_lz4_limits_t limit = {65536, 65535, 0};
+        section = fixture(sizeof(plain), linked);
+        assert(!pvr_chunk_asset_lz4_state_create_with_limits(
+            &section, output, sizeof(plain), NULL, &limit) && errno == EFBIG);
+        limit.max_scratch_bytes = 65536;
+        limit.require_independent_blocks = 1;
+        if(linked)
+            assert(!pvr_chunk_asset_lz4_state_create_with_limits(
+                &section, output, sizeof(plain), NULL, &limit) && errno == EFBIG);
+        dictionary_test(linked, false);
+        dictionary_test(linked, true);
+        allocation_test(linked, sizeof(plain), 127);
+    }
+    assert(!test_alloc_live);
+    puts("PASS modeled SH-4 Frame decode without asset checksums");
+}
+
 int main(void) {
+    if(!KOS_ASSET_CHECKS) {
+        packed_frames();
+        frame_cases_test();
+        workspace_cases();
+        return 0;
+    }
     workspace_cases();
     block_cases();
     allocation_test(false, 100, 7);

@@ -50,6 +50,9 @@ def main():
                  "-T", here / "fixture.ld", temp / "member.o", "-o", temp / member["elf"]])
         run(tool + ["package", manifest, temp / "package"])
         run(tool + ["package", manifest, temp / "repeat"])
+        run(tool + ["verify", manifest, temp / "package"])
+        run(tool + ["package", manifest, temp / "compact", "--compact"])
+        run(tool + ["verify", manifest, temp / "compact", "--compact"])
         for artifact in (temp / "package").iterdir():
             assert artifact.read_bytes() == (temp / "repeat" / artifact.name).read_bytes()
         run(tool + ["package", manifest, temp / "package"], fail=True)

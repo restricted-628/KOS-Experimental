@@ -37,7 +37,7 @@ the providers. Build metadata retains compiler/commands and artifact hashes.
 - Wrong table with matching ASID, wrong hardware ASID and translation-disabled
   acquire refusals preserve outputs. These run only without live translated users;
   the correct context is restored before execution. This is not unsafe-resume testing.
-- Malformed header preserves the admitted generation; bad digest closes admission.
+- A malformed header or wrong member ID preserves the admitted generation.
   Linker `--wrap` hooks inject a pre-begin refusal and a failure after an actual
   VM write. Actual Kernel abort/retire operations then exercise retained cleanup,
   blocked load/destroy, retry and single unloaded notification. These synthetic

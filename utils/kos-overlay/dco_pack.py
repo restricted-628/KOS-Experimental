@@ -205,9 +205,9 @@ def validate_package(package):
     """Check serialized loader inputs, including images embedded in resource banks."""
     require(HEADER.size <= len(package) <= INT32_MAX, "invalid package size")
     h = HEADER.unpack_from(package)
-    magic, layout, width, flags, count, base, size, entry, profile, start, length, total, stride, hooks = h
+    magic, layout, width, _member_id, count, base, size, entry, profile, start, length, total, stride, hooks = h
     require(magic == b"DCo@" and layout in (b"EL", b"PK") and width == HEADER.size and
-            not flags and 1 <= count <= MAX_SEGMENTS and stride == DESCRIPTOR.size and
+            1 <= count <= MAX_SEGMENTS and stride == DESCRIPTOR.size and
             start == width + count * stride and start + length == total == len(package) and
             length >= (2 if layout == b"PK" else ELF_HEADER.size), "invalid package header")
     page = slot_granule(base, size, profile)
@@ -257,7 +257,7 @@ def validate_package(package):
     return h
 
 
-def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
+def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False, member_id=0):
     plan = static_c_plan(image, base, size, profile, imports)
     segments = plan["segments"]
     elf_offset = HEADER.size + len(segments) * DESCRIPTOR.size
@@ -274,14 +274,15 @@ def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
     total = elf_offset + len(payload)
     require(total <= INT32_MAX, "package exceeds supported source length")
     layout = "PK" if compact else "EL"
-    header = HEADER.pack(b"DCo@", layout.encode(), HEADER.size, 0, len(segments), base, size,
+    require(type(member_id) is int and 0 <= member_id <= 0xffffffff, "bad member ID")
+    header = HEADER.pack(b"DCo@", layout.encode(), HEADER.size, member_id, len(segments), base, size,
                          plan["entry_offset"], profile, elf_offset, len(payload), total,
                          DESCRIPTOR.size, struct.pack("<4I", *plan["lifecycle"]))
     descriptors = encode_segments(segments)
     package = header + descriptors + bytes(payload)
     validate_package(package)
     manifest = {"schema": "kos-overlay-package", "layout": layout,
-                "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
+                "member_id": member_id, "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
                 "elf_bytes": len(image), "elf_sha256": plan["image_sha256"],
                 "execution_base": base, "slot_bytes": size,
                 "entry_offset": plan["entry_offset"], "abi_profile": profile}
@@ -302,7 +303,7 @@ def verify(package, expected, original=None):
     compact = h[1] == b"PK"
     require(not compact or original is not None, "compact verification requires the original ELF")
     rebuilt, manifest = pack(original if compact else package[h[9]:], h[5], h[6], h[8],
-                             expected.get("imports"), compact=compact)
+                             expected.get("imports"), compact=compact, member_id=expected.get("member_id"))
     require(rebuilt == package, "package metadata disagrees with admitted ELF")
     require(manifest == expected, "expected manifest disagrees with package")
     return manifest
@@ -319,6 +320,7 @@ def main():
     make.add_argument("--slot-size", type=integer, required=True)
     make.add_argument("--profile", choices=("p1", "vm"), default="p1",
                       help="explicit execution profile; vm requires 4 KiB layout")
+    make.add_argument("--member-id", type=integer, default=0)
     make.add_argument("--compact", action="store_true")
     check = commands.add_parser("verify")
     check.add_argument("--elf", type=Path, help="original ELF for compact verification")
@@ -329,8 +331,8 @@ def main():
         if args.command == "pack":
             image = args.image.read_bytes()
             package, manifest = pack(image, args.slot_base, args.slot_size,
-                                     PROFILE_P1 if args.profile == "p1" else PROFILE_VM, compact=args.compact)
-            verify(package, manifest, image)
+                                     PROFILE_P1 if args.profile == "p1" else PROFILE_VM,
+                                     compact=args.compact, member_id=args.member_id)
             require(args.package.resolve() != args.manifest.resolve(), "outputs must differ")
             require(not args.package.exists() and not args.manifest.exists(),
                     "output already exists (choose fresh paths)")
@@ -338,6 +340,7 @@ def main():
             # A failed second write can leave the package; never publish a partial pair.
             with args.package.open("xb") as output:
                 output.write(package)
+            verify(args.package.read_bytes(), manifest, image)
             with args.manifest.open("x") as output:
                 json.dump(manifest, output, sort_keys=True, indent=2)
                 output.write("\n")

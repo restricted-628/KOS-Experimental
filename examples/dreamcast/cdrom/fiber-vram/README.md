@@ -11,8 +11,9 @@ buffer is allocated by the example.
 
 Run `make` here in your configured Dreamcast KOS
 environment. The host C compiler (`HOST_CC`, default `cc`) builds a small
-generator that creates `texture.bin`. Put this file at the root of your test
-ISO as `/texture.bin`, alongside the executable packaged with your usual
+generator that creates `texture.bin`. Every default build verifies the staged
+pixels and exact length on the host. Run `make verify` to repeat this check.
+Put this file at the root of your test ISO as `/texture.bin`, alongside the executable packaged with your usual
 homebrew boot-image tooling. Use a real mounted data image: launching the ELF
 with an empty virtual drive is not a successful test.
 
@@ -27,8 +28,8 @@ engine. The default filesystem and payload paths are direct, not BIOS.
 
 ## Ownership sequence
 
-1. Allocate the texture and two 128-byte guard surfaces in the movable heap.
-   Borrow all three with `pvr_texture_heap_begin_write`. Keep the returned
+1. Allocate the texture in the movable heap. Reserve a write with
+   `pvr_texture_heap_begin_write`. Keep the returned
    texture-memory aperture. The other aperture has a different byte layout.
 2. Submit `fiber_disc_read_dma` into the aligned texture destination.
    No rendering, uploads, or other DMA may touch this allocation yet. This is
@@ -37,9 +38,9 @@ engine. The default filesystem and payload paths are direct, not BIOS.
    `fiber_disc_await` parks only that fiber. Do not replace it with
    `cdrom_request_wait`, which would block the owning OS thread.
 4. Await returns only after the underlying request and callback retire. Check
-   the terminal state and byte count; destroy the read and adapter. Verify all
-   texture words against the generated pattern and check both guards.
-5. Commit the verified write, or abort after retirement on failure. Submit
+   the terminal state and byte counts, then destroy the read and adapter.
+   The CPU never reads the texture back from VRAM.
+5. Commit the write, or abort after retirement on failure. Submit
    180 frames and retire each tracked scene at COMPLETE, then wait for
    `pvr_wait_render_done` before freeing the texture. A final
    `pvr_wait_ready` alone is not a last-frame texture-lifetime fence.
@@ -54,8 +55,7 @@ flushes; the driver handles the transport, not a blanket memory clobber.
 
 ## Validation gates
 
-`FIBER-VRAM: bytes/guards PASS` confirms the transfer contents; final
-`FIBER-VRAM: PASS` additionally requires rendering completion and no recorded
+`FIBER-VRAM: PASS` requires an exact transfer, rendering completion and no recorded
 PVR pipeline fault. Check the visible quadrant pattern too: completion alone
 does not prove correct texture sampling or display output.
 
@@ -64,11 +64,3 @@ timeouts, callback retirement and sibling scheduling with simulated transport.
 Those tests do not prove VRAM bus behavior. Live-media emulator execution and
 physical Dreamcast execution are separate gates; physical hardware testing is
 still required. This is a correctness/lifetime example, not a throughput claim.
-
-On 2026-09-23, SH-4 GCC 16.2 built/linked the example with `-Werror`.
-Apple Clang (including ASan/UBSan) and GCC 14 generated identical texture bytes.
-A generated Mode-1 CUE/ISO boot image passed the full 32 KiB readback, guards,
-and render-completion checks in Flycast interpreter and dynarec modes.
-Corrupted-pixel and missing-file images were rejected without rendering in
-both modes. No framebuffer capture or physical hardware validation was
-performed.

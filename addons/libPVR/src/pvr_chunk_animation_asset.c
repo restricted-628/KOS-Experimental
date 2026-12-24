@@ -398,8 +398,8 @@ int pvr_chunk_animation_section_open(
        read_le16(bytes + 24) !=
            PVR_CHUNK_ANIMATION_SECTION_TRANSFORM_BYTES ||
        read_le16(bytes + 26) != PVR_CHUNK_ANIMATION_SECTION_TRACK_BYTES ||
-       read_le16(bytes + 30) ||
-       read_le32(bytes + HEADER_RESERVED_OFFSET) ||
+       PVR_ASSET_INVALID(read_le16(bytes + 30)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
@@ -407,7 +407,7 @@ int pvr_chunk_animation_section_open(
     }
 
     reserved = read_le16(bytes + 4);
-    if(reserved != PVR_CHUNK_ANIMATION_SECTION_RESERVED) {
+    if(PVR_ASSET_INVALID(reserved != PVR_CHUNK_ANIMATION_SECTION_RESERVED)) {
         errno = EILSEQ;
         return -1;
     }

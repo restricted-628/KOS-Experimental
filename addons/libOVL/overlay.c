@@ -19,7 +19,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "package.h"
-#include "sha256.h"
 
 struct ovl_slot {
     mutex_t mutex;
@@ -161,13 +160,13 @@ static int claim(ovl_slot_t *slot, bool load) {
 }
 
 /* Stable SH-4 debugger rendezvous. Break at the first instruction so
-   r4/r5/r6 contain the base, resident digest pointer and load flag. */
+   r4/r5/r6 contain the base, member number and load flag. */
 #if defined(__GNUC__) && !defined(__clang__)
 __attribute__((noipa))
 #endif
 __attribute__((noinline, used))
-void ovl_debug_event(void *base, const uint8_t *digest, int loaded) {
-    __asm__ volatile("" : : "r"(base), "r"(digest), "r"(loaded));
+void ovl_debug_event(void *base, uint32_t member_id, int loaded) {
+    __asm__ volatile("" : : "r"(base), "r"(member_id), "r"(loaded));
 }
 
 static void notify(ovl_slot_t *slot, bool loaded) {
@@ -185,7 +184,7 @@ static bool copy_hooks(const ovl_package_t *p, uint32_t *out, const void *base,
         uint32_t address = out[i];
         uint32_t relative = address - p->base;
         if(relative >= p->slot_bytes || (address & 1)) return false;
-        /* The digest binds each typed target to the packaged image. */
+        /* The packer checked executable coverage. */
         if(!KOS_ASSET_CHECKS) continue;
         bool found = false;
         for(uint32_t j = 0; j < p->count; ++j) {
@@ -209,7 +208,7 @@ static void leave_image(ovl_slot_t *slot) {
     }
     free(slot->hooks);
     slot->hooks = NULL;
-    ovl_debug_event(slot->options.base, slot->identity.sha256, 0);
+    ovl_debug_event(slot->options.base, slot->identity.member_id, 0);
     notify(slot, false);
 }
 
@@ -353,9 +352,8 @@ static int load_image(ovl_slot_t *slot, const char *path, const uint8_t *memory,
     file_t fd = FILEHND_INVALID;
     uint8_t *staging = NULL;
     uint32_t *hooks = NULL;
-    uint8_t prefix[OVL_PREFIX_BYTES], digest[32];
+    uint8_t prefix[OVL_PREFIX_BYTES];
     ovl_package_t package;
-    ovl_sha256_t hash;
     struct stat status;
     bool destructive = false;
     if(path && fs_iso9660_get_backend() != FS_ISO9660_BACKEND_DIRECT) {
@@ -385,8 +383,15 @@ static int load_image(ovl_slot_t *slot, const char *path, const uint8_t *memory,
     if(read_exact(fd, &memory, prefix, OVL_HEADER_BYTES) < 0 ||
        ovl_package_header_profile(prefix, (uint32_t)(uintptr_t)slot->options.base,
                           slot->options.bytes, wanted.package_bytes,
-                          slot->translated ? OVL_PROFILE_VM : OVL_PROFILE_P1, &package) < 0 ||
-       read_exact(fd, &memory, prefix + OVL_HEADER_BYTES,
+                          slot->translated ? OVL_PROFILE_VM : OVL_PROFILE_P1, &package) < 0) {
+        code = errno;
+        goto cleanup;
+    }
+    if(package.member_id != wanted.member_id) {
+        code = ENOEXEC;
+        goto cleanup;
+    }
+    if(read_exact(fd, &memory, prefix + OVL_HEADER_BYTES,
                   package.count * OVL_DESCRIPTOR_BYTES) < 0 ||
        ovl_package_segments(prefix + OVL_HEADER_BYTES, &package) < 0) {
         code = errno;
@@ -417,16 +422,13 @@ static int load_image(ovl_slot_t *slot, const char *path, const uint8_t *memory,
         code = errno;
         goto cleanup;
     }
-    ovl_sha256_init(&hash);
-    ovl_sha256_update(&hash, prefix, package.elf_offset);
     for(uint32_t offset = 0; offset < package.elf_bytes;) {
         size_t bytes = package.elf_bytes - offset;
         /* Resident packages need one scatter pass. Only file reads use the
-           bounded staging buffer. Both paths hash the entire payload. */
+           bounded staging buffer. */
         if(path && bytes > OVL_STAGING_BYTES) bytes = OVL_STAGING_BYTES;
         const uint8_t *chunk = memory ? memory + offset : staging;
         if(path && read_exact(fd, &memory, staging, bytes) < 0) { code = errno; goto cleanup; }
-        ovl_sha256_update(&hash, chunk, bytes);
         if(slot->translated) {
             if(scatter_vm(slot, &package, offset, chunk, bytes) < 0) {
                 code = errno;
@@ -435,11 +437,6 @@ static int load_image(ovl_slot_t *slot, const char *path, const uint8_t *memory,
         }
         else ovl_package_scatter(&package, slot->options.base, offset, chunk, bytes);
         offset += bytes;
-    }
-    ovl_sha256_final(&hash, digest);
-    if(memcmp(digest, wanted.sha256, sizeof(digest))) {
-        code = ENOEXEC;
-        goto cleanup;
     }
     if(slot->translated) {
         for(uint32_t i = 0; i < package.count; ++i) {
@@ -477,7 +474,7 @@ cleanup:
             icache_sync_range((uintptr_t)slot->options.base, slot->options.bytes);
         slot->hooks = hooks;
         slot->fini_count = package.fini_count;
-        ovl_debug_event(slot->options.base, wanted.sha256, 1);
+        ovl_debug_event(slot->options.base, wanted.member_id, 1);
         for(uint32_t i = 0; i < package.init_count; ++i) {
             uintptr_t target = hooks[package.fini_count + i];
             ((void (*)(void))target)();

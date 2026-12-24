@@ -31,13 +31,13 @@ static int bind_views(vq_shared_dc_t *g, pvr_ptr_t storage,
     return 0;
 }
 
-static int open_group(vq_shared_dc_t **out, const vq_shared_t *asset, bool check) {
+int vq_shared_dc_open(vq_shared_dc_t **out, const vq_shared_t *asset) {
     if (!out || *out || !asset || !asset->data || !asset->views ||
         asset->count > (SIZE_MAX - sizeof(vq_shared_dc_t)) / sizeof(vq_shared_dc_view_t) ||
         asset->bytes > SIZE_MAX - asset->min_vram_offset)
         return -EINVAL;
     int rc;
-    if (check && (rc = vq_shared_validate(asset)) != 0)
+    if (KOS_ASSET_CHECKS && (rc = vq_shared_validate(asset)) != 0)
         return rc;
     vq_shared_dc_t *g = calloc(1, sizeof(*g) + asset->count * sizeof(*g->views));
     if (!g)
@@ -69,12 +69,8 @@ static int open_group(vq_shared_dc_t **out, const vq_shared_t *asset, bool check
     }
 }
 
-int vq_shared_dc_open(vq_shared_dc_t **out, const vq_shared_t *asset) {
-    return open_group(out, asset, true);
-}
-
 int vq_shared_dc_open_packed(vq_shared_dc_t **out, const vq_shared_t *asset) {
-    return open_group(out, asset, KOS_ASSET_CHECKS);
+    return vq_shared_dc_open(out, asset);
 }
 
 int vq_shared_dc_sample(vq_shared_dc_t *g, size_t index, vq_shared_dc_view_t *view) {

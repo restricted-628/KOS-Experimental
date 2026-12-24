@@ -21,7 +21,7 @@ typedef struct pvr_bank_texture {
     const pvr_bank_layout_t *layout;
     pvr_texture_handle_t handle;
     pvr_texture_write_t write;
-    uint8_t digest[32];
+    const void *texture_key;
     uint32_t id, encoded;
     size_t references;
     bool compressed, ready, pinned, tracked;

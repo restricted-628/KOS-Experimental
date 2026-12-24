@@ -508,11 +508,11 @@ static int section_parse(const void *data, size_t size,
     COUNT_SCAN(0, 1);
     if(size < PVR_CHUNK_CACHE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_CACHE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_CACHE_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_CACHE_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_CACHE_SECTION_HEADER_BYTES ||
        read_le32(bytes + 8) != size ||
        read_le16(bytes + HEADER_FLAGS_OFFSET) ||
-       !bytes_are_zero(bytes + HEADER_RESERVED_OFFSET, 36u) ||
+       PVR_ASSET_INVALID(!bytes_are_zero(bytes + HEADER_RESERVED_OFFSET, 36u)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
@@ -1208,13 +1208,16 @@ static int serialize_cache(
     for(index = 0; index < user_words; ++index)
         write_le16(bytes + layout.user_offset + index * 2u,
                    user_data[index]);
-    write_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET, crc32_bytes(
-        bytes + PVR_CHUNK_CACHE_SECTION_HEADER_BYTES,
-        layout.bytes - PVR_CHUNK_CACHE_SECTION_HEADER_BYTES));
-    write_le32(bytes + HEADER_CRC_OFFSET, crc32_bytes(bytes, HEADER_CRC_BYTES));
+    /* Target-local records keep the zeroed checksum slots. */
+    if(KOS_ASSET_CHECKS) {
+        write_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET, crc32_bytes(
+            bytes + PVR_CHUNK_CACHE_SECTION_HEADER_BYTES,
+            layout.bytes - PVR_CHUNK_CACHE_SECTION_HEADER_BYTES));
+        write_le32(bytes + HEADER_CRC_OFFSET, crc32_bytes(bytes, HEADER_CRC_BYTES));
+    }
     /* Re-admit the completed stream before exposing it. The parser therefore
        remains the single definition of valid CACH data. */
-    return pvr_chunk_cache_section_open(destination, layout.bytes, &checked);
+    return KOS_ASSET_CHECKS ? pvr_chunk_cache_section_open(destination, layout.bytes, &checked) : 0;
 }
 
 static int reject_serialization_overlap(

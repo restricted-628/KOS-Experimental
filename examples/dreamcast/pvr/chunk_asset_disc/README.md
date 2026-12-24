@@ -5,8 +5,8 @@ model asset:
 direct GD-DMA into system RAM, and direct GD-DMA into a caller-owned GAPS
 SRAM lease followed by timed G2-DMA into system RAM. It performs no BIOS
 filesystem payload reads and does not allocate a worker or fiber. Each path
-then decodes independent LZ4 blocks into final memory. The loader performs
-section CRC verification and complete model admission.
+then decodes independent LZ4 blocks into final memory. The host checks
+section CRCs and model contents during conversion.
 Decode time is reported separately from transport time.
 The generated fixture uses stable texture identifier 7 only to preserve the
 shared model's authored UV stream; this benchmark does not allocate or upload

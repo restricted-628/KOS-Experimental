@@ -11,5 +11,7 @@ test:
 	$(MAKE) -C ../../utils/lz4pack
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) -o seek-test
 	python3 test.py
+	$(CC) $(CFLAGS) $(CPPFLAGS) -D__sh__ $(filter-out %/xxhash.c,$(SOURCES)) -o seek-target-test
+	python3 test.py ./seek-target-test
 clean:
-	rm -f seek-test
+	rm -f seek-test seek-target-test

@@ -2,14 +2,17 @@
 #include "test_os.h"
 #include <kos/ovl_bank.h>
 #include <kos/asset_checks.h>
-#include "sha256.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 static unsigned char file[4096];
-static _Alignas(32) unsigned char vram[2080];
+static unsigned char *vram, *mapping;
+static size_t page, protected_bytes;
+static bool protect, full_span;
 static cdrom_request_t req;
 static size_t cursor;
 static int opens, releases, publishes, fail_release, delayed, fault;
@@ -40,6 +43,13 @@ int cdrom_request_cancel(cdrom_request_t *r) { assert(r == &req && r->data); ret
 int cdrom_request_get_status(cdrom_request_t *r, cdrom_request_status_t *s) {
     assert(r == &req && r->data);
     memcpy(r->data, file + cursor, r->bytes);
+    if(protect && r->data == vram) {
+        /* Revoke CPU access as soon as the simulated drive finishes.
+           The split case leaves the tail on a separate writable page. */
+        assert(!protected_bytes && r->bytes == (full_span ? 4096 : 2048));
+        protected_bytes = r->bytes == 4096 ? 2 * page : page;
+        assert(!mprotect(mapping, protected_bytes, PROT_NONE));
+    }
     *s = (cdrom_request_status_t){
         .state = running ? CDROM_REQUEST_RUNNING : CDROM_REQUEST_COMPLETE,
         .completed_bytes = r->bytes, .data_bytes = r->bytes,
@@ -58,6 +68,7 @@ static int reserve(void *ctx, const ovl_bank_catalog_t *c, const ovl_bank_asset_
     assert(!ctx && a == c->assets && !owned);
     *cookie = *dst = vram;
     *capacity = a->bytes;
+    if(protect && full_span) *capacity = sizeof(file);
     owned = true;
     return 0;
 }
@@ -67,8 +78,7 @@ static int copy(void *ctx, void *key, size_t offset, const void *src, size_t n) 
     return 0;
 }
 static int publish(void *ctx, void *key) {
-    assert(!ctx && owned && key == vram && !req.data && !memcmp(vram, file, 2050));
-    for(unsigned i = 2050; i < sizeof(vram); ++i) assert(vram[i] == 0xcc);
+    assert(!ctx && owned && key == vram && !req.data && protected_bytes);
     ++publishes;
     return 0;
 }
@@ -81,16 +91,19 @@ static int release(void *ctx, void *key) {
 }
 
 int main(void) {
-    ovl_bank_options_t opts = {.ram_limit = 16384, .verify_bytes = 37, .timeout_ms = 17,
+    ovl_bank_options_t opts = {.ram_limit = 16384, .timeout_ms = 17,
         .textures = {NULL, reserve, copy, publish, release}};
     ovl_bank_asset_t row = {.id = 7, .layout = 1, .kind = OVL_BANK_DATA, .span = 4096,
         .bytes = 2050, .encoded = 2050, .alignment = 32};
     memset(file, 0x5a, 2050);
-    memset(vram, 0xcc, sizeof(vram));
-    ovl_sha256_t sha;
-    ovl_sha256_init(&sha);
-    ovl_sha256_update(&sha, file, 2050);
-    ovl_sha256_final(&sha, row.sha256);
+    long pagesize = sysconf(_SC_PAGESIZE);
+    assert(pagesize >= 2048);
+    page = (size_t)pagesize;
+    mapping = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(mapping != MAP_FAILED);
+    vram = mapping + page - 2048;
+    memset(vram, 0xcc, sizeof(file));
     ovl_bank_catalog_t catalog = {&row, 1, 4096};
     ovl_bank_t *a = NULL, *b = NULL;
     ovl_bank_group_t group = {0};
@@ -128,19 +141,19 @@ int main(void) {
     fail_release = 1;
     assert(ovl_bank_retire(&b) < 0 && errno == EBUSY && owned && !opens);
     assert(!ovl_bank_retire(&b) && !b && !owned);
-    for(fault = 1; fault <= (KOS_ASSET_CHECKS ? 4 : 3); ++fault) {
-        file[0] ^= fault == 3;
-        file[4095] = fault == 4;
+    for(fault = 1; fault <= 2; ++fault) {
         assert(ovl_bank_prepare(&b, "/cd/b", &next, &opts) < 0);
-        assert(errno == (fault == 1 ? EIO : fault == 2 ? ETIMEDOUT : EILSEQ));
+        assert(errno == (fault == 1 ? EIO : ETIMEDOUT));
         assert(ovl_bank_activate(&group, b) < 0 && group.active == a);
         assert(!ovl_bank_retire(&b) && !publishes && !owned && !opens);
-        file[0] = 0x5a;
-        file[4095] = 0;
     }
     fault = 0;
-    if(!KOS_ASSET_CHECKS) file[4095] = 1; /* Unused sector padding. */
-    assert(!ovl_bank_prepare(&b, "/cd/b", &next, &opts) && publishes == 1);
+    protect = true;
+    file[4095] = 1; /* Unused sector padding. */
+    assert(!ovl_bank_prepare_async(&b, "/cd/b", &next, &opts));
+    assert(!ovl_bank_poll(b)); /* Submit the direct prefix. */
+    assert(!ovl_bank_poll(b)); /* Reap and submit the tail. */
+    assert(ovl_bank_poll(b) == 1 && publishes == 1);
     assert(!ovl_bank_activate(&group, b));
     assert(ovl_bank_retire(&a) < 0 && errno == EBUSY);
     assert(!ovl_bank_get(&held, 7, &view) && !memcmp(view.data, file, 2050));
@@ -149,6 +162,21 @@ int main(void) {
     --held.generation;
     assert(!ovl_bank_release(&held) && !ovl_bank_retire(&a));
     assert(!ovl_bank_deactivate(&group) && !ovl_bank_retire(&b));
-    assert(!opens && !owned && !req.data && releases == (KOS_ASSET_CHECKS ? 7 : 6));
-    puts("PASS bank preflight, split DMA, guards, short read, timeout, corruption and drain");
+    assert(!opens && !owned && !req.data && releases == 5);
+    assert(protected_bytes == page && !mprotect(mapping, page, PROT_READ | PROT_WRITE));
+    assert(!memcmp(vram, file, 2050));
+    for(unsigned i = 2050; i < sizeof(file); ++i) assert(vram[i] == 0xcc);
+
+    /* Also cover an allocation large enough for all sector padding. */
+    full_span = true;
+    protected_bytes = 0;
+    assert(!ovl_bank_prepare(&b, "/cd/b", &next, &opts));
+    ovl_bank_stats_t stats;
+    assert(!ovl_bank_get_stats(b, &stats) && stats.direct_bytes == 2050 &&
+           !stats.scratch_bytes && !stats.staged_bytes && stats.sectors == 2);
+    assert(publishes == 2 && !ovl_bank_retire(&b) && !opens && !owned);
+    assert(protected_bytes == 2 * page && !mprotect(mapping, 2 * page, PROT_READ));
+    assert(!memcmp(vram, file, sizeof(file)));
+    assert(!munmap(mapping, 2 * page));
+    puts("PASS bank preflight, split and full DMA without readback, guards, short read, timeout and drain");
 }

@@ -164,8 +164,11 @@ int pvr_chunk_layer_section_write(const pvr_chunk_layer_entry_t *entries,
             }
         }
     }
-    write32(p + 20, crc32(p + 32, bytes - 32));
-    write32(p + 28, crc32(p, 28));
+    /* Target-local records keep the zeroed checksum slots. */
+    if(KOS_ASSET_CHECKS) {
+        write32(p + 20, crc32(p + 32, bytes - 32));
+        write32(p + 28, crc32(p, 28));
+    }
     return 0;
 }
 
@@ -184,7 +187,7 @@ int pvr_chunk_layer_section_open(const void *data, size_t size,
     }
     if(size < 32 || (uintptr_t)data > UINTPTR_MAX - size ||
        read32(p) != PVR_CHUNK_LAYER_SECTION_MAGIC ||
-       read16(p + 4) != PVR_CHUNK_LAYER_SECTION_RESERVED || read16(p + 6) != 32 ||
+       PVR_ASSET_INVALID(read16(p + 4) != PVR_CHUNK_LAYER_SECTION_RESERVED) || read16(p + 6) != 32 ||
        read32(p + 8) != size || read16(p + 16) != 64 ||
        read16(p + 18) || read32(p + 24) ||
        PVR_ASSET_INVALID(read32(p + 28) != crc32(p, 28)))

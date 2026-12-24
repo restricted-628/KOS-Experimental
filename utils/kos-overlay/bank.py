@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 
 from dco_pack import validate_package
-from project import number, require, unique_pairs, write_new
+from project import number, require, unique_pairs, verify_files, write_new
 
 KINDS = {"data", "texture", "palette", "package"}
 
@@ -78,14 +78,21 @@ def build(rows, root, name):
             validate_package(payload)
         layout = number(row.get("layout", 0))
         require(row["kind"] != "texture" or layout, "missing texture layout")
-        digest = ",".join("0x%02x" % b for b in hashlib.sha256(data).digest())
+        # The SH linker coalesces equal texture markers across catalogs.
+        # Only a pointer is needed for sharing, never a readback from VRAM.
+        marker = "NULL"
+        if row["kind"] == "texture":
+            symbol = "ovl_texture_" + hashlib.sha256(data).hexdigest()
+            lines.extend([f"#ifndef {symbol}_defined", f"#define {symbol}_defined",
+                          f"unsigned char {symbol} __attribute__((weak));", "#endif"])
+            marker = "&" + symbol
         dep = "NULL"
         if deps:
             dep = f"{name}_deps_{key}"
             lines.append(f'static const uint32_t {dep}[] = {{{",".join(map(str, deps))}}};')
         entries.append(f'    {{{key}, {layout}, OVL_BANK_{row["kind"].upper()}, '
                        f'{len(blob)}, {span}, {length}, {size}, 32, '
-                       f'{int("lz4_bytes" in row)}, {{{digest}}}, {dep}, {len(deps)}}},')
+                       f'{int("lz4_bytes" in row)}, {marker}, {dep}, {len(deps)}}},')
         begin = len(blob)
         blob.extend(data)
         blob.extend(bytes(span - length))
@@ -99,11 +106,13 @@ def build(rows, root, name):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--verify", action="store_true", help="check an existing output directory")
     cli.add_argument("manifest", type=Path)
     cli.add_argument("output", type=Path)
     args = cli.parse_args()
     try:
         rows = json.loads(args.manifest.read_text(), object_pairs_hook=unique_pairs)
-        write_new(args.output, build(rows, args.manifest.parent, args.manifest.stem))
+        outputs = build(rows, args.manifest.parent, args.manifest.stem)
+        (verify_files if args.verify else write_new)(args.output, outputs)
     except (OSError, ValueError, TypeError) as error:
         cli.error(str(error))

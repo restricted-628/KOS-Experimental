@@ -23,7 +23,7 @@ typedef struct ovl_bank_asset {
     ovl_bank_kind_t kind;
     uint32_t offset, span, encoded, bytes, alignment;
     bool compressed;
-    uint8_t sha256[32];
+    const void *texture_key;     /**< Shared resident marker or NULL for private data. */
     const uint32_t *requires_ids;
     size_t required_count;
 } ovl_bank_asset_t;
@@ -36,7 +36,8 @@ typedef struct ovl_bank_catalog {
 
 /** Reserve returns one owned reference in cookie. A NULL destination means
     an identical published resource was retained. Otherwise provide a private
-    writable range until publish or release. Release errors retain ownership.
+    writable range until publish or release. The loader never reads the DMA
+    destination. Release errors retain ownership.
     All functions run on the calling thread. Never reenter the owner. */
 typedef struct ovl_bank_target {
     void *context;
@@ -52,7 +53,6 @@ typedef struct ovl_bank_target {
 
 typedef struct ovl_bank_options {
     size_t ram_limit;             /**< Bank allocation and scratch budget. */
-    size_t verify_bytes;          /**< Maximum digest input per poll, zero = 8 KiB. */
     uint32_t timeout_ms;          /**< Per read execution deadline. */
     ovl_bank_target_t textures;    /**< Optional external texture owner. */
     /** Optional block decoder, e.g. LZ4_decompress_safe. Return decoded bytes. */
@@ -62,7 +62,6 @@ typedef struct ovl_bank_options {
 
 typedef struct ovl_bank_stats {
     size_t ram_bytes, scratch_bytes, direct_bytes, staged_bytes, shared, sectors;
-    uint64_t verify_us;
 } ovl_bank_stats_t;
 
 typedef struct ovl_bank ovl_bank_t;

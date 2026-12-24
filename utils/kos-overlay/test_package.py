@@ -91,7 +91,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(verify(package, manifest), manifest)
         self.assertEqual(pack(elf, BASE, 8192), (package, manifest))
         self.assertEqual(DESCRIPTOR.unpack_from(package, 96)[:4], (4096, 4, 8, 0x104))
-        # Frozen before profile 2: framing, descriptors, ELF and manifest stay compatible.
+        # Frozen before profile 2: member zero retains the same framing, descriptors and ELF.
         self.assertEqual(manifest["package_sha256"],
                          "e3ec818662c3d520c7b7ab8d15245cfb438551bdc0a441f4339ce9d6f55cc9db")
 

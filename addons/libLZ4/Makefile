@@ -48,7 +48,8 @@ $(LZ4_COPY_OBJS): $(LZ4_COPY_DIR)/%.o: $(LZ4_LIB)/%.c Makefile
 lz4_seek.o lz4_seek_iso.o: ../include/kos/asset_checks.h lz4_seek_format.h lz4_seek_internal.h \
     ../include/kos/lz4_seek.h
 lz4_seek_iso.o: ../include/kos/lz4_seek_iso.h ../include/kos/lz4_block_service.h
-pvr_chunk_asset_lz4.o: $(LZ4_LIB)/lz4frame.h $(LZ4_LIB)/lz4.h
+pvr_chunk_asset_lz4.o: lz4_frame_internal.h pvr_chunk_asset_lz4_packed.inc
+pvr_chunk_asset_lz4.o: ../include/kos/asset_checks.h $(LZ4_LIB)/lz4frame.h $(LZ4_LIB)/lz4.h
 
 LOCAL_CLEAN = $(LZ4_OBJS:.o=.d) \
               .build/lz4.o .build/lz4hc.o .build/lz4.d .build/lz4hc.d \

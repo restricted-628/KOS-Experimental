@@ -11,7 +11,7 @@ __BEGIN_DECLS
 
 typedef struct lz4_seek_iso lz4_seek_iso_t;
 
-/** Open an exact sector-aligned KLZS extent within a regular /cd file.
+/** Open an immutable sector-aligned lz4pack extent within a regular /cd file.
     Reads metadata synchronously. Borrow a dedicated open file description
     and a running LZ4_BLOCK_DECODE service through close. Supply a nonzero
     execution timeout in ms per disc request. Serialize all calls from an
@@ -19,8 +19,8 @@ typedef struct lz4_seek_iso lz4_seek_iso_t;
 lz4_seek_iso_t *lz4_seek_iso_open(file_t fd, uint32_t base, uint32_t span,
                                   lz4_block_service_t *decoder, uint32_t timeout);
 
-/** For immutable lz4pack output. Release SH-4 skips content hashes.
-    Use the checked open for external or writable input. Same lifetime rules. */
+/** Equivalent to lz4_seek_iso_open(). Both require immutable lz4pack output
+    on Dreamcast. Only host readers check hashes. */
 lz4_seek_iso_t *lz4_seek_iso_open_packed(file_t fd, uint32_t base, uint32_t span,
                                   lz4_block_service_t *decoder, uint32_t timeout);
 uint32_t lz4_seek_iso_size(const lz4_seek_iso_t *stream);

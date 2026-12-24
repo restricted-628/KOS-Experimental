@@ -64,12 +64,12 @@ B adds a freestanding C++ object with startup and teardown tables.
 Its constructor sets an exported variable and updates a resident counter
 reserved at `0x8c0fffe0`. The example reads the variable directly and through
 a named function under a token. It also checks the destructor counter after
-a failed replacement. See the [debugger instructions](../../../../utils/kos-overlay/README.md#debugging-a-shared-slot).
+explicit unload. See the [debugger instructions](../../../../utils/kos-overlay/README.md#debugging-a-shared-slot).
 Each member calls a resident service which suspends its fiber with the overlay
 return address still live. Replacement and unload must return `EBUSY`. After
 return, a separate escaped-reference token still prevents unload until release.
-An invalid header preserves the previous image; a damaged whole-image digest
-after retirement leaves the slot empty. Observer callbacks cannot reopen it.
+An invalid header or wrong member ID preserves the previous image.
+Explicit unload leaves the slot empty. Observer callbacks cannot reopen it.
 
 On an unexpected fiber failure the fixture reports failure and stops dependent
 steps; it does not force-destroy suspended fibers or release their live tokens.

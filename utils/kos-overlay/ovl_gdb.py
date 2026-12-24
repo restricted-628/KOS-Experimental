@@ -10,13 +10,13 @@ _members = {}
 _active = {}
 
 
-def _ovl_switch(base, digest, loaded):
+def _ovl_switch(base, member_id, loaded):
     previous = _active.get(base)
     if previous:
         gdb.execute('remove-symbol-file "' + previous + '"', to_string=True)
         del _active[base]
     if loaded:
-        path = _members.get((base, digest))
+        path = _members.get((base, member_id))
         if path:
             # Members are already linked at their execution addresses.
             gdb.execute('add-symbol-file "' + path + '" -o 0', to_string=True)
@@ -27,8 +27,7 @@ def _ovl_event():
     def arg(reg):
         return int(gdb.parse_and_eval(reg)) & 0xffffffff
 
-    digest = bytes(gdb.selected_inferior().read_memory(arg("$r5"), 32)).hex()
-    _ovl_switch(arg("$r4"), digest, arg("$r6"))
+    _ovl_switch(arg("$r4"), arg("$r5"), arg("$r6"))
 
 
 class RegisterOverlay(gdb.Command):
@@ -49,10 +48,7 @@ class RegisterOverlay(gdb.Command):
         if (data.get("schema") != "kos-overlay-package" or
                 data.get("elf_sha256") != hashlib.sha256(elf.read_bytes()).hexdigest()):
             raise gdb.GdbError("Member ELF does not match manifest")
-        digest = bytes.fromhex(data["package_sha256"])
-        if len(digest) != 32:
-            raise gdb.GdbError("Bad package identity")
-        _members[data["execution_base"], digest.hex()] = path
+        _members[data["execution_base"], data["member_id"]] = path
 
 
 RegisterOverlay()

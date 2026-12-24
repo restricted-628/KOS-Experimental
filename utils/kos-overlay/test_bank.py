@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from bank import build
+from bank import build, verify_files, write_new
 from dco_pack import pack
 from test_package import member
 from test_plan import BASE
@@ -24,6 +24,18 @@ class BankTests(unittest.TestCase):
         self.assertIn(b"OVL_BANK_TEXTURE, 0, 4096, 2050", output["demo.h"])
         self.assertIn(b"OVL_BANK_DATA, 4096, 4096, 2050", output["demo.h"])
         self.assertEqual(output, build([self.image, self.recipe], self.root, "demo"))
+
+    def test_staged_bank(self):
+        outputs = build([self.image], self.root, "demo")
+        stage = self.root / "stage"
+        write_new(stage, outputs)
+        for name, offset in (("demo.bin", 0), ("demo.bin", 4095), ("demo.h", 12)):
+            bad = bytearray(outputs[name])
+            bad[offset] ^= 1
+            (stage / name).write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, name):
+                verify_files(stage, outputs)
+            (stage / name).write_bytes(outputs[name])
 
     def test_block(self):
         row = dict(self.image, lz4_bytes=4)
@@ -59,7 +71,7 @@ class BankTests(unittest.TestCase):
             if compressed:
                 row["lz4_bytes"] = len(package)
                 prefix = bytes((0xf0, len(package) - 15))
-            for at in (None, 0, 8, 24, 48, 84, 88, 108):
+            for at in (None, 0, 12, 24, 48, 84, 88, 108):
                 data = bytearray(package)
                 if at is not None:
                     data[at] ^= 1

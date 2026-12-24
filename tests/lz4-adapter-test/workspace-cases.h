@@ -8,7 +8,7 @@ static void workspace_cases(void) {
     fiber_service_executor_t executor = {0}, other = {0};
     uint8_t stack[64], stack2[64];
     void *arena = scratch + 1;
-    size_t size = sizeof(scratch) - 8;
+    size_t size = KOS_ASSET_CHECKS ? sizeof(scratch) - 8 : 65536u;
     pvr_chunk_asset_section_t section = fixture(100, false);
     scratch[0] = scratch[size / 4 + 1] = 0x12345678;
 
@@ -35,7 +35,7 @@ static void workspace_cases(void) {
         assert(pvr_chunk_asset_lz4_service_submit(foreign, jobs[i]) < 0 && errno == EINVAL);
         assert(!pvr_chunk_asset_lz4_service_submit(service, jobs[i]));
     }
-    assert(test_alloc_calls == 24);
+    assert(test_alloc_calls == (KOS_ASSET_CHECKS ? 24u : 16u));
     size_t metadata = 0;
     for(size_t i = 0; i < test_alloc_calls; ++i) {
         assert(test_alloc_sizes[i] < 1024);
@@ -45,7 +45,7 @@ static void workspace_cases(void) {
         assert(((uint8_t *)arena)[i] == 0xa5);
     test_alloc_fail_at = test_alloc_calls + 1;
     executor.service.entry(&executor.service, executor.service.data);
-    assert(test_alloc_calls == 24);
+    assert(test_alloc_calls == (KOS_ASSET_CHECKS ? 24u : 16u));
     test_alloc_fail_at = 0;
     for(unsigned i = 0; i < 8; ++i) {
         assert(!memcmp(destinations[i], plain, 100));
@@ -60,10 +60,12 @@ static void workspace_cases(void) {
 
     test_alloc_calls = 0;
     assert(!pvr_chunk_asset_lz4_decode_direct(&section, output, 100, NULL));
-    assert(test_alloc_calls == 1 && test_alloc_sizes[0] < 1024 && !test_alloc_live);
+    assert((KOS_ASSET_CHECKS ? test_alloc_calls == 1 && test_alloc_sizes[0] < 1024 :
+                               !test_alloc_calls) && !test_alloc_live);
     section.decoded_crc32 ^= 1;
-    assert(pvr_chunk_asset_lz4_decode_direct(&section, output, 100, NULL) < 0 &&
-           errno == EILSEQ);
+    assert((pvr_chunk_asset_lz4_decode_direct(&section, output, 100, NULL) < 0) ==
+           KOS_ASSET_CHECKS);
+    if(KOS_ASSET_CHECKS) assert(errno == EILSEQ);
 
     vmu_pkg_t pkg = {0};
     size_t n = 90000;

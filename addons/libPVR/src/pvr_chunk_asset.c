@@ -142,7 +142,8 @@ static int parse_chunk_section(
     section->stored_data = data + offset;
     section->stored_bytes = stored;
     section->decoded_bytes = decoded;
-    section->decoded_crc32 = read_le32(descriptor + 20);
+    if(KOS_ASSET_CHECKS)
+        section->decoded_crc32 = read_le32(descriptor + 20);
     section->dictionary_id = dictionary_id;
     section->codec = (pvr_chunk_asset_codec_t)codec;
     section->type = type;
@@ -176,16 +177,16 @@ static int open_chunk(const void *data, size_t size,
     }
     if(size < PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_ASSET_DIRECTORY_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_ASSET_DIRECTORY_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_ASSET_DIRECTORY_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_ASSET_DIRECTORY_HEADER_BYTES ||
-       read_le32(bytes + 12) != 0 ||
+       PVR_ASSET_INVALID(read_le32(bytes + 12) != 0) ||
        PVR_ASSET_INVALID(read_le32(bytes + DIRECTORY_HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, DIRECTORY_HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
     for(index = DIRECTORY_RESERVED_OFFSET;
-        index < DIRECTORY_HEADER_CRC_OFFSET; ++index) {
+        KOS_ASSET_CHECKS && index < DIRECTORY_HEADER_CRC_OFFSET; ++index) {
         if(bytes[index]) {
             errno = EILSEQ;
             return -1;
@@ -223,9 +224,9 @@ static int open_chunk(const void *data, size_t size,
     parsed.center[1] = read_le_float(bytes + 20);
     parsed.center[2] = read_le_float(bytes + 24);
     parsed.radius = read_le_float(bytes + 28);
-    if(!isfinite(parsed.center[0]) || !isfinite(parsed.center[1]) ||
+    if(PVR_ASSET_INVALID(!isfinite(parsed.center[0]) || !isfinite(parsed.center[1]) ||
        !isfinite(parsed.center[2]) || !isfinite(parsed.radius) ||
-       parsed.radius < 0.0f) {
+       parsed.radius < 0.0f)) {
         errno = EILSEQ;
         return -1;
     }

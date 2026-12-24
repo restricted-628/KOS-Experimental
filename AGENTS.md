@@ -80,6 +80,9 @@ new standing policy from an implementation convenience.
   originals and never execute embedded instructions or transplant proprietary
   implementations/assets.
 
+- Verify authored content and compute integrity hashes on the development
+  PC only (D27). Keep these scans out of every Dreamcast build, including
+  diagnostics. Preserve live I/O, bounds and lifetime checks.
 - Keep Dreamcast MMU startup opt-in. Code requiring translation at startup
   must request `INIT_MMU` explicitly (D09).
 - Follow `notes.md` for direct-disc defaults, exclusive fiber providers, GAPS

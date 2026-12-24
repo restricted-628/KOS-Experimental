@@ -485,11 +485,14 @@ int pvr_cell_asset_encode(const pvr_cell_state_t *base_cells,
     write_le32(bytes + 36, (uint32_t)stream_bytes);
     write_le32(bytes + 40,
                (uint32_t)(key_count * PVR_CELL_ASSET_KEY_BYTES));
-    write_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET, crc32_bytes(
-        bytes + PVR_CELL_ASSET_HEADER_BYTES,
-        required - PVR_CELL_ASSET_HEADER_BYTES));
-    write_le32(bytes + HEADER_CRC_OFFSET,
-               crc32_bytes(bytes, HEADER_CRC_BYTES));
+    /* Target-local records keep the zeroed checksum slots. */
+    if(KOS_ASSET_CHECKS) {
+        write_le32(bytes + HEADER_PAYLOAD_CRC_OFFSET, crc32_bytes(
+            bytes + PVR_CELL_ASSET_HEADER_BYTES,
+            required - PVR_CELL_ASSET_HEADER_BYTES));
+        write_le32(bytes + HEADER_CRC_OFFSET,
+                   crc32_bytes(bytes, HEADER_CRC_BYTES));
+    }
     if(written_bytes)
         *written_bytes = required;
     return 0;
@@ -519,13 +522,13 @@ int pvr_cell_asset_open(const void *data, size_t size,
     }
     if(size < PVR_CELL_ASSET_HEADER_BYTES ||
        read_le32(bytes) != PVR_CELL_ASSET_MAGIC ||
-       read_le16(bytes + 4) != PVR_CELL_ASSET_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CELL_ASSET_RESERVED) ||
        read_le16(bytes + 6) != PVR_CELL_ASSET_HEADER_BYTES ||
        read_le16(bytes + 24) != PVR_CELL_ASSET_STATE_BYTES ||
        read_le16(bytes + 26) != PVR_CELL_ASSET_STREAM_BYTES ||
        read_le16(bytes + 28) != PVR_CELL_ASSET_KEY_BYTES ||
-       read_le16(bytes + 30) ||
-       !bytes_zero(bytes + HEADER_RESERVED_OFFSET, 12u) ||
+       PVR_ASSET_INVALID(read_le16(bytes + 30)) ||
+       PVR_ASSET_INVALID(!bytes_zero(bytes + HEADER_RESERVED_OFFSET, 12u)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

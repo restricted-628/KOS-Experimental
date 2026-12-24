@@ -140,9 +140,10 @@ int main(int argc, char **argv) {
     CHECK(ovl_release(slot, &token) == 0);
     run_suspended(201, 2);
     if(failures) goto done;
-    CHECK(ovl_load(slot, "/cd/BADHASH.DCO", &dco_project_members[DCO_MEMBER_A].expected, &result) == -1);
+    CHECK(ovl_load(slot, "/cd/BADID.DCO", &dco_project_members[DCO_MEMBER_A].expected, &result) == -1);
     CHECK(!result.image_admitted && result.error == ENOEXEC && !result.source_close_error);
-    CHECK(overlay_events == 2); /* B finalized before the failed replacement. */
+    CHECK(!ovl_unload(slot));
+    CHECK(overlay_events == 2); /* B finalized on explicit unload. */
     CHECK(ovl_acquire(slot, &token, &view) == -1 && errno == ENOENT);
     if(load_member("/cd/A.DCO", DCO_MEMBER_A) < 0) goto done;
     run_suspended(101, 3); /* Exact BSS reinitialized, new generation. */

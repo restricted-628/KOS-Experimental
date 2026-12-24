@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
-   Shared by the host asset generator and the target readback check.
+   The host generates and verifies the pattern. The target uses the dimensions.
 */
 #ifndef TEXTURE_PATTERN_H
 #define TEXTURE_PATTERN_H

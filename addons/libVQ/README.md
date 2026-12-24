@@ -178,12 +178,12 @@ include another view's index data. `min_vram_offset` describes placement.
 For fixed assets run `vq_shared_pack_exact` on the host. It verifies the final
 group before returning. Export the bytes and individual view fields together
 as in [the shared VQ example](../../examples/dreamcast/pvr/vq_shared/pack.c).
-Keep both immutable and use `vq_shared_dc_open_packed`. Release builds bind
+Keep both immutable and use `vq_shared_dc_open_packed`. Both entry points bind
 the views to the actual VRAM allocation without comparing each pair of views
-or walking the index maps again. Use `vq_shared_dc_open` for runtime groups.
+or walking the index maps again. For runtime groups, call `vq_shared_pack_exact` before opening.
 
 On Dreamcast, compile `vq_shared.c` and `vq_shared_dc.c` into the
-application. `vq_shared_dc_open` validates all ranges and indices, makes
+application. `vq_shared_dc_open` makes
 one synchronous copy into one VRAM allocation, and falls back to reserving
 the prefix only when the actual address needs it. The source asset may
 then be released. In each scene, obtain read-only header bindings with

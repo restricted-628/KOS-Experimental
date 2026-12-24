@@ -17,9 +17,9 @@ make -C addons/libOVL
 make -C examples/dreamcast/pvr/overlay_banks
 ```
 
-Boot `overlay-banks.elf` with `a.bin`, `b.bin`, `bad.bin` and `indexed.bin`
+Boot `overlay-banks.elf` with `a.bin`, `b.bin` and `indexed.bin`
 at the root of the same ISO9660 disc. Use the direct backend. The host recipe
-generates all four files, including deliberate corruption in `bad.bin`.
+generates and verifies all three files.
 Keep the executable and disc files from the same build. A successful run
 prints `BANKS RESULT failures=0 swaps=200` on the serial console.
 
@@ -32,7 +32,7 @@ build for timing, since waiting for presentation adds a frame boundary.
 
 - The indexed fixture converts linear PAL4 through the staged path. A
   conflicting palette binding must fail and release its earlier pin.
-- Exhaustion, cancellation and corruption all leave A usable. A suspended
+- Exhaustion and cancellation leave A usable. A suspended
   fiber keeps A alive across the first activation of B. Both banks fit in
   three movable slots. The heap reserves 20,608 bytes including one shared
   4,224-byte compact image. That image loads once per run with 4,096 direct
@@ -41,8 +41,8 @@ build for timing, since waiting for presentation adds a frame boundary.
   texture bytes to VRAM. Staged mode copies the same bytes through main RAM.
   Both include the sector reads for CPU members. `ram` covers the two banks'
   simultaneous loader allocations, including `scratch`. It excludes the
-  application, stacks, registry, allocator and drive overhead. `verify_us`
-  measures digest input processing. `worst_us` tracks the longest interval
+  application, stacks, registry, allocator and drive overhead.
+  `worst_us` tracks the longest interval
   between draws during prefetch.
 - The old generation must drain before compaction. At exit no record may
   retain a reference or pin. Free VRAM must equal the control measurement

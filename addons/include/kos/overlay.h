@@ -33,7 +33,7 @@ typedef struct ovl_slot_options {
 
 typedef struct ovl_expected {
     uint32_t package_bytes;
-    uint8_t sha256[32];
+    uint32_t member_id; /**< Project member number, also stored in the package. */
 } ovl_expected_t;
 
 typedef struct ovl_load_result {
@@ -87,7 +87,8 @@ int ovl_slot_create_vm(vm_space_t *space, const ovl_slot_options_t *options,
 /** Synchronous private read of immutable regular ISO9660 /cd content on the
  * direct backend. Keep mount/media/backend and all input objects stable through
  * return. No global VFS teardown or external descriptor operations. Expected
- * length/digest comes from trusted resident metadata, not the package itself.
+ * length and member ID come from the resident catalog. Verify package bytes
+ * on the host. A matching ID cannot detect damage or a stale build.
  * Before old-image retirement, failure preserves it; after retirement, any
  * failure closes execution admission. VM cleanup may retain backing/handles:
  * call ovl_unload() to retry retirement before replacement or destruction.

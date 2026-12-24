@@ -42,8 +42,7 @@ Uncertain submission pins the session. There is no seeking or error concealment.
 ## Interleaved layout
 
 Both layouts are KVX. Both start with the same signature. The layout field
-selects interleaved or banked audio. Host tools verify authored CRCs. Rebuild
-with `KOS_ASSET_CHECKS=1` for playback diagnostics. The interleaved layout uses little-endian
+selects interleaved or banked audio. Only host tools verify authored CRCs. The interleaved layout uses little-endian
 fields, reflected ZIP CRC-32 and no padding or trailing records.
 
 - Header: `KVX\0`, u16 width/height, u32 fps, sample rate, tick count and

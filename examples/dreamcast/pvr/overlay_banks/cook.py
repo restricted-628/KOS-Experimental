@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "utils/kos-overlay"))
-from bank import build
+from bank import build, verify_files
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
         headers.append(output[f"bank_{name}.h"])
         image = output[f"bank_{name}.bin"]
         Path(name + ".bin").write_bytes(image)
-    Path("bad.bin").write_bytes(bytes([image[0] ^ 1]) + image[1:])
+        verify_files(Path("."), {name + ".bin": image})
     # Two different palettes targeting the same hardware bank. The first
     # texture is a literal LZ4 block of linear PAL4 pixels to twiddle.
     (root / "pal1").write_bytes(struct.pack("<16I", *([0xff00ffff] * 16)))
@@ -55,3 +55,4 @@ with tempfile.TemporaryDirectory() as tmp:
     headers.append(output["indexed.h"])
     Path("indexed.bin").write_bytes(output["indexed.bin"])
     Path("assets.h").write_bytes(b"".join(headers))
+    verify_files(Path("."), {"indexed.bin": output["indexed.bin"], "assets.h": b"".join(headers)})

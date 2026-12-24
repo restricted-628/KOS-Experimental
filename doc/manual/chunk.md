@@ -9,10 +9,10 @@ A Chunk model separates the geometry stream from material bindings, animation an
 Rebuild the converter, libPVR and its consumers together. Regenerate `.chk`
 files from source. The converter reopens the assembled asset and checks the
 decoded geometry, section contents and relationships before writing it.
-Host builds always perform these checks. For the same diagnostics on Dreamcast,
-rebuild libPVR with `-DKOS_ASSET_CHECKS=1`.
+Only the host verifies authored bytes. Target-local cell, UV, layer and
+cache encoders leave checksum fields zero. Use host tools for deployable files.
 
-The default SH-4 build expects immutable converter output. It reads model and
+The SH-4 build expects immutable converter output. It reads model and
 volume counts directly and binds the scene without scanning animation keys,
 joint bindings, skin weights, morph deltas or cooked packets to validate them.
 Keep the bytes and any borrowed workspace alive. I/O, decode results, alignment,
@@ -331,9 +331,7 @@ Use `--emit-asset` with a `.chk` output path. The converter always emits the
 section directory and `MODL` table. It reopens the result and validates its
 sections and their relationships before publishing the file. Host tools
 check content CRCs. Dreamcast builds reuse immutable views and skip those
-checksums. Define `KOS_ASSET_CHECKS=1` when rebuilding libPVR to diagnose
-corrupted data. Rebuild libLZ4 with the same flag when using the standalone
-decoder. Keep the original bytes alive while any view borrows them.
+checksums. Keep the original bytes alive while any view borrows them.
 
 When CHNK input polygon data contains Chunk volume records, the converter
 also writes a `VOLM` volume-data section automatically. The host serializer
@@ -447,7 +445,7 @@ channels use the separate `WGHT` instance-binding section described above.
 
 The optional `libLZ4.a` addon provides full upstream LZ4 block, high-
 compression, Frame, and xxHash APIs plus `pvr_chunk_asset_lz4_decode()`. The
-converter's `--emit-asset --lz4-vertices` mode emits one checksummed LZ4 Frame
+converter's `--emit-asset --lz4-vertices` mode emits one independent LZ4 Frame
 for the cold vertex partition while leaving the usually smaller polygon/state
 partition directly readable. Applications that never link `libLZ4` retain the
 raw-container path and pay no LZ4 code or runtime-memory cost.
@@ -480,9 +478,9 @@ terminal cancellation before returning.
 
 For a complete resident frame, use `pvr_chunk_asset_lz4_decode_direct()`.
 Independent dictionary-free blocks go straight into the destination. Pass
-`pvr_chunk_asset_lz4_decode_for_loader` to libPVR when the loader owns
-the diagnostic section CRC check. Both accept linked or dictionary frames via
-the general decoder.
+`pvr_chunk_asset_lz4_decode_for_loader` to libPVR for the host section CRC check.
+On Dreamcast both paths use the raw Block decoder and accept linked or
+dictionary frames without computing hashes.
 
 Default jobs allocate private scratch before submission. To bound queue
 memory, [give the service one scratch arena](../../addons/libLZ4/README.md#choosing-a-frame-path)
@@ -495,7 +493,7 @@ Applications can inspect advertised frame requirements with
 `pvr_chunk_asset_lz4_get_requirements()` and opt into per-decoder limits through
 the state/job `*_create_with_limits()` functions. The example now uses
 `PVR_CHUNK_ASSET_LZ4_LIMITS` for independent blocks at most 64 KiB and
-131076 bytes of frame scratch. Oversized or linked frames fail with EFBIG
+a scratch cap of 131076 bytes. The SH-4 decoder uses only 65536 bytes. Oversized or linked frames fail with EFBIG
 before scratch allocation; small wrapper/context allocations can precede
 that check. Original entry points retain general frame compatibility. The
 query reads headers, not payloads, and its scratch count excludes all other

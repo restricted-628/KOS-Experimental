@@ -125,8 +125,8 @@ utils/lz4pack/lz4pack level.pvm level.kls
 
 Link `-lLZ4` and include `<kos/lz4_seek_iso.h>`. Open a dedicated
 ISO file description with the game's running block decoder. Use
-`lz4_seek_iso_open_packed` for immutable output from the packer. Use
-`lz4_seek_iso_open` to verify hashes when reading other inputs.
+`lz4_seek_iso_open_packed` for immutable output from the packer. The ordinary
+open has the same contract. Only the host checks hashes.
 Use `lz4_seek_iso_read_at` as the PVM reader, the stream as context and
 `lz4_seek_iso_size(stream)` as the decoded length. Opening the directory
 is synchronous and reuses the stream's arena. It reads the blocks covering
@@ -170,7 +170,7 @@ A reader that skips unknown chunks can still extract standard images.
 External engines cannot be assumed to sample private layouts.
 
 The packer checks image layouts and writes the index in physical order.
-Host and diagnostic builds verify indexed rows and CRCs. The default SH-4
+Host builds verify indexed rows and CRCs. The SH-4
 loader uses the index directly. Plain archives still require a directory scan.
 Both paths handle short reads, staging capacity and transfer retirement. A `.chk` file can also carry `TEXS` as an embedded
 texture section. Standalone texture archives use `.pvm`.

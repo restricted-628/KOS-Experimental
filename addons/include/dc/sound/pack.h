@@ -35,7 +35,7 @@ typedef struct snd_asset {
 } snd_asset_t;
 
 /** Start with zeroed objects. Keep the image immutable while mounted.
-    Reload validates before replacement and fails with EBUSY while borrowed.
+    Use host-verified pack output on Dreamcast. Reload fails with EBUSY while borrowed.
     The caller owns the image even after unmount. */
 int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes);
 /** Only for immutable output of aica.py pack. The host checks the directory

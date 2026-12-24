@@ -28,7 +28,7 @@ extern const int chunk_asset_model_size;
 
 static alignas(THD_STACK_ALIGNMENT) uint8_t decode_stack[8192];
 /* One arena for every queued 64 KiB independent frame. */
-static alignas(32) uint8_t decode_scratch[2 * 65536 + 4];
+static alignas(32) uint8_t decode_scratch[65536];
 static volatile int decode_done;
 static uint16_t texture_pixels[TEXTURE_SIZE * TEXTURE_SIZE];
 

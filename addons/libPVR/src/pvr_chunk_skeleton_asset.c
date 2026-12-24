@@ -134,12 +134,12 @@ int pvr_chunk_skeleton_section_open(
     }
     if(size < PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SKELETON_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SKELETON_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_SKELETON_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_SKELETON_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_SKELETON_SECTION_JOINT_BYTES ||
        read_le16(bytes + 22) != MATRIX_BYTES ||
-       !bytes_are_zero(bytes + HEADER_RESERVED_OFFSET,
-                       HEADER_RESERVED_BYTES) ||
+       PVR_ASSET_INVALID(!bytes_are_zero(bytes + HEADER_RESERVED_OFFSET,
+                       HEADER_RESERVED_BYTES)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

@@ -111,7 +111,7 @@ int pvr_chunk_cache_section_ordinary_query(
     stays live and immutable through validation and the last decode read.
 
     Reads the current header and builds native layout and a draw snapshot.
-    Host and diagnostic builds also validate the entire payload.
+    Host builds also validate the entire payload.
     No query result or caller-created marker confers admission.
     A different input after ordinary_query triggers a fresh capacity check.
     Existing outer-container and codec
@@ -164,7 +164,8 @@ int pvr_chunk_model_cache_section_query(
 /** \brief Serialize one validated ordinary cache in pointer-free form.
 
     The destination may be unaligned but must not overlap the cache descriptor
-    or its caller-owned native storage. Host and diagnostic builds reopen
+    or its caller-owned native storage. SH-4 records are local and leave CRCs
+    zero. Host builds fill CRCs, reopen
     and validate the completed bytes before returning success.
 */
 int pvr_chunk_model_cache_section_serialize(

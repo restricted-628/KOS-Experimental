@@ -49,15 +49,14 @@ def main():
             assert int(row.split()[0], 16) == 0x101ff000 + n * 4096
         assert not run([tool / (prefix + "nm"), "-u", elf]).strip()
         (out / (letter + ".dis")).write_text(run([tool / (prefix + "objdump"), "-d", elf]))
-        package, manifest = pack(elf.read_bytes(), 0x101ff000, 12 * 4096, PROFILE_VM)
-        assert verify(package, manifest) == manifest
+        package, manifest = pack(elf.read_bytes(), 0x101ff000, 12 * 4096, PROFILE_VM, member_id=number)
         assert len(package) > 32768
         (out / (letter + ".DCO")).write_bytes(package)
+        verify((out / (letter + ".DCO")).read_bytes(), manifest)
         manifests.append(manifest)
     rows = []
     for manifest in manifests:
-        digest = ",".join("0x" + manifest["package_sha256"][i:i+2] for i in range(0, 64, 2))
-        rows.append("{%d,{%s}}" % (manifest["package_bytes"], digest))
+        rows.append("{%d,%d}" % (manifest["package_bytes"], manifest["member_id"]))
     identity = out / "identity.c"
     identity.write_text('#include <kos/overlay.h>\nconst ovl_expected_t member_identity[2] = {\n' +
                         ",\n".join(rows) + "\n};\n")
@@ -73,7 +72,7 @@ def main():
          *objects, ROOT / "addons/lib/dreamcast/libOVL.a"])
     run([tool / (prefix + "objcopy"), "-O", "binary", elf, out / "overlay-vm.bin"])
     original = (out / "A.DCO").read_bytes()
-    for name, offset in (("BADHEAD.DCO", 0), ("BADHASH.DCO", len(original) - 1)):
+    for name, offset in (("BADHEAD.DCO", 0), ("BADID.DCO", 8)):
         damaged = bytearray(original)
         damaged[offset] ^= 1
         (out / name).write_bytes(damaged)

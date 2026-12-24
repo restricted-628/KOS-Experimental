@@ -289,7 +289,7 @@ extern const pvr_chunk_model_t ship_model;
 
 `--emit-asset` requires a `.chk` output path and always writes a CHNK
 directory with independently stored vertex and polygon streams. Use
-`--lz4-vertices` to compress the vertex stream in a checksummed LZ4 frame.
+`--lz4-vertices` to compress the vertex stream in an LZ4 frame. The host verifies the decoded section CRC.
 
 Every converter-produced CHNK also carries one pointer-free `MODL` model
 table. Each record associates a model ordinal with its exact local bounding

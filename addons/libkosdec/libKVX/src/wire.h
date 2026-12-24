@@ -31,7 +31,7 @@ static inline void put32(uint8_t *p, uint32_t n) {
         p[i] = (uint8_t)(n >> (8*i));
 }
 
-/* Reflected CRC-32, small table for the SH-4. */
+/* Reflected CRC-32 for host tools. */
 static inline uint32_t update(uint32_t crc, const uint8_t *p, size_t n) {
     static const uint32_t table[16] = {
         0,0x1db71064,0x3b6e20c8,0x26d930ac,0x76dc4190,0x6b6b51f4,0x4db26158,0x5005713c,

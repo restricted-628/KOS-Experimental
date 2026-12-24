@@ -87,6 +87,7 @@ int pvr_cell_asset_measure(const pvr_cell_state_t *base_cells,
 
 /** \brief Serialize base state and streams into one pointer-free asset.
 
+    Only host encoders fill CRCs. SH-4 records are for local use.
     Validation completes before output is modified. Output may not overlap the
     base state, stream descriptors, or any key array. On success,
     \p written_bytes receives the exact byte count when non-NULL.
@@ -98,7 +99,7 @@ int pvr_cell_asset_encode(const pvr_cell_state_t *base_cells,
                           void *output, size_t output_size,
                           size_t *written_bytes);
 
-/** \brief Open a cell asset. Host and diagnostic builds check every cell and key. */
+/** \brief Open a cell asset. Host builds check every cell and key. */
 int pvr_cell_asset_open(const void *data, size_t size,
                         pvr_cell_asset_view_t *view);
 

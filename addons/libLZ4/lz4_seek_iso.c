@@ -35,8 +35,8 @@ static int metadata(void *ctx, uint32_t offset, void *dst, size_t bytes) {
     return n == (ssize_t)bytes ? 0 : kls_fail(n < 0 ? errno : EIO);
 }
 
-static lz4_seek_iso_t *open_file(file_t fd, uint32_t base, uint32_t span,
-                                  lz4_block_service_t *decoder, uint32_t timeout, int checked) {
+lz4_seek_iso_t *lz4_seek_iso_open(file_t fd, uint32_t base, uint32_t span,
+                                 lz4_block_service_t *decoder, uint32_t timeout) {
     if(!decoder || !timeout || base % KLS_SECTOR || base > INT32_MAX ||
        span > INT32_MAX - base) {
         errno = EINVAL;
@@ -55,8 +55,7 @@ static lz4_seek_iso_t *open_file(file_t fd, uint32_t base, uint32_t span,
     s->fd = fd;
     s->decoder = decoder;
     s->timeout = timeout;
-    s->file = checked ? lz4_seek_open(metadata, s, span) :
-                        lz4_seek_open_packed(metadata, s, span);
+    s->file = lz4_seek_open(metadata, s, span);
     if(s->file) {
         s->window = s->file->block + KLS_SECTOR;
         s->arena = aligned_alloc(32, 2 * s->window + s->file->block);
@@ -71,14 +70,9 @@ static lz4_seek_iso_t *open_file(file_t fd, uint32_t base, uint32_t span,
     return NULL;
 }
 
-lz4_seek_iso_t *lz4_seek_iso_open(file_t fd, uint32_t base, uint32_t span,
-                                  lz4_block_service_t *decoder, uint32_t timeout) {
-    return open_file(fd, base, span, decoder, timeout, 1);
-}
-
 lz4_seek_iso_t *lz4_seek_iso_open_packed(file_t fd, uint32_t base, uint32_t span,
-                                  lz4_block_service_t *decoder, uint32_t timeout) {
-    return open_file(fd, base, span, decoder, timeout, KOS_ASSET_CHECKS);
+                                 lz4_block_service_t *decoder, uint32_t timeout) {
+    return lz4_seek_iso_open(fd, base, span, decoder, timeout);
 }
 
 uint32_t lz4_seek_iso_size(const lz4_seek_iso_t *s) {
@@ -119,7 +113,7 @@ static int fetch(lz4_seek_iso_t *s, uint32_t i) {
     lz4_seek_t *f = s->file;
     uint32_t start = kls_offset(f, i);
     uint32_t end = kls_offset(f, i + 1);
-    if(!f->checked && !kls_range(f, i))
+    if(!KOS_ASSET_CHECKS && !kls_range(f, i))
         return kls_fail(EILSEQ);
     if(start >= s->first && end <= s->end)
         return 0;
@@ -127,7 +121,7 @@ static int fetch(lz4_seek_iso_t *s, uint32_t i) {
     uint32_t first = start & ~(KLS_SECTOR - 1);
     uint32_t last = (s->limit - 1) / f->block;
     while(i < last && kls_offset(f, i + 2) - first <= s->window &&
-          (f->checked || kls_range(f, i + 1)))
+          (KOS_ASSET_CHECKS || kls_range(f, i + 1)))
         end = kls_offset(f, ++i + 1);
     off_t pos = s->base + first;
     if(fs_seek(s->fd, pos, SEEK_SET) != pos)
@@ -194,6 +188,7 @@ static void reap(lz4_seek_iso_t *s) {
         abort_range(s, status.error);
 }
 
+#if KOS_ASSET_CHECKS
 /* The owner does not advance offset while this job is borrowed. */
 static int verify(void *out, size_t bytes, void *scratch, size_t capacity, void *ctx) {
     lz4_seek_iso_t *s = ctx;
@@ -202,6 +197,7 @@ static int verify(void *out, size_t bytes, void *scratch, size_t capacity, void 
     (void)capacity;
     return kls_verify(s->file, s->offset / s->file->block, out) ? EILSEQ : 0;
 }
+#endif
 
 static void advance(lz4_seek_iso_t *s, const uint8_t *block) {
     uint32_t skip = s->offset % s->file->block;
@@ -222,10 +218,12 @@ static void dispatch(lz4_seek_iso_t *s) {
     size_t bytes = kls_bytes(f, i);
     uint8_t *src = s->arena + s->slot * s->window + (start - s->first);
     if(stored == bytes) {
-        if(f->checked && kls_verify(f, i, src)) {
+#if KOS_ASSET_CHECKS
+        if(kls_verify(f, i, src)) {
             abort_range(s, EILSEQ);
             return;
         }
+#endif
         advance(s, src);
     }
     else {
@@ -233,7 +231,9 @@ static void dispatch(lz4_seek_iso_t *s) {
         s->job = (lz4_block_job_t) {
             .source = src, .source_bytes = stored,
             .destination = whole ? s->dst : s->partial, .destination_bytes = bytes,
-            .consume = f->checked ? verify : NULL, .data = s
+#if KOS_ASSET_CHECKS
+            .consume = verify, .data = s
+#endif
         };
         if(lz4_block_submit(s->decoder, &s->job)) {
             if(errno != EAGAIN)

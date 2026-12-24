@@ -102,18 +102,18 @@ int pvr_chunk_animation_catalog_open(
     }
     if(size < PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_ANIMATION_CATALOG_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_ANIMATION_CATALOG_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_ANIMATION_CATALOG_RESERVED) ||
        read_le16(bytes + 6) !=
            PVR_CHUNK_ANIMATION_CATALOG_HEADER_BYTES ||
        read_le16(bytes + HEADER_RECORD_BYTES_OFFSET) !=
            PVR_CHUNK_ANIMATION_CATALOG_RECORD_BYTES ||
-       read_le16(bytes + HEADER_RESERVED0_OFFSET) ||
+       PVR_ASSET_INVALID(read_le16(bytes + HEADER_RESERVED0_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;
         return -1;
     }
-    for(index = HEADER_RESERVED_OFFSET; index < HEADER_CRC_OFFSET; ++index) {
+    for(index = HEADER_RESERVED_OFFSET; KOS_ASSET_CHECKS && index < HEADER_CRC_OFFSET; ++index) {
         if(bytes[index]) {
             errno = EILSEQ;
             return -1;

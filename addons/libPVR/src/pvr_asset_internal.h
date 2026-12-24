@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
    Package validators run on the host. A view borrows immutable storage for
-   its entire lifetime. Define KOS_ASSET_CHECKS=1 for diagnostic target builds. */
+   its entire lifetime. */
 #ifndef PVR_ASSET_INTERNAL_H
 #define PVR_ASSET_INTERNAL_H
 

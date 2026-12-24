@@ -8,6 +8,22 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-24 — Host-only asset verification
+
+- Verify staged [overlays and banks](utils/kos-overlay/README.md) on the PC.
+  Regenerate packages and catalogs and rebuild libOVL, libPVR and consumers.
+  Overlay member numbers replace resident digests. Bank textures share linked
+  markers. Bank verification budgets and timing fields have been removed.
+- Direct bank DMA and [fiber-vram](examples/dreamcast/cdrom/fiber-vram)
+  publish textures after exact transfer and request retirement without CPU
+  readback. The host checks texture bytes before deployment.
+- Rebuild libLZ4, libSND, KVX, shared VQ and asset readers. Remove target
+  `-DKOS_ASSET_CHECKS=1` flags. Use immutable host output with all entry points.
+  The console cannot detect same-size payload damage after packaging.
+- Chunk uses the raw LZ4 block decoder on SH-4. The converter verifies decoded
+  sections on the host. The 64 KiB independent profile now needs one block
+  of shared scratch on Dreamcast. Generic Frame and VMU save APIs are unchanged.
+
 ## 2026-12-23 — Graphics dependencies
 
 - Update [SH4ZAM](addons/libsh4zam/README.md) from `1565dfde` to `3bfab77f`

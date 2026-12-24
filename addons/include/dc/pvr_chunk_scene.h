@@ -90,7 +90,7 @@ typedef struct pvr_chunk_scene_asset_workspace_requirements {
 
     Nodes must be in parent-before-child order, every matrix component must be
     finite, and both the header and node array must match their checksums. Only
-    documented node-policy bits are admitted. Host and diagnostic builds
+    documented node-policy bits are admitted. Host builds
     check these conditions before \a view is published.
 
     \retval 0 Success.

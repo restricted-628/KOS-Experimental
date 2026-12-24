@@ -155,13 +155,13 @@ int pvr_chunk_morph_animation_section_open(
         return -1;
     }
     reserved = read_le16(bytes + 4);
-    if(reserved != PVR_CHUNK_MORPH_ANIMATION_RESERVED) {
+    if(PVR_ASSET_INVALID(reserved != PVR_CHUNK_MORPH_ANIMATION_RESERVED)) {
         errno = EILSEQ;
         return -1;
     }
     serialized_key_bytes = PVR_CHUNK_MORPH_ANIMATION_KEY_BYTES;
     for(index = HEADER_RESERVED_OFFSET;
-        index < PVR_CHUNK_MORPH_ANIMATION_HEADER_BYTES; ++index) {
+        KOS_ASSET_CHECKS && index < PVR_CHUNK_MORPH_ANIMATION_HEADER_BYTES; ++index) {
         if(bytes[index]) {
             errno = EILSEQ;
             return -1;

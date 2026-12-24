@@ -1105,12 +1105,14 @@ only .chk for packaged Chunk files. KVX carries a layout field for its two
 audio modes. PVM carries standard texture records and can add a KOSX index
 when native layouts or sparse IDs require it.
 
-Validate authored content before deployment. Host checks remain enabled.
-On SH-4, libPVR, libLZ4, libVQ, libSND, libOVL and KVX use KOS_ASSET_CHECKS
-for optional diagnostics. Only use packed or project readers for immutable
-output of the matching tools. Pair generated AFS indexes with the exact
+**Owner clarification, 2026-12-24.** Verify authored bytes on the development
+PC only, including overlays, banks, graphics, compressed assets, sound and
+movies. No Dreamcast build repeats content hashes or offline validation.
+This supersedes earlier target digest checks and optional asset diagnostics.
+Never read a direct disc-to-VRAM destination back to verify its contents.
+Regenerate matching catalogs with the assets. Pair generated AFS indexes with the exact
 archives used to build them. Keep borrowed views and bank catalogs
 immutable. Validate overlay layout, hook targets, bank dependencies, LZ4
 lengths and padding during packaging. File and DMA completion,
-decoder bounds, dynamic capacity, executable identity and resource lifetimes
+decoder bounds, dynamic capacity, slot and member selection and resource lifetimes
 depend on runtime state.

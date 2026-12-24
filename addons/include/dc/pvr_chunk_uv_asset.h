@@ -53,7 +53,9 @@ typedef struct pvr_chunk_uv_asset_info {
 int pvr_chunk_uv_section_query(size_t sources, size_t bindings, size_t uvs,
                                size_t *bytes);
 
-/** \brief Write explicit little-endian framing, tables, binary32 UVs and CRCs.
+/** \brief Write explicit little-endian framing, tables and binary32 UVs.
+
+    Only the host fills CRCs. SH-4 records are for local use.
     Validates all counts, bindings, finite coordinates, capacity and aliases
     before writing. Destination must not overlap input arrays or any UV array.
     Failure preserves destination. No allocation or texture ownership.

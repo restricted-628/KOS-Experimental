@@ -116,13 +116,14 @@ int pvr_chunk_resource_section_open(
     }
     if(size < PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_RESOURCE_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_RESOURCE_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_RESOURCE_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_RESOURCE_SECTION_HEADER_BYTES ||
        read_le16(bytes + 16) != PVR_CHUNK_RESOURCE_SECTION_ENTRY_BYTES ||
-       read_le16(bytes + 18) || read_le32(bytes + HEADER_RESERVED0_OFFSET) ||
-       read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
-       read_le32(bytes + HEADER_RESERVED2_OFFSET) ||
-       read_le32(bytes + HEADER_RESERVED3_OFFSET) ||
+       PVR_ASSET_INVALID(read_le16(bytes + 18)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED0_OFFSET)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED1_OFFSET)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED2_OFFSET)) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED3_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

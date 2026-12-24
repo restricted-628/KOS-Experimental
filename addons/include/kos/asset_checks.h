@@ -1,18 +1,20 @@
 /* KallistiOS ##version##
-   Checks for immutable, host-packaged content in libPVR, libLZ4,
-   libOVL, KVX, libVQ and libSND. Always validate on the host. For a diagnostic build,
-   compile the target libraries with -DKOS_ASSET_CHECKS=1. */
+   Validate immutable content in the host tools only. Never gate runtime
+   transfer, capacity, decoder or ownership checks on this setting. */
 #ifndef KOS_ASSET_CHECKS_H
 #define KOS_ASSET_CHECKS_H
 
-#ifndef KOS_ASSET_CHECKS
 #ifdef __sh__
-#define KOS_ASSET_CHECKS 0
-#else
-#define KOS_ASSET_CHECKS 1
+#if defined(KOS_ASSET_CHECKS) && KOS_ASSET_CHECKS
+#error Validate assets on the host before deployment
 #endif
-#elif !defined(__sh__) && !KOS_ASSET_CHECKS
+#ifndef KOS_ASSET_CHECKS
+#define KOS_ASSET_CHECKS 0
+#endif
+#elif defined(KOS_ASSET_CHECKS) && !KOS_ASSET_CHECKS
 #error Host tools must validate packaged content
+#elif !defined(KOS_ASSET_CHECKS)
+#define KOS_ASSET_CHECKS 1
 #endif
 
 #endif

@@ -39,7 +39,7 @@ static int reserve(void *ctx, const ovl_bank_catalog_t *catalog,
         for(size_t i = 0; i < asset->required_count; ++i)
             if(asset->requires_ids[i] == layout->palette_id) declared = true;
         if(!declared || n * layout->palette >= 1024) return fail(EINVAL);
-        /* The loader already verified dependency ordering and uniqueness. */
+        /* The packer verified dependency ordering and uniqueness. */
         for(const ovl_bank_asset_t *dep = catalog->assets; dep != asset; ++dep)
             if(dep->id == layout->palette_id &&
                (dep->kind != OVL_BANK_PALETTE || dep->bytes != n * 4))
@@ -60,7 +60,7 @@ static int reserve(void *ctx, const ovl_bank_catalog_t *catalog,
         }
         if(r->ready && r->id == asset->id && r->layout == layout &&
            r->encoded == asset->encoded && r->compressed == asset->compressed &&
-           !memcmp(r->digest, asset->sha256, sizeof(r->digest))) {
+           asset->texture_key && r->texture_key == asset->texture_key) {
             if(r->references == SIZE_MAX) return fail(EOVERFLOW);
             ++r->references;
             *cookie = r;
@@ -83,7 +83,7 @@ static int reserve(void *ctx, const ovl_bank_catalog_t *catalog,
     *empty = (pvr_bank_texture_t){ .layout = layout, .handle = h, .write = write,
         .id = asset->id, .references = 1, .encoded = asset->encoded,
         .compressed = asset->compressed };
-    memcpy(empty->digest, asset->sha256, sizeof(empty->digest));
+    empty->texture_key = asset->texture_key;
     *cookie = empty;
     *destination = write.destination;
     *capacity = write.capacity;

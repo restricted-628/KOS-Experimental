@@ -38,13 +38,9 @@ For stereo PCM16, 1,024 sample frames occupy 4,096 bytes interleaved and 2,048 b
 
 `aica.py pack` runs the SDK directory and DSP readers on the finished file
 before publishing the project. Set `HOST_CC` to the native C compiler.
-For this immutable image choose `snd_pack_mount_project`, `snd_pack_begin_project`
-or `snd_loader_start_project`. On SH-4, the pack retains this choice through
-publication. Directory scanning and DSP instruction validation during unpacking
-are then optional diagnostics. Hardware installation still checks the actual
-program and work area. Keep ordinary mount, begin and loader calls for external
-images. Rebuild consumers of `snd_pack_t` and `snd_pack_load_t` together.
-
+Use only verified output with the ordinary and `_project` entry points.
+Both skip directory scans and DSP instruction validation during unpacking on
+Dreamcast. Hardware installation checks the actual program and work area.
 
 Use the [AICA constructor](../../utils/aica/aica.py) from the SDK root. Python 3 drives the existing ARM build, DSP encoders and native asset builders. Source the Dreamcast environment first. Give each invocation a new output directory with an existing parent. Keep `manifest.json` with the game build.
 

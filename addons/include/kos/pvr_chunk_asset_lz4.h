@@ -32,10 +32,11 @@ typedef struct pvr_chunk_asset_lz4_dictionary {
 
 /** \brief Header-derived requirements for one resident frame.
 
-    Scratch bytes are the two upstream 1.11.1 buffer requests, not total heap
-    use: context, wrapper, job, allocator overhead, and service storage are
-    excluded. Source, output, and dictionary storage are caller-owned. The
-    dictionary count is zero when the frame does not use a dictionary.
+    SH-4 stepping needs one block plus 64 KiB for linked frames with an
+    external dictionary. Host requirements use the upstream Frame decoder.
+    Counts exclude metadata, jobs and allocator overhead. The caller owns
+    the source, output and dictionary. Frames without a dictionary report
+    zero dictionary bytes.
 */
 typedef struct pvr_chunk_asset_lz4_requirements {
     size_t stored_bytes;
@@ -65,7 +66,7 @@ typedef struct pvr_chunk_asset_lz4_limits {
 
 /** \brief Inspect a frame header without allocating scratch or decoding data.
 
-    Allocates and frees a temporary upstream context. Validates the header,
+    Only host readers allocate a temporary context. Validates the header,
     declared content size, and dictionary ID, but not payload or checksums of
     payload data. Requirements are unchanged on error. ENOMEM reports context
     allocation failure; EILSEQ reports an invalid/inconsistent frame header.
@@ -92,7 +93,7 @@ typedef struct pvr_chunk_asset_lz4_progress {
 /** \brief Incremental decoder needs more calls. */
 #define PVR_CHUNK_ASSET_LZ4_MORE 0
 
-/** \brief Incremental decoder completed and verified the section. */
+/** \brief Incremental decoder completed the section. */
 #define PVR_CHUNK_ASSET_LZ4_COMPLETE 1
 
 /** \brief Create incremental state for one complete resident LZ4 Frame.
@@ -101,15 +102,13 @@ typedef struct pvr_chunk_asset_lz4_progress {
     pvr_chunk_asset_lz4_state_destroy(). Source and destination must not
     overlap. Leave decoded bytes unchanged until completion because linked
     frames can refer back to earlier output during subsequent steps.
-    Creating state allocates the wrapper, upstream LZ4 Frame context,
-    and all frame scratch buffers before returning; ENOMEM is reported here.
-    No payload is consumed or output written during creation. Subsequent steps
-    allocate nothing. Scratch depends on the frame's advertised block size:
-    upstream 1.11.1 requests 2*block_size+4 bytes for independent blocks, plus
-    128 KiB for linked blocks, excluding context/allocator overhead. This API
-    retains support for all upstream frame block sizes; creation is not a
-    memory-budget admission policy. Use state_create_with_limits() to opt in
-    to a per-decoder block-size/scratch policy.
+    Creation reserves private scratch and state before returning. No payload
+    is consumed or output written during creation. Steps allocate nothing.
+    SH-4 stages one block for partial output. Linked frames with a dictionary
+    also reserve 64 KiB to combine dictionary and output history. The host
+    Frame decoder uses 2*block_size+4 bytes plus 128 KiB for linked blocks.
+    The unrestricted constructor accepts all block sizes. Use
+    state_create_with_limits() for per-decoder block and scratch limits.
 */
 pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create(
     const pvr_chunk_asset_section_t *section, void *destination,
@@ -131,9 +130,9 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
 
 /** Borrow a 4-byte aligned scratch arena until state destruction. Supply
     at least requirements.scratch_bytes or creation fails with EFBIG.
-    Keep it disjoint from the source, dictionary and output. The wrapper
-    and context still allocate at creation. Steps never allocate on the
-    heap. NULL with zero length selects ordinary private scratch. */
+    Keep it disjoint from the source, dictionary and output. State creation
+    allocates metadata. Steps never allocate on the heap. NULL with zero
+    length selects ordinary private scratch. */
 pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t destination_bytes,
@@ -168,21 +167,21 @@ void pvr_chunk_asset_lz4_state_destroy(
 
     Pass this function directly as pvr_chunk_asset_decoder_t. The callback
     context may be NULL for a frame without a dictionary, or point to one
-    pvr_chunk_asset_lz4_dictionary_t. Frame checksums remain enabled.
+    pvr_chunk_asset_lz4_dictionary_t. Only host builds verify checksums.
 */
 int pvr_chunk_asset_lz4_decode(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t destination_bytes, void *dictionary);
 
 /** Synchronous direct output for independent, dictionary-free frames.
-    Uses only the temporary header context on that path. Linked and
-    dictionary frames use the ordinary decoder. Checks section CRC in diagnostic and host builds. */
+    SH-4 decodes into final storage. Linked frames with an external dictionary
+    can require an extra 64 KiB of history. Only hosts verify section CRCs. */
 int pvr_chunk_asset_lz4_decode_direct(
     const pvr_chunk_asset_section_t *section, void *destination,
     size_t bytes, void *dictionary);
 
 /** Only for libPVR asset loader callbacks. The loader owns the
-    optional decoded section CRC check. This callback checks Frame integrity only.
+    host-side decoded section CRC check.
     For standalone output use pvr_chunk_asset_lz4_decode_direct(). */
 int pvr_chunk_asset_lz4_decode_for_loader(
     const pvr_chunk_asset_section_t *section, void *destination,

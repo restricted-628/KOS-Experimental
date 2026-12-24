@@ -58,8 +58,8 @@ int pvr_chunk_layer_section_query(size_t count, size_t *bytes);
 
 /** \brief Serialize sorted runtime entries into caller-owned storage.
 
-    Framing, CRCs and reserved bytes are written explicitly in little endian;
-    this never dumps native structs. Capacity, metadata, ordering and aliasing
+    Host tools write little-endian framing and CRCs. Dreamcast records are
+    local and leave checksum fields zero. Capacity, metadata, ordering and aliasing
     are checked before any write. Output must be disjoint from entries. Every
     failure preserves output; allocation and texture residency are not involved.
 */

@@ -672,7 +672,7 @@ each API's contract.
 | Destination | Existing examples / coverage | Remaining teaching gap |
 | --- | --- | --- |
 | Main RAM | `cdrom/direct-read`, `cdrom/direct-async`, `cdrom/stream`; `cdrom/fiber-read` adds cooperative application-fiber waiting; `cdrom/fiber-disc-contract` covers cooperative streams with simulated transport | Fiber reads and cooperative streams need live-media and hardware validation |
-| PVR RAM | `cdrom/fiber-vram`: generated texture, guarded allocation, cooperative DMA wait, readback and render fence; `cdrom/direct-raw-dma` includes simulated transfers/bounds | Physical-hardware execution remains required; ordinary one-shot reads support VRAM, staged streaming to VRAM is unsupported |
+| PVR RAM | `cdrom/fiber-vram`: host-verified texture, cooperative DMA wait and render fence without CPU texture readback; `cdrom/direct-raw-dma` includes simulated transfers/bounds | Physical-hardware execution remains required; ordinary one-shot reads support VRAM, staged streaming to VRAM is unsupported |
 | AICA wave RAM | [Direct wave-RAM loads and streaming](../../examples/dreamcast/cdrom/direct-aica/README.md) covers owned loads, reservation fills and the optional `playback` target for direct PCM and ADPCM loops | The player guards each inactive half. IRQ and audio latency need hardware measurements |
 | GAPS bridge SRAM | `cdrom/direct-gaps-stage`: explicit SRAM lease, GD-DMA completion, then G2 DMA to main RAM; `cdrom/fiber-disc-contract` checks the lease-based fiber adapter with a submission spy | A live-media fiber/GAPS example and bridge/hardware validation remain teaching gaps |
 

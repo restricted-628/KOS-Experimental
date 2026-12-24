@@ -24,8 +24,8 @@ static int mount_image(snd_pack_t *pack, const void *image, size_t bytes, bool p
     uint32_t count = word(p + 8);
     if(!count || count > 1024 || 32 * (count + 1) > bytes)
         return fail(EINVAL);
-    if(project && !KOS_ASSET_CHECKS) {
-        *pack = (snd_pack_t){p, (uint32_t)bytes, count, 0, true};
+    if(!KOS_ASSET_CHECKS) {
+        *pack = (snd_pack_t){p, (uint32_t)bytes, count, 0, project};
         return 0;
     }
     uint32_t next = 32 * (count + 1), last = 0;
@@ -203,8 +203,7 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
        asset->type != SND_ASSET_DSP || asset->bytes != 1448)
         return fail(EINVAL);
     const uint8_t *p = asset->data;
-    bool check = KOS_ASSET_CHECKS || !asset->owner->project;
-    if(check && (memcmp(p, "DSPP", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7]))
+    if(KOS_ASSET_CHECKS && (memcmp(p, "DSPP", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7]))
         return fail(EINVAL);
     snd_dsp_program_init(program);
     program->ring_size = (snd_dsp_ring_size_t)p[5];
@@ -217,11 +216,11 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
         for(unsigned j = 0; j < SND_DSP_STEP_WORDS; ++j)
             program->steps[i].word[j] = half(&p);
     for(unsigned i = 0; i < SND_DSP_OUTPUT_COUNT; ++i, p += 2) {
-        if(check && p[0] > 15)
+        if(KOS_ASSET_CHECKS && p[0] > 15)
             return fail(EINVAL);
         outputs[i] = (snd_dsp_output_t){p[0], p[1]};
     }
-    if(check && snd_dsp_program_validate(program, NULL))
+    if(KOS_ASSET_CHECKS && snd_dsp_program_validate(program, NULL))
         return -1;
     return asset->data[4];
 }

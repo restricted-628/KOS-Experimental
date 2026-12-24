@@ -100,11 +100,11 @@ int pvr_chunk_volume_section_open(
     }
     if(size < PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_VOLUME_SECTION_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_VOLUME_SECTION_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_VOLUME_SECTION_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_VOLUME_SECTION_HEADER_BYTES ||
        read_le16(bytes + 20) != PVR_CHUNK_VOLUME_SECTION_RECORD_BYTES ||
        read_le16(bytes + 22) != sizeof(uint16_t) ||
-       read_le32(bytes + HEADER_RESERVED1_OFFSET) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED1_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

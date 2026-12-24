@@ -1,7 +1,7 @@
 # Chunk model asset container
 
 This example converts a small OBJ at build time into one CHNK Chunk model
-asset. Its vertex partition is stored as a checksummed LZ4 Frame while the
+asset. Its vertex partition is stored as an independent LZ4 Frame while the
 polygon/state partition remains raw and independently addressable. A portable
 resource manifest lists texture identifier 7 and validates it against the
 admitted polygon stream before any surface is bound. The host compiler also
@@ -23,12 +23,10 @@ owned decode workspace, and opts into one LZ4 service fiber on a shared service
 executor. Its deliberately tiny test budget publishes at most 16 bytes between
 cooperative yields, making the example exercise multiple decode steps. The
 job explicitly admits only independent frames with at most 64 KiB blocks and
-131076 bytes of decoder scratch via `PVR_CHUNK_ASSET_LZ4_LIMITS`.
+a 64 KiB scratch arena on SH-4.
 The service reuses one aligned arena across its queue. Budget destination,
 context, job and service storage separately. General LZ4 callers remain free
-to choose other limits or use the original unrestricted entry points. The
-normal asset loader then checks both decoded CRCs and passes the streams through
-Chunk model admission without decoding the vertex partition twice.
+to choose other limits or use the original unrestricted entry points. The host checks the decoded CRCs. The loader reuses the decoded vertex partition.
 The cooked section avoids repeating Chunk stream traversal and indexed
 vertex assembly after loading. Its exact-sized, 32-byte-aligned cache storage
 is caller-owned and independently disposable.

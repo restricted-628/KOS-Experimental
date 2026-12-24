@@ -137,7 +137,7 @@ def packages(config, root, *, compact=False):
         image = (root / member["elf"]).read_bytes()
         profile = PROFILE_P1 if slot["profile"] == "p1" else PROFILE_VM
         data, identity = pack(image, slot["base"], slot["bytes"], profile, config["imports"],
-                              compact=compact)
+                              compact=compact, member_id=len(rows))
         verify(data, identity, image)
         plan = static_c_plan(image, slot["base"], slot["bytes"], profile, config["imports"])
         for symbol in member["exports"]:
@@ -154,8 +154,7 @@ def packages(config, root, *, compact=False):
                          identity=identity, initialized_bytes=sum(s["file_size"] for s in spans),
                          bss_bytes=sum(s["zero_size"] for s in spans),
                          used_extent_bytes=used_end, tail_headroom_bytes=slot["bytes"] - used_end))
-        digest = ",".join("0x" + identity["package_sha256"][i:i+2] for i in range(0, 64, 2))
-        crows.append('    {%d, "%s", {%d, {%s}}}' % (index, filename, len(data), digest))
+        crows.append('    {%d, "%s", {%d, %d}}' % (index, filename, len(data), identity["member_id"]))
     header = ["/* Generated; one overlay project catalog per application. */",
               "#ifndef DCO_PROJECT_H", "#define DCO_PROJECT_H", "#include <kos/overlay.h>",
               "#include <string.h>", "__BEGIN_DECLS",
@@ -178,7 +177,7 @@ def packages(config, root, *, compact=False):
             "    if(!view || !symbol || id >= DCO_MEMBER_COUNT) return NULL;",
             "    const dco_project_member_t *m = &dco_project_members[id];",
             "    if(view->base != dco_project_slots[m->slot].base ||",
-            "       memcmp(view->identity.sha256, m->expected.sha256, 32)) return NULL;",
+            "       view->identity.member_id != id) return NULL;",
             *lookups, "    return NULL;", "}"]
     header += ["__END_DECLS", "#endif"]
     source = ['#include "dco_project.h"', "const ovl_slot_options_t dco_project_slots[DCO_SLOT_COUNT] = {"]
@@ -276,6 +275,14 @@ def json_bytes(value):
     return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
 
 
+def verify_files(directory, outputs):
+    """Compare the staged files with the build from the original inputs."""
+    for filename, content in outputs.items():
+        actual = (directory / filename).read_bytes()
+        require(hashlib.sha256(actual).digest() == hashlib.sha256(content).digest(),
+                "staged file mismatch: " + filename)
+
+
 def write_new(directory, outputs):
     # All semantic validation precedes creation. An I/O failure may leave a
     # partial directory; only successful command completion permits publication.
@@ -283,6 +290,7 @@ def write_new(directory, outputs):
     for filename, content in outputs.items():
         with (directory / filename).open("xb") as output:
             output.write(content)
+    verify_files(directory, outputs)
 
 
 def link_groups(config, groups, output, linker, script):
@@ -314,11 +322,11 @@ def link_groups(config, groups, output, linker, script):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("layout", "fit", "package", "link"):
+    for command in ("layout", "fit", "package", "verify", "link"):
         p = sub.add_parser(command)
         p.add_argument("project", type=Path)
         p.add_argument("output", type=Path)
-        if command == "package":
+        if command in ("package", "verify"):
             p.add_argument("--compact", action="store_true")
         if command == "link":
             p.add_argument("--group", nargs="+", action="append", required=True)
@@ -348,7 +356,10 @@ def main():
         else:
             outputs = layout(config) if args.command == "layout" else packages(
                 config, args.project.parent, compact=args.compact)
-            write_new(args.output, outputs)
+            if args.command == "verify":
+                verify_files(args.output, outputs)
+            else:
+                write_new(args.output, outputs)
     except (OSError, ValueError, TypeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"overlay-project: {error}\n")
 

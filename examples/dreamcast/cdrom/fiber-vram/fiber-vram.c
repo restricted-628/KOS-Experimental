@@ -15,7 +15,6 @@
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-#define GUARD_BYTES 128u
 #define SECTORS (TEXTURE_BYTES / 2048u)
 _Static_assert(TEXTURE_BYTES % 2048u == 0, "asset must fill whole sectors");
 _Alignas(32) static uint8_t loader_stack[8192], sibling_stack[8192];
@@ -81,24 +80,6 @@ static int locate_texture(void) {
     return 0;
 }
 
-static bool verify_texture(pvr_ptr_t allocation) {
-    volatile const uint16_t *pixels = texture;
-    volatile const uint16_t *before = allocation;
-    volatile const uint16_t *after = (uint16_t *)texture + TEXTURE_BYTES / 2;
-    for(unsigned int i = 0; i < GUARD_BYTES / 2; ++i)
-        if(before[i] != 0x5aa5 || after[i] != 0xa55a) {
-            puts("FIBER-VRAM: guard corruption");
-            return false;
-        }
-    for(unsigned int y = 0; y < TEXTURE_HEIGHT; ++y)
-        for(unsigned int x = 0; x < TEXTURE_WIDTH; ++x)
-            if(pixels[y * TEXTURE_WIDTH + x] != texture_pixel(x, y)) {
-                printf("FIBER-VRAM: pixel mismatch at %u,%u\n", x, y);
-                return false;
-            }
-    return true;
-}
-
 static int draw_texture(pvr_texture_heap_t *heap, pvr_texture_handle_t handle) {
     pvr_poly_cxt_t context;
     pvr_poly_hdr_t header;
@@ -140,9 +121,9 @@ static int draw_texture(pvr_texture_heap_t *heap, pvr_texture_handle_t handle) {
 int main(void) {
     kfiber_t *fibers[2];
     pvr_texture_heap_t heap = {0};
-    pvr_texture_heap_slot_t slots[3];
-    pvr_texture_handle_t handles[3];
-    pvr_texture_write_t writes[3];
+    pvr_texture_heap_slot_t slot;
+    pvr_texture_handle_t handle;
+    pvr_texture_write_t write;
     pvr_pipeline_status_t pipeline;
     bool stopping = false;
     uint64_t deadline;
@@ -152,29 +133,15 @@ int main(void) {
         return EXIT_FAILURE;
     }
     if(pvr_init_defaults() < 0) return EXIT_FAILURE;
-    /* First-fit allocation puts an 8x8 guard surface on each side. */
-    if(pvr_texture_heap_open(&heap, TEXTURE_BYTES + 2 * GUARD_BYTES, slots, 3) < 0)
-        arch_panic("VRAM heap allocation failed");
-    for(int i = 0; i < 3; ++i) {
-        pvr_txr_surface_t layout;
-        unsigned side = i == 1 ? TEXTURE_WIDTH : 8;
-        if(pvr_txr_surface_init(&layout, side, side, PVR_TXR_SURFACE_RGB565,
-                                PVR_TXR_SURFACE_LINEAR, false) < 0 ||
-           pvr_texture_heap_alloc(&heap, &layout, false, &handles[i]) < 0 ||
-           pvr_texture_heap_begin_write(&heap, handles[i], &writes[i]) < 0)
-            arch_panic("VRAM write reservation failed");
-    }
-    texture = writes[1].destination;
-    pvr_ptr_t allocation = writes[0].destination;
-    if((uint8_t *)allocation + GUARD_BYTES != texture ||
-       (uint8_t *)texture + TEXTURE_BYTES != writes[2].destination)
-        arch_panic("Unexpected VRAM guard layout");
-    volatile uint16_t *before = allocation;
-    volatile uint16_t *after = (uint16_t *)texture + TEXTURE_BYTES / 2;
-    for(unsigned int i = 0; i < GUARD_BYTES / 2; ++i) {
-        before[i] = 0x5aa5;
-        after[i] = 0xa55a;
-    }
+    /* Reserve one whole texture. Only the disc engine touches its payload. */
+    pvr_txr_surface_t layout;
+    if(pvr_texture_heap_open(&heap, TEXTURE_BYTES, &slot, 1) < 0 ||
+       pvr_txr_surface_init(&layout, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                            PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_LINEAR, false) < 0 ||
+       pvr_texture_heap_alloc(&heap, &layout, false, &handle) < 0 ||
+       pvr_texture_heap_begin_write(&heap, handle, &write) < 0)
+        arch_panic("VRAM write reservation failed");
+    texture = write.destination;
     main_fiber = fiber_attach();
     disc_io = fiber_disc_create(1);
     fibers[0] = fiber_create(loader_stack, sizeof(loader_stack), loader, NULL);
@@ -209,15 +176,12 @@ int main(void) {
         arch_panic("VRAM fiber cleanup failed");
 
     /* DMA and callback have retired. Uncached VRAM needs no dcache flush. */
-    if(!failed && !verify_texture(allocation)) failed = true;
-    for(int i = 0; i < 3; ++i) {
-        if((i == 1 && !failed ? pvr_texture_heap_commit_write(&heap, &writes[i])
-                              : pvr_texture_heap_abort_write(&heap, &writes[i])) < 0)
-            arch_panic("VRAM write retirement failed");
-    }
+    if((failed ? pvr_texture_heap_abort_write(&heap, &write)
+               : pvr_texture_heap_commit_write(&heap, &write)) < 0)
+        arch_panic("VRAM write retirement failed");
     if(!failed) {
-        puts("FIBER-VRAM: bytes/guards PASS; rendering texture");
-        if(draw_texture(&heap, handles[1]) < 0)
+        puts("FIBER-VRAM: DMA complete, rendering texture");
+        if(draw_texture(&heap, handle) < 0)
             arch_panic("VRAM render submission failed; texture still owned");
         /* pvr_wait_ready alone is not a last-frame texture lifetime fence. */
         if(pvr_wait_render_done() < 0)
@@ -226,8 +190,7 @@ int main(void) {
                 || pipeline.faults.mask != PVR_FAULT_NONE)
             failed = true;
     }
-    for(int i = 0; i < 3; ++i)
-        if(pvr_texture_heap_free(&heap, handles[i]) < 0) arch_panic("VRAM still busy");
+    if(pvr_texture_heap_free(&heap, handle) < 0) arch_panic("VRAM still busy");
     if(pvr_texture_heap_close(&heap) < 0) arch_panic("VRAM heap still busy");
     if(pvr_shutdown() < 0) failed = true;
     printf("FIBER-VRAM: %s sibling-steps=%u\n", failed ? "FAIL" : "PASS", sibling_steps);

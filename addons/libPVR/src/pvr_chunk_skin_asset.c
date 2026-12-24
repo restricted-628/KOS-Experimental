@@ -94,11 +94,11 @@ int pvr_chunk_skin_general_section_open(
     }
     if(size < PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES ||
        read_le32(bytes) != PVR_CHUNK_SKIN_GENERAL_MAGIC ||
-       read_le16(bytes + 4) != PVR_CHUNK_SKIN_GENERAL_RESERVED ||
+       PVR_ASSET_INVALID(read_le16(bytes + 4) != PVR_CHUNK_SKIN_GENERAL_RESERVED) ||
        read_le16(bytes + 6) != PVR_CHUNK_SKIN_GENERAL_HEADER_BYTES ||
        read_le16(bytes + 24) != PVR_CHUNK_SKIN_GENERAL_SPAN_BYTES ||
        read_le16(bytes + 26) != PVR_CHUNK_SKIN_GENERAL_WEIGHT_BYTES ||
-       read_le32(bytes + HEADER_RESERVED_OFFSET) ||
+       PVR_ASSET_INVALID(read_le32(bytes + HEADER_RESERVED_OFFSET)) ||
        PVR_ASSET_INVALID(read_le32(bytes + HEADER_CRC_OFFSET) !=
            crc32_bytes(bytes, HEADER_CRC_BYTES))) {
         errno = EILSEQ;

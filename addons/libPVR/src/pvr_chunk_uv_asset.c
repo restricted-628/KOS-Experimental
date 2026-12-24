@@ -145,8 +145,11 @@ int pvr_chunk_uv_section_write(const pvr_chunk_uv_asset_source_t *sources,
         put32(b, bindings[i].layer);
         put32(b + 4, bindings[i].source);
     }
-    put32(p + 32, crc(p + 40, bytes - 40));
-    put32(p + 36, crc(p, 36));
+    /* Target-local records keep the zeroed checksum slots. */
+    if(KOS_ASSET_CHECKS) {
+        put32(p + 32, crc(p + 40, bytes - 40));
+        put32(p + 36, crc(p, 36));
+    }
     return 0;
 }
 

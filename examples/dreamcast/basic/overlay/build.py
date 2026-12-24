@@ -89,9 +89,13 @@ def main():
     run([tools / (prefix + "objcopy"), "-O", "binary", final, out / "overlay.bin"])
     # The fixture aliases retain exactly the generated catalog's package bytes.
     for name in ("a", "b"):
-        (out / (name.upper() + ".DCO")).write_bytes((packages / ("member_" + name + ".dco")).read_bytes())
+        data = (packages / ("member_" + name + ".dco")).read_bytes()
+        target = out / (name.upper() + ".DCO")
+        target.write_bytes(data)
+        if target.read_bytes() != data:
+            raise ValueError("staged package mismatch: " + name)
     original = (out / "A.DCO").read_bytes()
-    for name, offset in (("BADHEAD.DCO", 0), ("BADHASH.DCO", len(original) - 1)):
+    for name, offset in (("BADHEAD.DCO", 0), ("BADID.DCO", 8)):
         damaged = bytearray(original)
         damaged[offset] ^= 1
         (out / name).write_bytes(damaged)

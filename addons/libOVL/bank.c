@@ -4,7 +4,6 @@
 #include <kos/ovl_bank.h>
 #include <kos/fs.h>
 #include <kos/thread.h>
-#include <kos/timer.h>
 #include <kos/irq.h>
 #include <dc/fs_iso9660.h>
 #include <errno.h>
@@ -12,7 +11,6 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
-#include "sha256.h"
 
 #define SECTOR 2048u
 
@@ -33,8 +31,7 @@ struct ovl_bank {
     file_t fd;
     cdrom_request_t *request;
     uint8_t *scratch;
-    size_t current, transferred, pending, verified;
-    ovl_sha256_t hash;
+    size_t current, transferred, pending;
     bank_item_t items[];
 };
 
@@ -193,31 +190,6 @@ static int load_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item
         return b->request ? 0 : -1;
     }
     size_t prefix = item->direct < a->encoded ? item->direct : a->encoded;
-    size_t budget = b->options.verify_bytes ? b->options.verify_bytes : 8192;
-    uint64_t start = timer_us_gettime64();
-    if(!b->verified) ovl_sha256_init(&b->hash);
-    while(budget && b->verified < a->encoded) {
-        bool direct = b->verified < prefix;
-        size_t n = (direct ? prefix : a->encoded) - b->verified;
-        if(n > budget) n = budget;
-        const uint8_t *src = direct ? item->data + b->verified :
-                                      b->scratch + (b->verified - prefix);
-        ovl_sha256_update(&b->hash, src, n);
-        budget -= n;
-        b->verified += n;
-    }
-    b->stats.verify_us += timer_us_gettime64() - start;
-    if(b->verified < a->encoded) return 0;
-    uint8_t digest[32];
-    ovl_sha256_final(&b->hash, digest);
-    if(memcmp(digest, a->sha256, sizeof(digest))) return fail(EILSEQ);
-    if(KOS_ASSET_CHECKS) {
-        const uint8_t *last = item->direct == a->span ? item->data : b->scratch;
-        size_t skip = item->direct == a->span ? 0 : prefix;
-        for(size_t i = a->encoded - skip; i < a->span - skip; ++i)
-            if(last[i]) return fail(EILSEQ);
-    }
-
     const void *staged = b->scratch;
     if(a->compressed) {
         uint8_t *dst = item->cookie ? b->scratch + a->span : item->data;
@@ -245,7 +217,7 @@ int ovl_bank_poll(ovl_bank_t *b) {
     int result = load_item(b, &b->catalog->assets[b->current], &b->items[b->current]);
     if(result < 0) goto failed;
     if(!result) return 0;
-    b->transferred = b->verified = 0;
+    b->transferred = 0;
     if(++b->current < b->catalog->count) return 0;
     file_t fd = b->fd;
     b->fd = FILEHND_INVALID;

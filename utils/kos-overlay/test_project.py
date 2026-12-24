@@ -8,7 +8,7 @@ import unittest
 
 from dco_pack import SECTION, SYMBOL, pack
 from elf_plan import ELF_HEADER
-from project import project, layout, fit, packages, resident_check, unique_pairs, write_new
+from project import project, layout, fit, packages, resident_check, unique_pairs, write_new, verify_files
 from test_package import member
 from test_plan import BASE
 
@@ -105,6 +105,8 @@ class ProjectTests(unittest.TestCase):
             result = packages(project(config()), root)
             self.assertEqual(result["member_menu.dco"], pack(member(), BASE, 8192)[0])
             report = json.loads(result["project.json"])
+            self.assertNotEqual(result["member_menu.dco"], result["member_play.dco"])
+            self.assertEqual(report["members"][1]["identity"]["member_id"], 1)
             self.assertFalse(report["resident_link_checked"])
             self.assertEqual(report["members"][0]["bss_bytes"], 4)
             self.assertEqual(report["members"][0]["tail_headroom_bytes"], 4088)
@@ -113,6 +115,9 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(result, packages(project(config()), root))
             out = root / "out"
             write_new(out, result)
+            (out / "member_play.dco").write_bytes(result["member_menu.dco"])
+            with self.assertRaisesRegex(ValueError, "member_play.dco"):
+                verify_files(out, result)
             with self.assertRaises(FileExistsError):
                 write_new(out, result)
             self.assertEqual((out / "member_menu.dco").read_bytes(), result["member_menu.dco"])

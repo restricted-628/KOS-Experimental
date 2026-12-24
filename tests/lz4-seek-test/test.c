@@ -5,7 +5,10 @@
 #include "lz4_seek_format.h"
 #include <lz4.h>
 #include <kosdec/afs.h>
+#include <kos/asset_checks.h>
+#if KOS_ASSET_CHECKS
 #include <xxhash.h>
+#endif
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -116,6 +119,7 @@ int lz4_block_submit(lz4_block_service_t *s, lz4_block_job_t *j) {
         errno = EAGAIN;
         return -1;
     }
+    assert(!!j->consume == KOS_ASSET_CHECKS);
     job = j;
     return 0;
 }
@@ -185,6 +189,12 @@ int main(int argc, char **argv) {
     kls_put(disc + 12, span);
     assert(!kosdec_afs_open(&archive, archive_read, disc, span + KLS_SECTOR));
     assert(!kosdec_afs_get(&archive, 0, &member));
+#if !KOS_ASSET_CHECKS
+    /* Stale header, index and block hashes cannot affect either reader. */
+    packed[16] ^= 1;
+    packed[20] ^= 1;
+    if(size) packed[KLS_HEADER + 4] ^= 1;
+#endif
     lz4_seek_t *f = lz4_seek_open(member_read, &member, member.bytes);
     lz4_seek_iso_t *s = lz4_seek_iso_open(7, member.offset, member.bytes, &decoder, 100);
     assert(f && s && lz4_seek_size(f) == size && lz4_seek_iso_size(s) == size);
@@ -228,6 +238,7 @@ int main(int argc, char **argv) {
         shortage = 0;
         uint32_t first = KLS_HEADER + KLS_ENTRY * kls_get(packed + 12);
         uint32_t second = kls_get(packed + KLS_HEADER);
+#if KOS_ASSET_CHECKS
         for(int i = 0; i < 2; ++i) {
             uint32_t bad = i ? second : first + 1;
             packed[bad] ^= 0x80;
@@ -246,6 +257,14 @@ int main(int argc, char **argv) {
         kls_put(packed + KLS_HEADER, second);
         kls_put(packed + 16, XXH32(packed + KLS_HEADER, first - KLS_HEADER, 0));
         kls_put(packed + 20, XXH32(packed, 20, 0));
+#else
+        kls_put(packed + KLS_HEADER, first);
+        lz4_seek_t *bad = lz4_seek_open(read_at, packed, span);
+        assert(bad && lz4_seek_read(bad, 0, out, size, scratch, sizeof(scratch)) < 0);
+        assert(errno == EILSEQ);
+        lz4_seek_close(bad);
+        kls_put(packed + KLS_HEADER, second);
+#endif
     }
     lz4_seek_close(f);
     assert(!lz4_seek_iso_close(s));

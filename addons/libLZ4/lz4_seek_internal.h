@@ -11,7 +11,6 @@ struct lz4_seek {
     lz4_seek_reader_t read_at;
     void *context;
     uint32_t size, block, span;
-    int checked;
     uint8_t index[];
 };
 
@@ -30,7 +29,7 @@ static inline size_t kls_bytes(const lz4_seek_t *f, uint32_t i) {
     return left < f->block ? left : f->block;
 }
 
-/* The checked open already bounded every entry. Packaged readers only
+/* Host tools bound every entry. Dreamcast readers only
    need the selected block to fit the actual extent and decode workspace. */
 static inline int kls_range(const lz4_seek_t *f, uint32_t i) {
     uint32_t start = kls_offset(f, i), end = kls_offset(f, i + 1);
@@ -43,5 +42,7 @@ static inline int kls_valid(const lz4_seek_t *f, uint32_t offset,
     return f && offset <= f->size && bytes <= f->size - offset && (dst || !bytes);
 }
 
+#if KOS_ASSET_CHECKS
 int kls_verify(const lz4_seek_t *f, uint32_t i, const void *decoded);
+#endif
 #endif

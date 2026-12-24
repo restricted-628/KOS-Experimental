@@ -341,8 +341,9 @@ int main(int argc, char **argv) {
     ovl_token_t token = {0}; ovl_view_t view;
     CHECK(!ovl_acquire(slot, &token, &view) && view.generation == 3);
     CHECK(!ovl_release(slot, &token));
-    CHECK(ovl_load(slot, "/cd/BADHASH.DCO", &member_identity[0], &result) < 0);
+    CHECK(ovl_load(slot, "/cd/BADID.DCO", &member_identity[0], &result) < 0);
     CHECK(result.error == ENOEXEC && !result.image_admitted && !result.source_close_error);
+    CHECK(!ovl_unload(slot));
     CHECK(ovl_acquire(slot, &token, &view) < 0 && errno == ENOENT);
     held_cleanup();
     CHECK(!ovl_unload(slot) && !ovl_slot_destroy(slot)); slot = NULL;

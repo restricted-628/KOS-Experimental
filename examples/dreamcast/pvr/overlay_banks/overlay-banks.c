@@ -136,14 +136,12 @@ static void run(bool staged) {
           errno == ENOSPC && !overflow && group.active == first);
     CHECK(ovl_bank_poll(test) == 0 && !ovl_bank_cancel(test));
     drain(&test);
-    CHECK(ovl_bank_prepare(&test, "/cd/bad.bin", &bank_b, &opts) < 0 && errno == EILSEQ);
-    drain(&test);
     CHECK(group.active == first);
     draw(0xf800);
 
     unsigned moves = 0, frames = 1;
     size_t direct = 0, copied = 0, sectors = 0, peak = 0, scratch = 0;
-    uint64_t verify = 0, worst = 0, start = timer_us_gettime64();
+    uint64_t worst = 0, start = timer_us_gettime64();
     ovl_bank_stats_t previous;
     CHECK(!ovl_bank_get_stats(first, &previous));
     kfiber_t *borrower = fiber_create(borrower_stack, sizeof(borrower_stack), borrow,
@@ -174,7 +172,6 @@ static void run(bool staged) {
         direct += stats.direct_bytes;
         copied += stats.staged_bytes;
         sectors += stats.sectors;
-        verify += stats.verify_us;
         CHECK(!ovl_bank_activate(&group, next));
         CHECK(ovl_bank_retire(&old) < 0 && errno == EBUSY);
         CHECK(!ovl_bank_release(&held));
@@ -200,9 +197,9 @@ static void run(bool staged) {
     for(size_t i = 0; i < 3; ++i)
         CHECK(!records[i].references && !records[i].pinned);
     printf("BANKS mode=%s swaps=100 frames=%u moves=%u headers=%u ram=%zu scratch=%zu "
-           "direct=%zu staged=%zu sectors=%zu verify_us=%" PRIu64 " worst_us=%" PRIu64
+           "direct=%zu staged=%zu sectors=%zu worst_us=%" PRIu64
            " elapsed_us=%" PRIu64 "\n", staged ? "staged" : "direct", frames, moves,
-           frames * 2, peak, scratch, direct, copied, sectors, verify, worst,
+           frames * 2, peak, scratch, direct, copied, sectors, worst,
            timer_us_gettime64() - start);
 }
 

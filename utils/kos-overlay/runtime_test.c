@@ -6,7 +6,6 @@
 #include "test_os.h"
 #include <kos/overlay.h>
 #include "package.h"
-#include "sha256.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -242,10 +241,9 @@ static void package_tests(void) {
     plan.fini_count = 1;
     assert((ovl_package_segments(image + 64, &plan) < 0) == KOS_ASSET_CHECKS);
     /* Constrained header fields and incomplete lifecycle tables. */
-    const size_t fields[] = {0, 4, 6, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44};
+    const size_t fields[] = {0, 4, 6, 12, 16, 20, 24, 28, 32, 36, 40, 44};
     for(size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
         size_t at = fields[i];
-        if(!KOS_ASSET_CHECKS && at == 8) continue;
         image[at] ^= 1;
         assert(ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan) < 0);
         image[at] ^= 1;
@@ -431,7 +429,7 @@ static void runtime_tests(void) {
     /* Every preparation failure preserves bytes, identity and old generation. */
     uint8_t before[8192];
     memcpy(before, ram, sizeof(before));
-    for(unsigned fault = 0; fault < 14; ++fault) {
+    for(unsigned fault = 0; fault < 15; ++fault) {
         reset_io();
         if(fault == 0) allocation_error = 1;
         if(fault == 1) open_error = EACCES;
@@ -441,6 +439,7 @@ static void runtime_tests(void) {
         if(fault == 5) size_delta = -1;
         if(fault == 6) eof_at = 63;
         if(fault == 7) fail_at = 80;
+        if(fault == 14) image[8] ^= 1; /* Different member in the same slot. */
         if(fault == 8) image[0] ^= 1;
         if(fault == 9) image[67] ^= 0x80; /* Out-of-slot write. */
         if(fault == 10) oversized = true;
@@ -452,6 +451,7 @@ static void runtime_tests(void) {
         assert(!cache_calls && !loads && !unloads);
         assert(result.source_close_error == (fault == 12 ? ENOSPC : 0));
         if(fault == 12) assert(result.error == EIO);
+        if(fault == 14) image[8] ^= 1; /* Different member in the same slot. */
         if(fault == 8) image[0] ^= 1;
         if(fault == 9) image[67] ^= 0x80; /* Out-of-slot write. */
         if(fault == 13) write32(image + 28, OVL_PROFILE_P1);
@@ -467,23 +467,19 @@ static void runtime_tests(void) {
         const char *paths[] = {"/rd/member.dco", "/cd/../member.dco", "/cd/./member.dco", "/cd//member.dco"};
         assert(ovl_load(slot, paths[i], &trusted, &result) < 0 && errno == EINVAL);
     }
-    /* Read failure, EOF, whole-file digest and close failure after retirement. */
+    /* Read failure, EOF and close failure after retirement. */
     uint64_t generation = 1;
-    for(unsigned fault = 0; fault < (KOS_ASSET_CHECKS ? 5u : 6u); ++fault) {
+    for(unsigned fault = 0; fault < 4; ++fault) {
         reset_io();
-        if(fault == 5) image[88] ^= 1; /* Reserved byte still covered by digest. */
         if(fault == 0) fail_at = 128;
         if(fault == 1) eof_at = image_bytes - 1;
-        if(fault == 2) image[image_bytes - 1] ^= 1; /* Non-loadable metadata. */
-        if(fault == 3) close_error = EIO;
-        if(fault == 4) { fail_at = 128; close_error = ENOSPC; }
+        if(fault == 2) close_error = EIO;
+        if(fault == 3) { fail_at = 128; close_error = ENOSPC; }
         assert(ovl_load(slot, "/cd/member.dco", &trusted, &result) < 0);
         assert(!result.image_admitted && !live_fd && closes == 1);
         assert(unloads == 1 && !loads && !cache_calls);
-        if(fault == 4) assert(result.error == EIO && result.source_close_error == ENOSPC);
+        if(fault == 3) assert(result.error == EIO && result.source_close_error == ENOSPC);
         expect_empty(slot);
-        if(fault == 2) image[image_bytes - 1] ^= 1;
-        if(fault == 5) image[88] ^= 1;
         reset_io();
         load_ok(slot, ++generation);
     }
@@ -556,7 +552,7 @@ static uint8_t *read_file(const char *path, size_t *bytes) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3 || argc == 4);
+    assert(argc == 2 || argc == 3);
     if(!strcmp(argv[1], "--profile")) {
         image = read_file(argv[2], &image_bytes);
         assert(image_bytes >= 128);
@@ -564,39 +560,11 @@ int main(int argc, char **argv) {
         free(image);
         return 0;
     }
-    if(!strcmp(argv[1], "--sha")) {
-        size_t bytes;
-        uint8_t *data = read_file(argv[2], &bytes);
-        const size_t chunks[] = {1, 7, 55, 64, 65, 32768};
-        for(size_t i = 0; i < sizeof(chunks) / sizeof(*chunks); ++i) {
-            ovl_sha256_t hash;
-            uint8_t digest[32];
-            ovl_sha256_init(&hash);
-            for(size_t offset = 0; offset < bytes;) {
-                size_t n = bytes - offset;
-                if(n > chunks[i]) n = chunks[i];
-                ovl_sha256_update(&hash, data + offset, n);
-                offset += n;
-            }
-            ovl_sha256_final(&hash, digest);
-            for(size_t j = 0; j < sizeof(digest); ++j) printf("%02x", digest[j]);
-            puts("");
-        }
-        free(data);
-        return 0;
-    }
     bool large = !strcmp(argv[1], "--large");
     bool vm = !strcmp(argv[1], "--vm");
-    assert(argc == (large || vm ? 4 : 3));
+    assert(argc == (large || vm ? 3 : 2));
     image = read_file(argv[large || vm ? 2 : 1], &image_bytes);
     trusted.package_bytes = image_bytes;
-    const char *digest = argv[large || vm ? 3 : 2];
-    assert(strlen(digest) == 64);
-    for(unsigned i = 0; i < 32; ++i) {
-        unsigned value;
-        assert(sscanf(digest + 2 * i, "%2x", &value) == 1);
-        trusted.sha256[i] = value;
-    }
     if(vm) vm_runtime_tests();
     else if(large) large_tests();
     else {

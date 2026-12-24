@@ -99,7 +99,7 @@ typedef struct pvr_chunk_asset_section {
     const void *stored_data;
     size_t stored_bytes;
     size_t decoded_bytes;
-    uint32_t decoded_crc32;
+    uint32_t decoded_crc32; /**< Host verification only. Zero in Dreamcast views. */
     uint32_t dictionary_id;
     pvr_chunk_asset_codec_t codec;
     uint32_t type;       /**< pvr_chunk_asset_section_type_t or extension. */
@@ -224,7 +224,7 @@ int pvr_chunk_asset_section_workspace_query(
     const pvr_chunk_asset_view_t *view, size_t index,
     pvr_chunk_asset_section_workspace_requirements_t *requirements);
 
-/** \brief Materialize one section. Host and diagnostic builds check its CRC.
+/** \brief Materialize one section. Host builds check its CRC.
 
     On success, \a decoded either borrows immutable raw asset bytes or points
     to the supplied workspace. No allocation or section-specific parsing is
@@ -270,7 +270,7 @@ int pvr_chunk_asset_pair_workspace_query(
 /** \brief Materialize a Chunk model from an asset.
 
     Workspace may be NULL only when the query reports zero bytes. It must be
-    32-byte aligned otherwise. Host and diagnostic builds check decoded CRCs before
+    32-byte aligned otherwise. Host builds check decoded CRCs before
     the loader publishes \a model_view. No hidden memory,
     thread, fiber, or service is created. Workspace may not overlap the source
     asset. Default SH-4 builds use the matching MODL statistics when available.

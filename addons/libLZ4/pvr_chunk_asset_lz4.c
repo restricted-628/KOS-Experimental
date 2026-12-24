@@ -18,6 +18,59 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int validate_section(const pvr_chunk_asset_section_t *section,
+                           const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
+    if(!section || !section->stored_data || !section->stored_bytes ||
+       !section->decoded_bytes ||
+       section->codec != PVR_CHUNK_ASSET_CODEC_LZ4_FRAME) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(section->dictionary_id &&
+       (!dictionary || !dictionary->data || !dictionary->size ||
+        dictionary->id != section->dictionary_id)) {
+        errno = ENOENT;
+        return -1;
+    }
+    return 0;
+}
+
+static int validate_buffers(const pvr_chunk_asset_section_t *section,
+                            void *destination, size_t bytes,
+                            const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
+    if(validate_section(section, dictionary) < 0)
+        return -1;
+    if(!destination || bytes != section->decoded_bytes) {
+        errno = EINVAL;
+        return -1;
+    }
+    int overlap = ranges_overlap(section->stored_data, section->stored_bytes,
+                                 destination, bytes);
+    if(overlap) {
+        errno = overlap < 0 ? EOVERFLOW : EINVAL;
+        return -1;
+    }
+    return 0;
+}
+
+pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
+    const pvr_chunk_asset_lz4_limits_t *limits) {
+    return pvr_chunk_asset_lz4_state_create_with_scratch(
+        section, destination, destination_bytes, dictionary, limits, NULL, 0);
+}
+
+pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes,
+    const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
+    return pvr_chunk_asset_lz4_state_create_with_limits(
+        section, destination, destination_bytes, dictionary, NULL);
+}
+
+#if KOS_ASSET_CHECKS
 struct pvr_chunk_asset_lz4_state {
     pvr_chunk_asset_section_t section;
     uint8_t *destination;
@@ -71,41 +124,6 @@ static int state_fail(pvr_chunk_asset_lz4_state_t *state, int error) {
 static int frame_errno(size_t result) {
     return LZ4F_getErrorCode(result) == LZ4F_ERROR_allocation_failed ?
            ENOMEM : EILSEQ;
-}
-
-static int validate_section(const pvr_chunk_asset_section_t *section,
-                           const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
-    if(!section || !section->stored_data || !section->stored_bytes ||
-       !section->decoded_bytes ||
-       section->codec != PVR_CHUNK_ASSET_CODEC_LZ4_FRAME) {
-        errno = EINVAL;
-        return -1;
-    }
-    if(section->dictionary_id &&
-       (!dictionary || !dictionary->data || !dictionary->size ||
-        dictionary->id != section->dictionary_id)) {
-        errno = ENOENT;
-        return -1;
-    }
-    return 0;
-}
-
-static int validate_buffers(const pvr_chunk_asset_section_t *section,
-                            void *destination, size_t bytes,
-                            const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
-    if(validate_section(section, dictionary) < 0)
-        return -1;
-    if(!destination || bytes != section->decoded_bytes) {
-        errno = EINVAL;
-        return -1;
-    }
-    int overlap = ranges_overlap(section->stored_data, section->stored_bytes,
-                                 destination, bytes);
-    if(overlap) {
-        errno = overlap < 0 ? EOVERFLOW : EINVAL;
-        return -1;
-    }
-    return 0;
 }
 
 /* Keep sizing tied to the pinned upstream dstage_init implementation. Never
@@ -200,15 +218,6 @@ static void arena_free(void *opaque, void *ptr) {
     pvr_chunk_asset_lz4_state_t *state = opaque;
     if(ptr == state->context)
         free(ptr);
-}
-
-pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_limits(
-    const pvr_chunk_asset_section_t *section, void *destination,
-    size_t destination_bytes,
-    const pvr_chunk_asset_lz4_dictionary_t *dictionary,
-    const pvr_chunk_asset_lz4_limits_t *limits) {
-    return pvr_chunk_asset_lz4_state_create_with_scratch(
-        section, destination, destination_bytes, dictionary, limits, NULL, 0);
 }
 
 pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
@@ -309,14 +318,6 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
     return state;
 }
 
-pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create(
-    const pvr_chunk_asset_section_t *section, void *destination,
-    size_t destination_bytes,
-    const pvr_chunk_asset_lz4_dictionary_t *dictionary) {
-    return pvr_chunk_asset_lz4_state_create_with_limits(
-        section, destination, destination_bytes, dictionary, NULL);
-}
-
 int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
                                    size_t output_budget) {
     const uint8_t *source;
@@ -356,7 +357,7 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
         if(LZ4F_isError(result))
             return state_fail(state, frame_errno(result));
 
-        if(KOS_ASSET_CHECKS && !state->loader_crc)
+        if(!state->loader_crc)
             state->crc = crc32_update(state->crc,
                                       state->destination + state->output_offset,
                                       output_bytes);
@@ -373,29 +374,11 @@ int pvr_chunk_asset_lz4_state_step(pvr_chunk_asset_lz4_state_t *state,
         return PVR_CHUNK_ASSET_LZ4_MORE;
     if(state->source_offset != state->section.stored_bytes ||
        state->output_offset != state->section.decoded_bytes ||
-       (KOS_ASSET_CHECKS && !state->loader_crc && ~state->crc != state->section.decoded_crc32))
+       (!state->loader_crc && ~state->crc != state->section.decoded_crc32))
         return state_fail(state, EILSEQ);
 
     state->complete = true;
     return PVR_CHUNK_ASSET_LZ4_COMPLETE;
-}
-
-int pvr_chunk_asset_lz4_state_get_progress(
-    const pvr_chunk_asset_lz4_state_t *state,
-    pvr_chunk_asset_lz4_progress_t *progress) {
-    if(progress)
-        memset(progress, 0, sizeof(*progress));
-    if(!state || !progress) {
-        errno = EINVAL;
-        return -1;
-    }
-
-    progress->source_bytes = state->source_offset;
-    progress->source_total = state->section.stored_bytes;
-    progress->output_bytes = state->output_offset;
-    progress->output_total = state->section.decoded_bytes;
-    progress->complete = state->complete;
-    return 0;
 }
 
 void pvr_chunk_asset_lz4_state_destroy(
@@ -430,12 +413,6 @@ static int decode_frame(const pvr_chunk_asset_section_t *section, void *destinat
     return 0;
 }
 
-int pvr_chunk_asset_lz4_decode(
-    const pvr_chunk_asset_section_t *section, void *destination,
-    size_t destination_bytes, void *dictionary) {
-    return decode_frame(section, destination, destination_bytes, dictionary, false);
-}
-
 /* Synchronous independent blocks only. Use the pinned Frame parser for
    descriptor validation and the safe Block API for each compressed span. */
 static int direct(const pvr_chunk_asset_section_t *section, void *destination,
@@ -465,12 +442,43 @@ static int direct(const pvr_chunk_asset_section_t *section, void *destination,
                              section->stored_bytes - offset, destination, bytes,
                              req.block_bytes, &info) < 0)
         return -1;
-    if(KOS_ASSET_CHECKS && !loader_crc &&
+    if(!loader_crc &&
        ~crc32_update(UINT32_MAX, destination, bytes) != section->decoded_crc32) {
         errno = EILSEQ;
         return -1;
     }
     return 0;
+}
+#else
+#include "pvr_chunk_asset_lz4_packed.inc"
+#endif
+
+int pvr_chunk_asset_lz4_state_get_progress(
+    const pvr_chunk_asset_lz4_state_t *state,
+    pvr_chunk_asset_lz4_progress_t *progress) {
+    if(progress)
+        memset(progress, 0, sizeof(*progress));
+    if(!state || !progress) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    progress->source_bytes = state->source_offset;
+    progress->source_total = state->section.stored_bytes;
+    progress->output_bytes = state->output_offset;
+    progress->output_total = state->section.decoded_bytes;
+    progress->complete = state->complete;
+    return 0;
+}
+
+int pvr_chunk_asset_lz4_decode(
+    const pvr_chunk_asset_section_t *section, void *destination,
+    size_t destination_bytes, void *dictionary) {
+#if KOS_ASSET_CHECKS
+    return decode_frame(section, destination, destination_bytes, dictionary, false);
+#else
+    return direct(section, destination, destination_bytes, dictionary, false);
+#endif
 }
 
 int pvr_chunk_asset_lz4_decode_direct(

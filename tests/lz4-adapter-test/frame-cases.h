@@ -213,22 +213,26 @@ static void frame_boundary_test(void) {
                 frame_case("concatenated", bad, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
                 bad = section;
                 bad.decoded_crc32 ^= 1;
-                frame_case("section CRC", bad, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
+                frame_case("section CRC", bad, NULL, data, sizeof(data),
+                           KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
                 frame[header - 1] ^= 1;
-                frame_case("header checksum", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
+                frame_case("header checksum", section, NULL, data, sizeof(data),
+                           KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
                 frame[header - 1] ^= 1;
                 size_t block_end = header + 4 +
                     (frame_read32(frame + header) & UINT32_C(0x7fffffff));
                 if(flags & 1) {
                     frame[block_end] ^= 1;
-                    frame_case("block checksum", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
+                    frame_case("block checksum", section, NULL, data, sizeof(data),
+                               KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
                     frame[block_end] ^= 1;
                     block_end += 4;
                 }
                 assert(frame_read32(frame + block_end) == 0); /* EndMark */
                 if(flags & 2) {
                     frame[section.stored_bytes - 1] ^= 1;
-                    frame_case("content checksum", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
+                    frame_case("content checksum", section, NULL, data, sizeof(data),
+                               KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
                     frame[section.stored_bytes - 1] ^= 1;
                 }
                 /* Invalid advertised block payload length, with valid header. */
@@ -236,6 +240,7 @@ static void frame_boundary_test(void) {
                 frame_write32(frame + header, 65537);
                 frame_case("oversized block", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
                 frame_write32(frame + header, block);
+                if(!KOS_ASSET_CHECKS) continue; /* Damage can still be decodable. */
                 frame[header + 4] ^= 0x80;
                 frame_case("damaged payload", section, NULL, NULL, sizeof(data), EILSEQ, 0, 0);
                 frame[header + 4] ^= 0x80;
@@ -405,7 +410,8 @@ static void frame_dictionary_test(void) {
     assert(input_bytes == section.stored_bytes && output_bytes == sizeof(data));
     assert(memcmp(wrong_output, data, sizeof(data)) != 0);
     LZ4F_freeDecompressionContext(context);
-    frame_case("wrong dictionary section CRC", section, &wrong, NULL, sizeof(data), EILSEQ, 0, 0);
+    frame_case("wrong dictionary section CRC", section, &wrong, wrong_output, sizeof(data),
+               KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
     bad = section;
     bad.decoded_crc32 = checksum(wrong_output, sizeof(wrong_output));
     frame_case("dictionary with matching section CRC", bad, &wrong, wrong_output, sizeof(data), 0, 0, 0);
@@ -413,7 +419,8 @@ static void frame_dictionary_test(void) {
     section = frame_fixture(frame, sizeof(frame), data, sizeof(data), false, 3, true, &dictionary);
     bad = section;
     bad.decoded_crc32 = checksum(wrong_output, sizeof(wrong_output));
-    frame_case("wrong dictionary frame checksum", bad, &wrong, NULL, sizeof(data), EILSEQ, 0, 0);
+    frame_case("wrong dictionary frame checksum", bad, &wrong, wrong_output, sizeof(data),
+               KOS_ASSET_CHECKS ? EILSEQ : 0, 0, 0);
 
     /* Three literals cannot contain a dictionary match. Same ID with unused,
        altered dictionary bytes is still a successful, CRC-correct decode. */
@@ -422,7 +429,45 @@ static void frame_dictionary_test(void) {
     assert(test_alloc_live == 0);
 }
 
+/* Short linked blocks can reference the external dictionary and bytes
+   produced by a previous block before a full 64 KiB window exists. */
+static void short_history_test(void) {
+    uint8_t frame[1024], seed[128], data[192];
+    for(unsigned i = 0; i < sizeof(seed); ++i)
+        seed[i] = (uint8_t)(i * 73 + i / 3);
+    memcpy(data, seed, sizeof(seed));
+    memcpy(data + sizeof(seed), seed, 64);
+    pvr_chunk_asset_lz4_dictionary_t dictionary = {seed, sizeof(seed), 17};
+    LZ4F_preferences_t prefs = LZ4F_INIT_PREFERENCES;
+    prefs.frameInfo.blockMode = LZ4F_blockLinked;
+    prefs.frameInfo.dictID = dictionary.id;
+    prefs.autoFlush = 1;
+    LZ4F_cctx *ctx;
+    assert(!LZ4F_isError(LZ4F_createCompressionContext(&ctx, LZ4F_VERSION)));
+    LZ4F_CDict *dict = LZ4F_createCDict(seed, sizeof(seed));
+    assert(dict);
+    size_t bytes = LZ4F_compressBegin_usingCDict(ctx, frame, sizeof(frame), dict, &prefs);
+    assert(!LZ4F_isError(bytes));
+    for(size_t at = 0; at < sizeof(data); at += 64) {
+        size_t n = LZ4F_compressUpdate(ctx, frame + bytes, sizeof(frame) - bytes,
+                                      data + at, 64, NULL);
+        assert(!LZ4F_isError(n) && n > 0);
+        bytes += n;
+    }
+    size_t end = LZ4F_compressEnd(ctx, frame + bytes, sizeof(frame) - bytes, NULL);
+    assert(!LZ4F_isError(end));
+    LZ4F_freeCompressionContext(ctx);
+    LZ4F_freeCDict(dict);
+    pvr_chunk_asset_section_t section = {
+        .stored_data = frame, .stored_bytes = bytes + end, .decoded_bytes = sizeof(data),
+        .decoded_crc32 = checksum(data, sizeof(data)), .dictionary_id = dictionary.id,
+        .codec = PVR_CHUNK_ASSET_CODEC_LZ4_FRAME
+    };
+    frame_case("short linked history", section, &dictionary, data, sizeof(data), 0, 1, 1);
+}
+
 static void frame_cases_test(void) {
+    short_history_test();
     frame_boundary_test();
     frame_multiblock_test();
     frame_history_test();

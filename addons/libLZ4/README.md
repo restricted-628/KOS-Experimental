@@ -15,28 +15,19 @@ Frame and xxHash header paths in `addons/include` link to the pinned headers.
 
 `<kos/pvr_chunk_asset_lz4.h>` supplies the optional LZ4 Frame decoder callback
 for Chunk files. It accepts one exact frame, checks its
-declared content size and dictionary identifier, leaves frame checksums on,
-rejects trailing bytes, and exposes a manually stepped decoder with a caller-
-selected output budget. Dictionaries remain caller-owned and optional.
-Keep previously decoded bytes unchanged until completion. Linked frames
-can use this contiguous output as history across steps. Host and diagnostic builds
-verify the decoded section CRC. Normal target builds skip that extra pass.
-The original constructors allocate private scratch for every state or job.
-The shared service option below reserves scratch once. Both policies
-validate headers and capacity before submission and perform no heap
-allocations during stepping.
-For upstream 1.11.1, scratch requests are `2*block_size+4` bytes for independent
-frames, with another 128 KiB for linked frames, plus context and allocator
-overhead. The original entry points still accept all upstream block sizes.
+declared content size and dictionary ID and rejects trailing bytes. Keep
+the borrowed input, dictionary and previous output stable through completion.
+The host uses upstream Frame validation and checks the decoded section CRC.
+SH-4 reads only the frame parameters and block lengths needed for bounded
+decoding. It uses `LZ4_decompress_safe_usingDict` and skips checksum fields.
+The generic upstream Frame and VMU save interfaces keep their own checks.
 
-Use `pvr_chunk_asset_lz4_get_requirements()` to inspect a header's advertised
-block size, block independence, scratch request, and borrowed buffer sizes.
-It allocates only a temporary upstream context, not frame scratch, and does
-not validate payload data. State/job `*_create_with_limits()` entry points
-enforce a maximum block size, maximum scratch bytes, and optional independent-
-block requirement before allocating scratch. `EFBIG` means a header exceeds
-the selected policy; `EILSEQ` remains a malformed/inconsistent-header error.
-No prior query is required: each constructor checks the header itself.
+Use `pvr_chunk_asset_lz4_get_requirements()` for the current platform. SH-4
+stepping needs one output block of scratch plus 64 KiB only when combining
+linked history with an external dictionary. The host Frame decoder needs
+`2*block_size+4` bytes plus 128 KiB for linked frames. A header query on
+Dreamcast allocates nothing. State and job constructors enforce any selected
+limits before allocating scratch. An exceeded limit returns `EFBIG`.
 
 For converter-produced Chunk assets, use this initializer (also used by
 the `pvr/chunk_asset` example):
@@ -58,16 +49,13 @@ budget.
 | Consumer | Entry point | Extra frame buffers |
 | --- | --- | --- |
 | Whole resident section | `pvr_chunk_asset_lz4_decode_direct` | None for independent blocks without a dictionary |
-| Synchronous libPVR loader | `pvr_chunk_asset_lz4_decode_for_loader` | Same direct path, with libPVR handling diagnostic CRCs |
+| Synchronous libPVR loader | `pvr_chunk_asset_lz4_decode_for_loader` | Same direct path, with libPVR handling host CRCs |
 | Manual steps | `pvr_chunk_asset_lz4_state_create_with_scratch` | Borrow one aligned arena until destruction |
 | Queued steps | `pvr_chunk_asset_lz4_job_create_for_service` | Reuse the service arena while active |
 
-Direct decoding allocates a small header context, checks each stored block
-and decodes into its final span. It checks exact lengths, EndMark, trailing
-bytes and any enabled checksums. Linked frames and dictionaries fall back
-to the general Frame decoder. Discard output after an error. Use the
-loader callback with libPVR. In host and diagnostic builds libPVR checks the
-decoded CRC for that path. Standalone decoders perform their own diagnostic check.
+On SH-4 a synchronous call writes blocks directly into final storage. Only
+linked frames with a dictionary need additional history space. All paths
+check exact lengths and the EndMark. Discard output after an error.
 
 For [queued decoding](../../examples/dreamcast/pvr/chunk_asset/chunk-asset.c),
 give `pvr_chunk_asset_lz4_service_create_with_scratch` an exclusive,
@@ -77,8 +65,8 @@ executor has joined and the service has been destroyed. Submit prepared
 jobs only to their own service. The original job constructors still use
 private scratch even when submitted to a service with an arena.
 
-For eight queued 64 KiB independent frames, private scratch totals
-1,048,608 bytes. With the same limits, one service uses 131,076 bytes.
+For eight queued 64 KiB independent frames on Dreamcast, private scratch
+totals 512 KiB. One shared arena uses 64 KiB.
 Each job still needs its own metadata, context and borrowed buffers.
 An undersized arena fails creation with `EFBIG`. No job can borrow it
 while another job is decoding.
@@ -147,19 +135,15 @@ static int read_member(void *ctx, uint32_t offset, void *dst, size_t bytes) {
 }
 ```
 
-For immutable game assets use `lz4_seek_open_packed` or
-`lz4_seek_iso_open_packed` with the same arguments as the checked calls below.
-`lz4pack` reopens the temporary output and compares every decoded block with
-the source before publishing. Release SH-4 builds skip the index scan and
-hashes, checking the selected spans against the actual member and workspace.
-Use the checked calls for writable or external files and whenever storage
-corruption must be detected. Host and diagnostic builds always check hashes.
+Use immutable `lz4pack` output. The packer reopens the temporary file and
+compares every decoded block with the source before publishing. Host readers
+verify hashes. On Dreamcast both ordinary and `_packed` calls check selected
+spans against the member and workspace without a full index or payload scan.
 
 Open with `lz4_seek_open(read_member, &member, member.bytes)`. Check for
 NULL. Reserve two blocks of scratch using `lz4_seek_block_size(file)`.
 Call `lz4_seek_read(file, offset, dst, bytes, scratch, capacity)` for an
-exact range inside `lz4_seek_size(file)`. Only intersecting blocks are read
-and verified. Whole blocks decode directly into the output and need one
+exact range inside `lz4_seek_size(file)`. Only intersecting blocks are read. Whole blocks decode directly into the output and need one
 scratch block. Close with `lz4_seek_close(file)` before retiring the member.
 The synchronous reader pulls in neither the disc adapter nor the executor.
 
@@ -178,7 +162,7 @@ as the packer's block size. Zero worker scratch is sufficient.
    owner thread. Check for zero. The destination must be main RAM.
 3. Call `lz4_seek_iso_poll(stream)` regularly. Zero means pending, including
    backpressure from a full decoder queue. One means the entire range is
-   verified. On -1 inspect errno and discard all output. Only submit work
+   ready. On -1 inspect errno and discard all output. Only submit work
    to an upload engine after success. Retain that output until upload retirement.
 4. To interrupt a range, call `lz4_seek_iso_cancel` and continue polling to
    a terminal result. A G1 timeout covers one executing request. It excludes
@@ -187,7 +171,7 @@ as the packer's block size. Zero worker scratch is sufficient.
 
 The reader groups adjacent blocks into aligned DMA windows. It can read
 the next window while the worker decodes the current one. The owner copies
-and verifies stored blocks. The arena costs `3 * block_size + 4096` bytes
+stored blocks. The arena costs `3 * block_size + 4096` bytes
 (100 KiB by default) plus eight index bytes per block, fixed handle state,
 driver request allocations and the caller's output. Stream long assets in
 bounded ranges. The [disc probe](../../tests/lz4-seek-test/dreamcast.c)

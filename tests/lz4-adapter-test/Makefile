@@ -13,7 +13,8 @@ SOURCES = test.c test-alloc.c \
           ../../addons/libLZ4/lz4_frame_direct.c \
           ../../addons/libLZ4/vmu_lz4.c \
           $(LZ4_HOST_SOURCES)
-HEADERS = test-alloc.h frame-cases.h block-cases.h workspace-cases.h $(wildcard include/*/*.h) \
+HEADERS = ../../addons/libLZ4/pvr_chunk_asset_lz4_packed.inc \
+          ../../addons/include/kos/asset_checks.h test-alloc.h frame-cases.h block-cases.h workspace-cases.h $(wildcard include/*/*.h) \
           ../../addons/libLZ4/lz4_frame_internal.h \
           ../../addons/include/kos/vmu_lz4.h \
           ../../addons/include/kos/lz4_block_service.h \
@@ -25,7 +26,10 @@ HEADERS = test-alloc.h frame-cases.h block-cases.h workspace-cases.h $(wildcard 
 all: $(TARGET)
 $(TARGET): $(SOURCES) $(LZ4_HOST_HEADERS) $(HEADERS)
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) -o $@
-test: $(TARGET)
+$(TARGET)-sh: $(SOURCES) $(LZ4_HOST_HEADERS) $(HEADERS)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -D__sh__ $(SOURCES) -o $@
+test: $(TARGET) $(TARGET)-sh
 	./$(TARGET)
+	./$(TARGET)-sh
 clean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(TARGET)-sh
