@@ -22,6 +22,10 @@ typedef struct {
  * All errors are negative errno. Start with a NULL handle. */
 int vq_shared_dc_open(vq_shared_dc_t **group, const vq_shared_t *asset);
 
+/* Only for an immutable host-generated group validated by vq_shared_pack_exact
+ * or vq_shared_validate. Keeps the same placement and lifetime rules. */
+int vq_shared_dc_open_packed(vq_shared_dc_t **group, const vq_shared_t *asset);
+
 /* During scene construction, obtain a sampling address (not a storage
  * pointer). Calling sample pins the entire group. Do not cache the
  * binding across scenes or submit that scene through a different API.

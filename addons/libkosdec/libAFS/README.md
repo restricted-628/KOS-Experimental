@@ -31,6 +31,30 @@ in order and leaves holes unnamed. Table sizes and ranges are checked
 using byte-safe loads and wide offsets.
 The member's extent always comes from the ordinal table.
 
+## Package a resident directory
+
+Run this after building the final archive. Regenerate the header whenever its
+archive changes. The CLI validates the directory, emits C constants and
+refuses to overwrite existing output.
+
+```sh
+afs index ASSETS.AFS assets-index.h assets
+```
+
+Include `assets-index.h` and call
+`kosdec_afs_open_indexed(&archive, read_at, context, bytes, &afs_assets)`.
+Opening, numeric selection and exact name lookup perform no source reads.
+The generated ranges cost eight bytes per ordinal. A named index adds
+48 bytes per ordinal and four bytes per stored name for binary search.
+Use `--ids-only` after the label to omit both name arrays.
+`kosdec_afs_partition_indexed` also borrows these ranges directly for
+registry access, including overlays. Keep the index alive with the source.
+
+The original AFS stays unchanged. A size mismatch fails at open. Two
+different archives can have equal sizes, so ship the index and the archive
+together. For replaceable archives use `kosdec_afs_open` or the normal
+partition loader.
+
 ## Load and resolve a partition
 
 Use a zero-initialized `kosdec_afs_registry` and caller-owned partitions

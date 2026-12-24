@@ -664,6 +664,95 @@ usage:
     return 2;
 }
 
+struct name_key {
+    char name[KOSDEC_AFS_NAME_BYTES + 1];
+    uint32_t id;
+};
+
+static int compare_names(const void *a, const void *b) {
+    const struct name_key *left = a, *right = b;
+    int order = strcmp(left->name, right->name);
+    return order ? order : (left->id > right->id) - (left->id < right->id);
+}
+
+static int write_index(const struct kosdec_afs *afs, const char *path, const char *label,
+                       bool ids_only) {
+    if(!*label || strlen(label) > 64)
+        return 2;
+    for(const char *p = label; *p; ++p)
+        if(!identifier_char(*p))
+            return 2;
+    uint32_t names = ids_only ? 0 : afs->name_records;
+    struct name_key *keys = names ? calloc(names, sizeof(*keys)) : NULL;
+    if(names && !keys)
+        return report_file("name index");
+    FILE *out = fopen(path, "wx");
+    if(!out) {
+        free(keys);
+        return report_file(path);
+    }
+    fprintf(out, "#pragma once\n#include <kosdec/afs.h>\n\n");
+    fprintf(out, "static const struct kosdec_afs_range afs_%s_ranges[] = {\n", label);
+    if(!afs->count)
+        fputs("    {0,0},\n", out);
+    /* The checked open already validated all extents. Stream the rows in
+       ordinal order so sparse names need no repeated rank calculations. */
+    struct kosdec_afs ordinal = *afs;
+    ordinal.names_offset = ordinal.name_records = 0;
+    uint32_t record = 0;
+    for(unsigned pass = 0; pass <= (unsigned)(names != 0); ++pass) {
+        if(pass)
+            fprintf(out, "static const uint8_t afs_%s_names[][48] = {\n", label);
+        for(uint32_t i = 0; i < afs->count; ++i) {
+            struct kosdec_afs_member m;
+            if(kosdec_afs_get(&ordinal, i, &m) != KOSDEC_AFS_OK)
+                goto failed;
+            if(!pass) {
+                fprintf(out, "    {%" PRIu32 "u,%" PRIu32 "u},\n", m.offset, m.bytes);
+                continue;
+            }
+            if(names < afs->count && !m.offset) {
+                fputs("    {0},\n", out);
+                continue;
+            }
+            uint8_t row[RECORD_BYTES];
+            uint64_t pos = afs->names_offset + (uint64_t)record * RECORD_BYTES;
+            if(record >= names || afs->read_at(afs->context, pos, row, sizeof(row)) != sizeof(row))
+                goto failed;
+            memcpy(keys[record].name, row, KOSDEC_AFS_NAME_BYTES);
+            keys[record++].id = i;
+            fputs("    {", out);
+            for(unsigned j = 0; j < sizeof(row); ++j)
+                fprintf(out, "%u,", (unsigned)row[j]);
+            fputs("},\n", out);
+        }
+        fputs("};\n", out);
+    }
+    if(record != names)
+        goto failed;
+    if(names) {
+        qsort(keys, names, sizeof(*keys), compare_names);
+        fprintf(out, "static const uint32_t afs_%s_order[] = {\n", label);
+        for(uint32_t i = 0; i < names; ++i)
+            fprintf(out, "    %" PRIu32 "u,\n", keys[i].id);
+        fputs("};\n", out);
+    }
+    fprintf(out, "static const struct kosdec_afs_index afs_%s = {\n"
+            "    %" PRIu64 "ull,%" PRIu32 "u,%" PRIu32 "u,%" PRIu32 "u,afs_%s_ranges,",
+            label, afs->bytes, afs->count, names ? afs->names_offset : 0, names, label);
+    if(names)
+        fprintf(out, "afs_%s_names,afs_%s_order\n", label, label);
+    else
+        fputs("NULL,NULL\n", out);
+    fputs("};\n", out);
+    free(keys);
+    return finish_output(out, path, !ferror(out));
+failed:
+    free(keys);
+    errno = EIO;
+    return finish_output(out, path, false);
+}
+
 int main(int argc, char **argv) {
     if(argc >= 3 && !strcmp(argv[1], "pack-list"))
         return pack_list(argc - 2, argv + 2);
@@ -674,18 +763,22 @@ int main(int argc, char **argv) {
     bool list = argc == 3 && !strcmp(argv[1], "list");
     bool extract = argc == 4 && !strcmp(argv[1], "extract");
     bool rebuild = argc == 4 && !strcmp(argv[1], "repack");
-    if(list || extract || rebuild) {
+    bool index = (argc == 5 || (argc == 6 && !strcmp(argv[5], "--ids-only"))) &&
+                 !strcmp(argv[1], "index");
+    if(list || extract || rebuild || index) {
         struct kosdec_afs afs;
         FILE *in = open_archive(argv[2], &afs);
         if(!in)
             return 1;
-        int result = list ? list_archive(&afs, argv[2]) :
+        int result = index ? write_index(&afs, argv[3], argv[4], argc == 6) :
+                     list ? list_archive(&afs, argv[2]) :
                      extract ? extract_archive(&afs, argv[2], argv[3]) :
                                repack(&afs, argv[2], argv[3]);
         fclose(in);
         return result;
     }
     fputs("usage: afs list ARCHIVE\n"
+          "       afs index ARCHIVE OUTPUT.h LABEL [--ids-only]\n"
           "       afs extract ARCHIVE NEW_DIRECTORY\n"
           "       afs pack OUTPUT INPUT...\n"
           "       afs pack-unnamed OUTPUT INPUT...\n"

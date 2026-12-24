@@ -6,6 +6,7 @@
 #define __DC_SOUND_PACK_H
 
 #include <dc/sound/dsp.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -22,6 +23,7 @@ typedef int (*snd_asset_reader_t)(void *user, uint32_t offset, void *dst, size_t
 typedef struct snd_pack {
     const uint8_t *image;
     uint32_t size, count, borrows;
+    bool project; /**< Immutable build output. Set by the mount functions. */
 } snd_pack_t;
 
 typedef struct snd_asset {
@@ -36,6 +38,9 @@ typedef struct snd_asset {
     Reload validates before replacement and fails with EBUSY while borrowed.
     The caller owns the image even after unmount. */
 int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes);
+/** Only for immutable output of aica.py pack. The host checks the directory
+    and every DSP preset. Runtime ownership and upload checks are unchanged. */
+int snd_pack_mount_project(snd_pack_t *pack, const void *image, size_t bytes);
 int snd_pack_unmount(snd_pack_t *pack);
 /** A successful borrow must be released exactly once on the same object.
     Never release while an upload, player or pending callback can use data. */
@@ -82,6 +87,7 @@ typedef struct snd_pack_load {
     snd_asset_reader_t read;
     void *user;
     uint32_t size, offset;
+    bool project;
 } snd_pack_load_t;
 
 /** The staging buffer must be separate from any live image. Service in
@@ -89,6 +95,9 @@ typedef struct snd_pack_load {
     On a busy destination, retry the final step after all borrowers leave. */
 int snd_pack_begin(snd_pack_load_t *job, void *buffer, size_t capacity,
                    uint32_t bytes, snd_asset_reader_t read, void *user);
+/** Incremental loading with the same input contract as snd_pack_mount_project. */
+int snd_pack_begin_project(snd_pack_load_t *job, void *buffer, size_t capacity,
+                           uint32_t bytes, snd_asset_reader_t read, void *user);
 /** 1 published, 0 more work, -1 error (job retained until retry or cancel). */
 int snd_pack_step(snd_pack_load_t *job, snd_pack_t *pack, size_t budget);
 void snd_pack_cancel(snd_pack_load_t *job);
@@ -102,6 +111,10 @@ typedef struct snd_loader snd_loader_t;
 int snd_loader_start(snd_loader_t **loader, snd_pack_t *pack, void *staging,
                      size_t capacity, uint32_t bytes, snd_asset_reader_t read,
                      void *user, size_t budget);
+/** Worker loading with the same input contract as snd_pack_mount_project. */
+int snd_loader_start_project(snd_loader_t **loader, snd_pack_t *pack, void *staging,
+                             size_t capacity, uint32_t bytes, snd_asset_reader_t read,
+                             void *user, size_t budget);
 /** 0 pending, 1 published, -1 error. Retry EBUSY after borrowers leave.
     Failure with a non-null handle retains all storage until retry or cancel. */
 int snd_loader_poll(snd_loader_t **loader);
@@ -109,7 +122,7 @@ int snd_loader_poll(snd_loader_t **loader);
     On join failure the handle and storage stay live. */
 int snd_loader_cancel(snd_loader_t **loader);
 
-/** Decode and validate without changing hardware. Returns preset ID or -1. */
+/** Decode a preset without changing hardware. Project mounts reuse host validation. Returns preset ID or -1. */
 int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
                  snd_dsp_output_t outputs[SND_DSP_OUTPUT_COUNT]);
 

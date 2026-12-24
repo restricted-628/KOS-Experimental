@@ -148,6 +148,14 @@ int main(void) {
 
     assert(!kosdec_afs_open(&afs, read_at, disc, sizeof(disc)));
     assert(!kosdec_afs_find(&afs, "all.pvm", &member) && member.id == 1);
+    struct kosdec_afs_member indexed;
+    transferred = 0;
+    assert(!kosdec_afs_open_indexed(&afs, read_at, disc, sizeof(disc), &afs_textures));
+    assert(!kosdec_afs_find(&afs, "all.pvm", &indexed));
+    assert(!transferred && indexed.id == member.id && indexed.offset == member.offset &&
+           indexed.bytes == member.bytes && !memcmp(indexed.metadata, member.metadata,
+                                                     sizeof(indexed.metadata)));
+    member = indexed;
     uint8_t *pvm = disc + member.offset;
 
     upper = member.bytes;

@@ -36,6 +36,16 @@ For stereo PCM16, 1,024 sample frames occupy 4,096 bytes interleaved and 2,048 b
 
 ## Construct an audio project
 
+`aica.py pack` runs the SDK directory and DSP readers on the finished file
+before publishing the project. Set `HOST_CC` to the native C compiler.
+For this immutable image choose `snd_pack_mount_project`, `snd_pack_begin_project`
+or `snd_loader_start_project`. On SH-4, the pack retains this choice through
+publication. Directory scanning and DSP instruction validation during unpacking
+are then optional diagnostics. Hardware installation still checks the actual
+program and work area. Keep ordinary mount, begin and loader calls for external
+images. Rebuild consumers of `snd_pack_t` and `snd_pack_load_t` together.
+
+
 Use the [AICA constructor](../../utils/aica/aica.py) from the SDK root. Python 3 drives the existing ARM build, DSP encoders and native asset builders. Source the Dreamcast environment first. Give each invocation a new output directory with an existing parent. Keep `manifest.json` with the game build.
 
 ```sh
@@ -235,7 +245,7 @@ Use increasing, nonzero 32-bit IDs and unique uppercase identifiers. A pack hold
 
 * `midi` accepts format 0 or up to 128 tracks in format 1 or 2 at 1–9,600 ticks per quarter note. For synchronous tracks the converter merges channel messages, tempo changes, markers and cues by tick. Events at the same tick follow file order. Each track has its own running status and the song lasts through the latest end-of-track event. SMPTE divisions support 24, 25, 29.97 and 30 frames per second. A fixed clock ignores tempo changes in that mode. Format 2 produces one independent ASQ program per track. Start each with a fresh port state. Its marker lists use `snd_markers_p0_NAME`, `snd_markers_p1_NAME` and so on, with IDs indexing the manifest across all programs. F0 and F7 require `"export_sysex":true`. This exports timed blocks for [separate MIDI output](#schedule-exported-midi-data). ASQ itself does not transmit them. Omit score-based patch trimming for such files because their instrument selection can depend on external state.
 * `dls` accepts PCM8 or PCM16 regions with Level 1 region headers, a seven-bit bank, drums, key and velocity splits, tuning and one forward loop. The importer maps sample gain, constant Level 1 pitch, gain, mono pan and EG1 attack, decay, sustain and release to ABK controls. A region articulation list replaces the instrument defaults. Check `unmapped_region_connections`, `clamped_boost_regions` and `ignored_stereo_pan_regions` in the manifest. Envelope rates are approximate at reference pitch. Actual times vary with key scaling and playback frequency. Additional connections are counted for each affected region and preserved for software evaluation. Interleaved stereo becomes two hard-panned ABK v2 layers and costs two voices per note. Mono-only imports use v1. Author additional layers and articulation in ABK when needed.
-* `abk` and `asq` accept validated native banks and sequences. `wave` stores a WAV container and `data` stores opaque bytes. `dsp` carries a single program and mixer. Call `snd_pack_dsp` to decode and validate before installation.
+* `abk` and `asq` accept validated native banks and sequences. `wave` stores a WAV container and `data` stores opaque bytes. `dsp` carries a single program and mixer. Call `snd_pack_dsp` to decode it before installation.
 * `capture` stores raw mono samples as a WAV cue. Set `rate` in Hz and choose `"encoding":"pcm16le"` (default) or `"encoding":"ulaw"`. For [SIP](../../examples/dreamcast/maple/sip-buffered), save only the samples returned by the reader. Use `wave` for a finished WAV.
 * `stems` accepts 1–16 PCM16 WAVs with the same sample rate and channel count. Shorter tracks have zero-filled tails. Storage is 32 bytes plus frames × tracks × channels × 2 bytes. Budget refill time for every track even when muted.
 

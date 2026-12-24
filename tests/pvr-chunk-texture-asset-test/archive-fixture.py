@@ -63,8 +63,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert failed.returncode == 2 and not (root / 'bad.pvm').exists()
     subprocess.run([afs, 'pack', 'test.afs', 'grid.tga', 'all.pvm', 'basic.pvm', '7.dt'],
                    cwd=root, check=True)
+    subprocess.run([afs, 'index', 'test.afs', 'archive-index.h', 'textures'],
+                   cwd=root, check=True)
     data = (root / 'test.afs').read_bytes()
     with Path(sys.argv[1]).open('w') as out:
+        out.write((root / 'archive-index.h').read_text())
         print('static uint8_t disc[] = {', file=out)
         for i in range(0, len(data), 24):
             print(','.join(map(str, data[i:i + 24])) + ',', file=out)

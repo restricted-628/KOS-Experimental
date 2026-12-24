@@ -112,6 +112,14 @@ with tempfile.TemporaryDirectory() as name:
         assets.append(dict(id=10+i, name=f"FX{i}", type="dsp", source=f"fx/program-{i}.dsp"))
     spec = tmp / "pack.json"
     spec.write_text(json.dumps(dict(assets=assets)))
+    preset = tmp / "fx/program-0.dsp"
+    original_preset = preset.read_bytes()
+    malformed = bytearray(original_preset)
+    malformed[8] |= 1  # Reserved coefficient bit, valid outer DSPP header.
+    preset.write_bytes(malformed)
+    run("pack", spec, tmp / "invalid-preset", fail=True)
+    assert not (tmp / "invalid-preset").exists()
+    preset.write_bytes(original_preset)
     result = run("pack", spec, tmp / "pack")
     assert result["assets"][0]["markers"] == [dict(tick=32, text="A")]
     assert result == run("pack", spec, tmp / "again")

@@ -42,7 +42,7 @@ int main(void) {
         sizeof(stack), LZ4_BLOCK_DECODE, 1, 65536, 0);
     int failed = 1;
     if(decoder && !fiber_service_executor_start(executor, NULL)) {
-        lz4_seek_iso_t *s = lz4_seek_iso_open(fd, 0, fs_total(fd), decoder, 1000);
+        lz4_seek_iso_t *s = lz4_seek_iso_open_packed(fd, 0, fs_total(fd), decoder, 1000);
         if(s && lz4_seek_iso_size(s) == (uint32_t)n &&
            !run(s, 0, n, true) && !run(s, 1, n - 3, false) &&
            !run(s, n - 1, 1, false) && !run(s, 0, n, false))

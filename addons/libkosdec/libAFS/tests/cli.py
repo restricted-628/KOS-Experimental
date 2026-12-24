@@ -1,6 +1,7 @@
 """Independent structural/wire checks and payload round trips for the host tool."""
 from datetime import datetime, timezone
 import os
+import shlex
 from pathlib import Path
 import struct
 import subprocess
@@ -72,6 +73,23 @@ def check_file_lists(tool, root, media, values):
     assert [data[i:i + 32].rstrip(b'\0') for i in range(off, off + count, 48)] == [
         b'scene.bin', b'empty.dat', b'MiX.Case.bin']
     assert b'\tscene.bin\n' in run(tool, 'list', overlay)
+    # Exercise generated C for a sparse name table, duplicate names and a
+    # compact ordinal-only directory with an input provider that cannot read.
+    run(tool, 'index', overlay, root/'overlay.h', 'overlay')
+    run(tool, 'index', overlay, root/'ranges.h', 'ranges', '--ids-only')
+    run(tool, 'index', overlay, root/'ranges.h', 'ranges', ok=False)
+    run(tool, 'index', overlay, root/'bad.h', 'bad-label', ok=False)
+    duplicate = root/'duplicate.afs'
+    blob = bytearray(data)
+    blob[off + 96:off + 128] = blob[off:off + 32]
+    duplicate.write_bytes(blob)
+    run(tool, 'index', duplicate, root/'duplicate.h', 'duplicate')
+    fixture = Path(__file__).resolve().with_name('index.c')
+    binary = root/'index-test'
+    subprocess.run([*shlex.split(os.getenv("HOST_CC", "cc")), "-std=gnu17", "-Wall",
+                    "-Wextra", "-Werror", "-I", root, "-I", fixture.parents[1]/'include',
+                    fixture, fixture.parents[1]/'src/afs.c', "-o", binary], check=True)
+    subprocess.run([binary], check=True)
     ids = overlay_ids.read_text()
     assert base.with_suffix('.h').read_bytes() == original_ids
     assert '#define VOICE_ADX (0)' in ids and '#define MIX_CASE_BIN (3)' in ids

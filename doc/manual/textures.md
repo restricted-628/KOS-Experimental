@@ -75,8 +75,10 @@ chains require padding or expansion, so SQ, DMA and async return `ENOTSUP`.
 ### Load by ID
 
 Include `<dc/pvr_texture_archive.h>`. For AFS, also include `<kosdec/afs.h>`
-and link libAFS. Get a member by ordinal or name. The reader below keeps
-every position relative to the selected member.
+and link libAFS. For fixed archives, [generate an index](../../addons/libkosdec/libAFS/README.md)
+and call `kosdec_afs_open_indexed` with its matching archive. Get a member
+by ordinal or name. The reader below keeps every position relative to the
+selected member.
 
 ```c
 static ptrdiff_t read_member(void *ctx, uint64_t pos, void *dst, size_t n) {
@@ -121,8 +123,10 @@ make -C utils/lz4pack
 utils/lz4pack/lz4pack level.pvm level.kls
 ```
 
-Link `-lLZ4` and include `<kos/lz4_seek_iso.h>`. Open the stream on a
-dedicated ISO file description with the game's running block decoder.
+Link `-lLZ4` and include `<kos/lz4_seek_iso.h>`. Open a dedicated
+ISO file description with the game's running block decoder. Use
+`lz4_seek_iso_open_packed` for immutable output from the packer. Use
+`lz4_seek_iso_open` to verify hashes when reading other inputs.
 Use `lz4_seek_iso_read_at` as the PVM reader, the stream as context and
 `lz4_seek_iso_size(stream)` as the decoded length. Opening the directory
 is synchronous and reuses the stream's arena. It reads the blocks covering

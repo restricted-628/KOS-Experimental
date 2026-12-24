@@ -45,8 +45,8 @@ test-encode: test_encode.c vq_encode.h vq_metric.h libVQ.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 test_encode.c libVQ.a -lm -o $@
 test-shared: test_shared.c vq_shared.h vq_encode.h libVQ.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=c11 test_shared.c libVQ.a -lm -o $@
-test-shared-dc: test_shared_dc.c vq_shared_dc.c vq_shared_dc.h tests/shared-dc/dc/pvr.h vq_shared.c vq_shared.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Itests/shared-dc -std=c11 test_shared_dc.c vq_shared_dc.c vq_shared.c -o $@
+test-shared-dc: ../include/kos/asset_checks.h test_shared_dc.c vq_shared_dc.c vq_shared_dc.h tests/shared-dc/dc/pvr.h vq_shared.c vq_shared.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Itests/shared-dc -I../include -std=c11 test_shared_dc.c vq_shared_dc.c vq_shared.c -o $@
 # Optional KOS target, never linked into the host tools.
 .PHONY: dreamcast
 dreamcast: libVQ-dc.a

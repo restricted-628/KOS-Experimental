@@ -22,6 +22,10 @@ it is a historical index, not evidence that those changes passed tests.
   and its consumers and regenerate `.chk` files with the matching converter.
 - Keep content checks in host tools. Dreamcast builds reuse immutable views
   and skip redundant scans. Build with `-DKOS_ASSET_CHECKS=1` for diagnostics.
+- Verify seekable LZ4 data, shared VQ groups and sound project DSP presets
+  during packaging. Use the packed and project APIs for immutable output.
+  Generate optional AFS indexes for lookup without directory reads. Rebuild
+  libSND, libAFS and their consumers together after the public struct changes.
 - Check overlay layout, hook targets, bank dependencies, compressed blocks
   and sector padding during packaging. Scatter resident overlays in one pass
   while retaining executable identity, memory bounds and VM permissions.

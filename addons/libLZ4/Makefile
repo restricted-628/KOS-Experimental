@@ -45,7 +45,7 @@ $(LZ4_COPY_OBJS): $(LZ4_COPY_DIR)/%.o: $(LZ4_LIB)/%.c Makefile
 	mkdir -p $(@D)
 	kos-cc $(CFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
-lz4_seek.o lz4_seek_iso.o: lz4_seek_format.h lz4_seek_internal.h \
+lz4_seek.o lz4_seek_iso.o: ../include/kos/asset_checks.h lz4_seek_format.h lz4_seek_internal.h \
     ../include/kos/lz4_seek.h
 lz4_seek_iso.o: ../include/kos/lz4_seek_iso.h ../include/kos/lz4_block_service.h
 pvr_chunk_asset_lz4.o: $(LZ4_LIB)/lz4frame.h $(LZ4_LIB)/lz4.h

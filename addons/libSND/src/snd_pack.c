@@ -1,5 +1,6 @@
 /* KallistiOS ##version## */
 #include <dc/sound/pack.h>
+#include <kos/asset_checks.h>
 #include <errno.h>
 #include <string.h>
 
@@ -13,7 +14,7 @@ static int fail(int error) {
     return -1;
 }
 
-int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes) {
+static int mount_image(snd_pack_t *pack, const void *image, size_t bytes, bool project) {
     const uint8_t *p = image;
     if(!pack || !p || bytes < 32 || memcmp(p, "KOSPACKS", 8) || word(p + 12) != bytes)
         return fail(EINVAL);
@@ -23,6 +24,10 @@ int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes) {
     uint32_t count = word(p + 8);
     if(!count || count > 1024 || 32 * (count + 1) > bytes)
         return fail(EINVAL);
+    if(project && !KOS_ASSET_CHECKS) {
+        *pack = (snd_pack_t){p, (uint32_t)bytes, count, 0, true};
+        return 0;
+    }
     uint32_t next = 32 * (count + 1), last = 0;
 
     for(uint32_t i = 1; i <= count; ++i) {
@@ -39,8 +44,16 @@ int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes) {
     }
     if(next != bytes)
         return fail(EINVAL);
-    *pack = (snd_pack_t){p, next, count, 0};
+    *pack = (snd_pack_t){p, next, count, 0, project};
     return 0;
+}
+
+int snd_pack_mount(snd_pack_t *pack, const void *image, size_t bytes) {
+    return mount_image(pack, image, bytes, false);
+}
+
+int snd_pack_mount_project(snd_pack_t *pack, const void *image, size_t bytes) {
+    return mount_image(pack, image, bytes, true);
 }
 
 int snd_pack_unmount(snd_pack_t *pack) {
@@ -66,7 +79,10 @@ int snd_pack_get(snd_pack_t *pack, uint32_t id, snd_asset_t *asset) {
         else if(id > word(item))
             low = mid + 1;
         else {
-            *asset = (snd_asset_t){pack, pack->image + word(item + 8), word(item + 12),
+            uint32_t pos = word(item + 8), length = word(item + 12);
+            if(pos > pack->size || length > pack->size - pos)
+                return fail(EINVAL);
+            *asset = (snd_asset_t){pack, pack->image + pos, length,
                                   id, (snd_asset_type_t)word(item + 4),
                                   item[16], item[17], item[18], item[19]};
             ++pack->borrows;
@@ -138,7 +154,15 @@ int snd_pack_begin(snd_pack_load_t *job, void *buffer, size_t capacity,
         return fail(EINVAL);
     if(job->read)
         return fail(EBUSY);
-    *job = (snd_pack_load_t){buffer, read, user, bytes, 0};
+    *job = (snd_pack_load_t){buffer, read, user, bytes, 0, false};
+    return 0;
+}
+
+int snd_pack_begin_project(snd_pack_load_t *job, void *buffer, size_t capacity,
+                           uint32_t bytes, snd_asset_reader_t read, void *user) {
+    if(snd_pack_begin(job, buffer, capacity, bytes, read, user))
+        return -1;
+    job->project = true;
     return 0;
 }
 
@@ -156,7 +180,7 @@ int snd_pack_step(snd_pack_load_t *job, snd_pack_t *pack, size_t budget) {
     job->offset += (uint32_t)n;
     if(job->offset < job->size)
         return 0;
-    if(snd_pack_mount(pack, job->buffer, job->size))
+    if(mount_image(pack, job->buffer, job->size, job->project))
         return -1;
     snd_pack_cancel(job);
     return 1;
@@ -179,7 +203,8 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
        asset->type != SND_ASSET_DSP || asset->bytes != 1448)
         return fail(EINVAL);
     const uint8_t *p = asset->data;
-    if(memcmp(p, "DSPP", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7])
+    bool check = KOS_ASSET_CHECKS || !asset->owner->project;
+    if(check && (memcmp(p, "DSPP", 4) || p[4] > 127 || p[5] > 3 || p[6] || p[7]))
         return fail(EINVAL);
     snd_dsp_program_init(program);
     program->ring_size = (snd_dsp_ring_size_t)p[5];
@@ -192,11 +217,11 @@ int snd_pack_dsp(const snd_asset_t *asset, snd_dsp_program_t *program,
         for(unsigned j = 0; j < SND_DSP_STEP_WORDS; ++j)
             program->steps[i].word[j] = half(&p);
     for(unsigned i = 0; i < SND_DSP_OUTPUT_COUNT; ++i, p += 2) {
-        if(p[0] > 15)
+        if(check && p[0] > 15)
             return fail(EINVAL);
         outputs[i] = (snd_dsp_output_t){p[0], p[1]};
     }
-    if(snd_dsp_program_validate(program, NULL))
+    if(check && snd_dsp_program_validate(program, NULL))
         return -1;
     return asset->data[4];
 }

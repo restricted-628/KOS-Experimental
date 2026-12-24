@@ -66,9 +66,10 @@ int main(void) {
     vq_shared_dc_view_t a, b;
     pvr_render_ticket_t ticket;
     assert(vq_shared_dc_open(&g, &asset) == -EINVAL && !g && !allocations);
+    assert(vq_shared_dc_open_packed(&g, &asset) == -EINVAL && !g && !allocations);
     memset(data+32,252,16);
     memset(data+64,248,16);
-    assert(vq_shared_dc_open(&g, &asset) == 0);
+    assert(vq_shared_dc_open_packed(&g, &asset) == 0);
     assert(allocations == 2 && frees == 1 && vq_shared_dc_reserved_bytes(g) == 2112);
     assert(!memcmp(data, vram+2016, sizeof(data)));
     assert(vq_shared_dc_sample(g, 0, &a) == 0 && a.address == vram);

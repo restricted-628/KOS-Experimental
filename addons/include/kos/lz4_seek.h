@@ -21,6 +21,10 @@ typedef int (*lz4_seek_reader_t)(void *context, uint32_t offset, void *dst,
     and context must remain valid and immutable until close. One serialized
     owner per handle. NULL on error with errno. */
 lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t span);
+
+/** For immutable lz4pack output. Release SH-4 skips content hashes.
+    Use the checked open for external or writable input. Same lifetime rules. */
+lz4_seek_t *lz4_seek_open_packed(lz4_seek_reader_t read_at, void *context, uint32_t span);
 uint32_t lz4_seek_size(const lz4_seek_t *file);
 size_t lz4_seek_block_size(const lz4_seek_t *file);
 

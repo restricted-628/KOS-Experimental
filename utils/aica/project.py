@@ -2,7 +2,12 @@
 from contextlib import ExitStack
 import hashlib
 import io
+import os
+from pathlib import Path
 import re
+import shlex
+import subprocess
+import tempfile
 import struct
 import wave
 
@@ -19,6 +24,21 @@ ULAW = tuple(expand_ulaw(i) for i in range(256))
 
 TYPES = {"data": 1, "wave": 2, "abk": 3, "dls": 3, "asq": 4, "midi": 4,
          "stems": 5, "dsp": 6, "capture": 2}
+
+
+def check_pack(path):
+    root = Path(__file__).resolve().parents[2]
+    dc = root / "kernel/arch/dreamcast"
+    with tempfile.TemporaryDirectory() as tmp, path.open("rb") as pack:
+        checker = Path(tmp) / "check-pack"
+        subprocess.run([*shlex.split(os.getenv("HOST_CC", "cc")), "-std=c11", "-O2",
+                        "-I", root / "utils/host/chunk/include",
+                        "-I", root / "addons/include", "-I", dc / "include",
+                        Path(__file__).with_name("check-pack.c"),
+                        root / "addons/libSND/src/snd_pack.c",
+                        dc / "sound/snd_dsp_program.c", "-o", checker], check=True)
+        require(subprocess.run([checker], stdin=pack).returncode == 0,
+                "sound pack failed SDK validation")
 
 
 def stems(files, out):
@@ -179,6 +199,7 @@ def build(spec, base, dest):
         digest = hashlib.sha256()
         for chunk in iter(lambda: out.read(65536), b""):
             digest.update(chunk)
+    check_pack(dest / "sounds.ksp")
     with (dest / "markers.h").open("w") as header:
         header.write("#pragma once\n#include <dc/sound/scene.h>\n")
         for item in items:

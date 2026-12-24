@@ -107,10 +107,10 @@ int main(int argc, char **argv) {
     assert(!snd_pack_step(&job, &pack, 10) && job.offset == 10);
     snd_pack_cancel(&job);
     assert(!job.read && pack.image == data);
-    assert(!snd_pack_begin(&job, stage, n, n, fetch, data));
+    assert(!snd_pack_begin_project(&job, stage, n, n, fetch, data));
     assert(snd_pack_step(&job, &pack, n) < 0 && errno == EBUSY && pack.image == data);
     assert(!snd_pack_release(&asset) && snd_pack_release(&asset) < 0);
-    assert(snd_pack_step(&job, &pack, n) == 1 && pack.image == stage);
+    assert(snd_pack_step(&job, &pack, n) == 1 && pack.image == stage && pack.project);
     snd_loader_t *loader = NULL;
     assert(snd_loader_start(&loader, &pack, stage+1, n, n, fetch, stage, 256) < 0 && errno == EBUSY);
     assert(!snd_loader_start(&loader, &pack, data, n, n, fetch, stage, 17));
@@ -124,13 +124,16 @@ int main(int argc, char **argv) {
     assert(ready < 0 && errno == EIO && !loader && pack.image == stage);
     reject = 0;
     assert(!snd_pack_get(&pack, SND_CUE_SONG, &asset));
-    assert(!snd_loader_start(&loader, &pack, data, n, n, fetch, stage, 17));
+    assert(!snd_loader_start_project(&loader, &pack, data, n, n, fetch, stage, 17));
     while(!(ready = snd_loader_poll(&loader))) {}
     assert(ready < 0 && errno == EBUSY && loader && pack.image == stage);
     assert(!snd_pack_release(&asset));
-    assert(snd_loader_poll(&loader) == 1 && !loader && pack.image == data);
+    assert(snd_loader_poll(&loader) == 1 && !loader && pack.image == data && pack.project);
     assert(!snd_pack_mount(&pack, stage, n));
+    assert(!pack.project);
+    assert(!snd_pack_mount_project(&pack, stage, n) && pack.project);
     data[32] = 0;
+    assert(snd_pack_mount_project(&pack, data, n) < 0 && pack.image == stage);
     assert(snd_pack_mount(&pack, data, n) < 0 && pack.image == stage);
     assert(aica_spatial_5[0].position_coefficients[0] == 2048 * 8);
     assert(aica_spatial_5[3].position_coefficients[127 * 3 + 2] == 2048 * 8);

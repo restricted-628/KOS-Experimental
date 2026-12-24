@@ -136,9 +136,15 @@ int vq_shared_pack_exact(const vq_texture_t *const *textures, size_t count,
             data[v->index_offset + j] = v->index_base + remap[i][map[j]];
     }
     memcpy(copy, views, count * sizeof(*copy));
-    *out = (vq_shared_t){.data = data, .bytes = total,
+    vq_shared_t group = {.data = data, .bytes = total,
         .useful_bytes = entries * RECORD + index_total,
         .min_vram_offset = WINDOW - first, .entries = entries,
         .views = copy, .count = count};
+    int rc = vq_shared_validate(&group);
+    if (rc) {
+        vq_shared_free(&group);
+        return rc;
+    }
+    *out = group;
     return 0;
 }

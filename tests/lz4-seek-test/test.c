@@ -131,7 +131,7 @@ int lz4_block_poll(const lz4_block_job_t *j, size_t *bytes) {
     job = NULL;
     if(LZ4_decompress_safe(j->source, j->destination, j->source_bytes,
                            j->destination_bytes) != (int)j->destination_bytes ||
-       j->consume(j->destination, j->destination_bytes, NULL, 0, j->data)) {
+       (j->consume && j->consume(j->destination, j->destination_bytes, NULL, 0, j->data))) {
         errno = EILSEQ;
         return -1;
     }
@@ -243,7 +243,18 @@ int main(int argc, char **argv) {
         kls_put(packed + 16, XXH32(packed + KLS_HEADER, first - KLS_HEADER, 0));
         kls_put(packed + 20, XXH32(packed, 20, 0));
         assert(!lz4_seek_open(read_at, packed, span));
+        kls_put(packed + KLS_HEADER, second);
+        kls_put(packed + 16, XXH32(packed + KLS_HEADER, first - KLS_HEADER, 0));
+        kls_put(packed + 20, XXH32(packed, 20, 0));
     }
+    lz4_seek_close(f);
+    assert(!lz4_seek_iso_close(s));
+    f = lz4_seek_open_packed(member_read, &member, member.bytes);
+    s = lz4_seek_iso_open_packed(7, member.offset, member.bytes, &decoder, 100);
+    assert(f && s);
+    check(f, s, 0, size);
+    if(size > 2)
+        check(f, s, 1, size - 2);
     lz4_seek_close(f);
     assert(!lz4_seek_iso_close(s));
     packed[0] ^= 1;

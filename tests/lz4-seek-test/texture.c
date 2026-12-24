@@ -108,7 +108,7 @@ int main(void) {
     lz4_block_service_t *decoder = lz4_block_service_add(executor, stack,
         sizeof(stack), LZ4_BLOCK_DECODE, 1, 65536, 0);
     if(decoder && !fiber_service_executor_start(executor, NULL)) {
-        lz4_seek_iso_t *s = lz4_seek_iso_open(fd, 0, fs_total(fd), decoder, 1000);
+        lz4_seek_iso_t *s = lz4_seek_iso_open_packed(fd, 0, fs_total(fd), decoder, 1000);
         if(s) {
             failed = test(s);
             if(lz4_seek_iso_close(s))

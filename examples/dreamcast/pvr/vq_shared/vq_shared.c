@@ -4,7 +4,7 @@
    Compare two simultaneously sampled VQ views of one physical book
    against independently backed reference textures. */
 
-#include <assert.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <stdalign.h>
 #include <stdio.h>
@@ -14,13 +14,16 @@
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-enum {
-    SIDE = 32, ENTRIES = 64, BOOK = 8 * ENTRIES, MAP = SIDE * SIDE / 4,
-    SHARED = BOOK + 2 * MAP,
-    RTT_W = SIDE * 2, RTT_H = SIDE,
-};
+#include "assets.h"
 
-static alignas(32) uint8_t control[2][BOOK + MAP];
+/* These calls drive the comparison even when the game defines NDEBUG. */
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        fprintf(stderr, "shared VQ failed at line %d (%s)\n", __LINE__, #expr); \
+        abort(); \
+    } \
+} while (0)
+
 static alignas(32) uint16_t expected[RTT_W * RTT_H], actual[RTT_W * RTT_H];
 
 static unsigned lit(const uint16_t *pixels) {
@@ -28,34 +31,6 @@ static unsigned lit(const uint16_t *pixels) {
     for (unsigned i = 0; i < RTT_W * RTT_H; ++i)
         n += pixels[i] != 0;
     return n;
-}
-
-static unsigned morton(unsigned x, unsigned y) {
-    unsigned addr = 0;
-    for (unsigned bit = 0; bit < 4; ++bit) {
-        addr |= ((y >> bit) & 1u) << (2 * bit);
-        addr |= ((x >> bit) & 1u) << (2 * bit + 1);
-    }
-    return addr;
-}
-
-static void make_assets(void) {
-    for (unsigned k = 0; k < ENTRIES; ++k)
-        for (unsigned t = 0; t < 4; ++t) {
-            unsigned rgb = (((k + t * 7) & 31) << 11) |
-                (((k * 9 + t * 11) & 63) << 5) | ((k * 3 + t * 17) & 31);
-            control[0][k * 8 + t * 2] = rgb & 255;
-            control[0][k * 8 + t * 2 + 1] = rgb >> 8;
-        }
-    memcpy(control[1], control[0], BOOK);
-    for (unsigned i = 0; i < 2; ++i) {
-        for (unsigned y = 0; y < 16; ++y)
-            for (unsigned x = 0; x < 16; ++x) {
-                unsigned j = morton(x, y);
-                unsigned code = (x + (i ? 5 : 3) * y + i * 23) & 63;
-                control[i][BOOK + j] = 192 + code;
-            }
-    }
 }
 
 static void draw_half(const vq_shared_dc_view_t *view, unsigned half,
@@ -73,77 +48,64 @@ static void draw_half(const vq_shared_dc_view_t *view, unsigned half,
                      view->width, view->height, view->address, filter);
     cxt.gen.culling = PVR_CULLING_NONE;
     pvr_poly_compile(&hdr, &cxt);
-    assert(pvr_prim(&hdr, sizeof(hdr)) == 0);
-    assert(pvr_prim(v, sizeof(v)) == 0);
+    CHECK(pvr_prim(&hdr, sizeof(hdr)) == 0);
+    CHECK(pvr_prim(v, sizeof(v)) == 0);
 }
 
 static void capture(const pvr_txr_surface_t *rtt, const pvr_txr_surface_t pair[2],
                     vq_shared_dc_t *group, pvr_filter_mode_t filter,
                     uint16_t *result) {
     pvr_render_ticket_t ticket;
-    assert(pvr_wait_ready() == 0);
-    assert(pvr_txr_surface_begin_render(rtt, RTT_W, RTT_H) == 0);
-    assert(pvr_list_begin(PVR_LIST_OP_POLY) == 0);
+    CHECK(pvr_wait_ready() == 0);
+    CHECK(pvr_txr_surface_begin_render(rtt, RTT_W, RTT_H) == 0);
+    CHECK(pvr_list_begin(PVR_LIST_OP_POLY) == 0);
     vq_shared_dc_view_t views[2];
     for (unsigned i = 0; i < 2; ++i) {
         if (group)
-            assert(vq_shared_dc_sample(group, i, &views[i]) == 0);
+            CHECK(vq_shared_dc_sample(group, i, &views[i]) == 0);
         else {
             pvr_ptr_t address;
-            assert(pvr_txr_surface_get_texture_address(&pair[i], &address) == 0);
+            CHECK(pvr_txr_surface_get_texture_address(&pair[i], &address) == 0);
             views[i] = (vq_shared_dc_view_t){address, SIDE, SIDE,
                         pvr_txr_surface_pvr_format(&pair[i])};
         }
         draw_half(&views[i], i, filter);
     }
-    assert(pvr_list_finish() == 0);
+    CHECK(pvr_list_finish() == 0);
     if (group) {
-        assert(vq_shared_dc_close(&group) == -EBUSY && group);
-        assert(vq_shared_dc_finish(&group, 1, &ticket) == 0);
-        assert(vq_shared_dc_sample(group, 0, &views[0]) == -EBUSY);
+        CHECK(vq_shared_dc_close(&group) == -EBUSY && group);
+        CHECK(vq_shared_dc_finish(&group, 1, &ticket) == 0);
+        CHECK(vq_shared_dc_sample(group, 0, &views[0]) == -EBUSY);
     }
     else
-        assert(pvr_scene_finish_tracked(&ticket) == 0);
-    assert(ticket.target == rtt->vram);
-    assert(pvr_render_ticket_wait(&ticket, PVR_RENDER_STAGE_COMPLETE, 1000) == 0);
+        CHECK(pvr_scene_finish_tracked(&ticket) == 0);
+    CHECK(ticket.target == rtt->vram);
+    CHECK(pvr_render_ticket_wait(&ticket, PVR_RENDER_STAGE_COMPLETE, 1000) == 0);
     if (group)
-        assert(vq_shared_dc_retire(group) == 0);
+        CHECK(vq_shared_dc_retire(group) == 0);
     /* The Flycast OpenGL readback can trail the guest IRQ. This is a
        capture-only synchronization window, not a lifetime rule. The
        swapped-image control below still checks that the image is fresh. */
     vid_waitvbl();
     vid_waitvbl();
-    assert(pvr_txr_surface_readback(rtt, result, sizeof(actual)) == 0);
+    CHECK(pvr_txr_surface_readback(rtt, result, sizeof(actual)) == 0);
 }
 
 int main(void) {
     pvr_txr_surface_t private[2], rtt;
     vid_set_mode(DM_640x480, PM_RGB565);
-    assert(pvr_init_defaults() == 0);
+    CHECK(pvr_init_defaults() == 0);
     pvr_set_bg_color(0, 0, 0);
-    make_assets();
-
-    vq_texture_t inputs[2];
-    const vq_texture_t *sources[2] = {&inputs[0], &inputs[1]};
-    for (unsigned i = 0; i < 2; ++i) {
-        inputs[i] = (vq_texture_t){.data=control[i], .bytes=BOOK+MAP,
-            .codebook_bytes=BOOK, .index_base=256-ENTRIES, .entries=ENTRIES,
-            .format=VQ_RGB565, .width=SIDE, .height=SIDE, .levels=1};
-    }
-    vq_shared_t asset = {0};
     vq_shared_dc_t *owner = NULL;
-    assert(vq_shared_pack_exact(sources, 2, &asset) == 0);
-    assert(asset.bytes == SHARED && asset.entries == ENTRIES);
-    assert(vq_shared_dc_open(&owner, &asset) == 0);
+    CHECK(vq_shared_dc_open_packed(&owner, &asset) == 0);
     size_t reserved = vq_shared_dc_reserved_bytes(owner);
-    vq_shared_free(&asset);
     for (unsigned i = 0; i < 2; ++i) {
-        assert(pvr_txr_surface_alloc_vq(&private[i], SIDE, SIDE,
+        CHECK(pvr_txr_surface_alloc_vq(&private[i], SIDE, SIDE,
             PVR_TXR_SURFACE_RGB565, ENTRIES, false) == 0);
-        assert(pvr_txr_surface_upload(&private[i], control[i], sizeof(control[i]),
+        CHECK(pvr_txr_surface_upload(&private[i], control[i], sizeof(control[i]),
             PVR_TXR_TRANSFER_CPU) == 0);
     }
-    assert(pvr_txr_surface_alloc(&rtt, RTT_W, RTT_H,
+    CHECK(pvr_txr_surface_alloc(&rtt, RTT_W, RTT_H,
         PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_LINEAR, false) == 0);
     const pvr_filter_mode_t filters[] = {PVR_FILTER_NEAREST, PVR_FILTER_BILINEAR};
     const pvr_txr_surface_t swapped[] = {private[1], private[0]};
@@ -190,8 +152,8 @@ int main(void) {
     pvr_txr_surface_release(&rtt);
     for (unsigned i = 0; i < 2; ++i)
         pvr_txr_surface_release(&private[i]);
-    assert(vq_shared_dc_close(&owner) == 0 && !owner);
-    assert(pvr_shutdown() == 0);
+    CHECK(vq_shared_dc_close(&owner) == 0 && !owner);
+    CHECK(pvr_shutdown() == 0);
     printf("shared VQ %s (payload %u, reserved %zu)\n", pass ? "PASS" : "FAIL", SHARED, reserved);
     fflush(stdout);
     vid_set_mode(DM_640x480, PM_RGB565);

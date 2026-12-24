@@ -74,7 +74,7 @@ int main(void) {
     snd_stream_config_t cfg;
     int result = 1;
     snd_loader_t *loader = NULL;
-    if(snd_loader_start(&loader, &pack, staging, sizeof(staging), sounds_size,
+    if(snd_loader_start_project(&loader, &pack, staging, sizeof(staging), sounds_size,
                         read_pack, NULL, 4096))
         return 1;
     int loaded;

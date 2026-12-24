@@ -160,12 +160,42 @@ static enum kosdec_afs_status sparse_name_map(const struct kosdec_afs *afs, uint
     return KOSDEC_AFS_OK;
 }
 
+enum kosdec_afs_status kosdec_afs_open_indexed(struct kosdec_afs *archive,
+    kosdec_afs_read_at read_at, void *context, uint64_t bytes,
+    const struct kosdec_afs_index *index) {
+    if(!archive || !read_at || !index || (index->count && !index->ranges) ||
+       (index->name_records && (!index->names || !index->by_name)))
+        return KOSDEC_AFS_BAD_ARGUMENT;
+    if(bytes != index->bytes)
+        return KOSDEC_AFS_INVALID;
+    *archive = (struct kosdec_afs){
+        .read_at = read_at, .context = context, .bytes = bytes, .count = index->count,
+        .names_offset = index->names_offset, .name_records = index->name_records, .index = index
+    };
+    return KOSDEC_AFS_OK;
+}
+
 enum kosdec_afs_status kosdec_afs_get(const struct kosdec_afs *afs, uint32_t id,
     struct kosdec_afs_member *out) {
     if(!afs || !afs->read_at || !out)
         return KOSDEC_AFS_BAD_ARGUMENT;
     if(id >= afs->count)
         return KOSDEC_AFS_NOT_FOUND;
+    if(afs->index) {
+        const struct kosdec_afs_range *r = &afs->index->ranges[id];
+        struct kosdec_afs_member member = {
+            .archive = afs, .id = id, .offset = r->offset, .bytes = r->bytes,
+            .has_name_table = afs->name_records &&
+                (afs->name_records == afs->count || r->offset)
+        };
+        if(member.has_name_table) {
+            const uint8_t *name = afs->index->names[id];
+            memcpy(member.name, name, KOSDEC_AFS_NAME_BYTES);
+            memcpy(member.metadata, name + KOSDEC_AFS_NAME_BYTES, sizeof(member.metadata));
+        }
+        *out = member;
+        return KOSDEC_AFS_OK;
+    }
     uint8_t row[NAME_RECORD];
     enum kosdec_afs_status status = read_exact(afs, HEADER + (uint64_t)id * ENTRY, row, ENTRY);
     if(status != KOSDEC_AFS_OK)
@@ -198,6 +228,23 @@ enum kosdec_afs_status kosdec_afs_find(const struct kosdec_afs *afs, const char 
         return KOSDEC_AFS_BAD_ARGUMENT;
     if(!afs->names_offset || strlen(name) > KOSDEC_AFS_NAME_BYTES)
         return KOSDEC_AFS_NOT_FOUND;
+    if(afs->index) {
+        const struct kosdec_afs_index *index = afs->index;
+        uint32_t lo = 0, hi = index->name_records;
+        /* Lower bound with ordinal tie-breaking preserves the first match. */
+        while(lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            const char *key = (const char *)index->names[index->by_name[mid]];
+            if(strncmp(key, name, KOSDEC_AFS_NAME_BYTES) < 0)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if(lo == index->name_records ||
+           strncmp((const char *)index->names[index->by_name[lo]], name, KOSDEC_AFS_NAME_BYTES))
+            return KOSDEC_AFS_NOT_FOUND;
+        return kosdec_afs_get(afs, index->by_name[lo], out);
+    }
     for(uint32_t record = 0; record < afs->name_records; ++record) {
         char candidate[KOSDEC_AFS_NAME_BYTES + 1] = {0};
         enum kosdec_afs_status status = read_exact(afs,
@@ -237,6 +284,29 @@ enum kosdec_afs_status kosdec_afs_read(const struct kosdec_afs_member *member,
 
 size_t kosdec_afs_partition_work_size(uint32_t count) {
     return count <= KOSDEC_AFS_PARTITION_MAX_MEMBERS ? count * sizeof(struct kosdec_afs_range) : 0;
+}
+
+enum kosdec_afs_status kosdec_afs_partition_indexed(struct kosdec_afs_partition *p,
+    kosdec_afs_read_at read_at, void *context, uint64_t bytes, const char *filename,
+    void *directory, const struct kosdec_afs_index *index) {
+    if(!p || !filename || !*filename || !index)
+        return KOSDEC_AFS_BAD_ARGUMENT;
+    if(p->bound)
+        return KOSDEC_AFS_BUSY;
+    if(index->count > KOSDEC_AFS_PARTITION_MAX_MEMBERS)
+        return KOSDEC_AFS_UNSUPPORTED;
+    struct kosdec_afs archive;
+    enum kosdec_afs_status result = kosdec_afs_open_indexed(&archive, read_at, context, bytes, index);
+    if(result == KOSDEC_AFS_OK)
+        *p = (struct kosdec_afs_partition){
+            .archive = archive, .filename = filename, .directory = directory,
+            .state = KOSDEC_AFS_OK, .loaded = archive.count, .have_header = true
+        };
+    return result;
+}
+
+static const struct kosdec_afs_range *ranges(const struct kosdec_afs_partition *p) {
+    return p->archive.index ? p->archive.index->ranges : p->entries;
 }
 
 enum kosdec_afs_status kosdec_afs_partition_begin(struct kosdec_afs_partition *p,
@@ -373,7 +443,7 @@ static const struct kosdec_afs_partition *find_partition(const struct kosdec_afs
     if(!p || member_id >= p->archive.count)
         return NULL;
     for(; p; p = p->previous) {
-        if(member_id < p->archive.count && p->entries[member_id].offset)
+        if(member_id < p->archive.count && ranges(p)[member_id].offset)
             return p;
     }
     return NULL;
@@ -386,7 +456,7 @@ enum kosdec_afs_status kosdec_afs_partition_open(const struct kosdec_afs_registr
     const struct kosdec_afs_partition *p = find_partition(registry, partition_id, member_id);
     if(!p)
         return KOSDEC_AFS_NOT_FOUND;
-    const struct kosdec_afs_range *range = &p->entries[member_id];
+    const struct kosdec_afs_range *range = &ranges(p)[member_id];
     *out = (struct kosdec_afs_member){
         .archive = &p->archive, .id = member_id, .offset = range->offset, .bytes = range->bytes
     };
@@ -400,7 +470,7 @@ enum kosdec_afs_status kosdec_afs_partition_sector_range(const struct kosdec_afs
     const struct kosdec_afs_partition *p = find_partition(registry, partition_id, member_id);
     if(!p)
         return KOSDEC_AFS_NOT_FOUND;
-    const struct kosdec_afs_range *range = &p->entries[member_id];
+    const struct kosdec_afs_range *range = &ranges(p)[member_id];
     if(range->offset % KOSDEC_AFS_SECTOR_BYTES)
         return KOSDEC_AFS_UNSUPPORTED;
     *out = (struct kosdec_afs_sector_range){

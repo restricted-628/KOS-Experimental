@@ -1,6 +1,6 @@
 /* KallistiOS ##version##
-   Checks for immutable, host-packaged content in libPVR, the Chunk LZ4
-   adapter, libOVL and KVX. Always validate on the host. For a diagnostic build,
+   Checks for immutable, host-packaged content in libPVR, libLZ4,
+   libOVL, KVX, libVQ and libSND. Always validate on the host. For a diagnostic build,
    compile the target libraries with -DKOS_ASSET_CHECKS=1. */
 #ifndef KOS_ASSET_CHECKS_H
 #define KOS_ASSET_CHECKS_H

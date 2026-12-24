@@ -175,6 +175,13 @@ independent nonmipmapped index streams and emits already-biased view
 descriptors. Upload through the group because a view's nominal book can
 include another view's index data. `min_vram_offset` describes placement.
 
+For fixed assets run `vq_shared_pack_exact` on the host. It verifies the final
+group before returning. Export the bytes and individual view fields together
+as in [the shared VQ example](../../examples/dreamcast/pvr/vq_shared/pack.c).
+Keep both immutable and use `vq_shared_dc_open_packed`. Release builds bind
+the views to the actual VRAM allocation without comparing each pair of views
+or walking the index maps again. Use `vq_shared_dc_open` for runtime groups.
+
 On Dreamcast, compile `vq_shared.c` and `vq_shared_dc.c` into the
 application. `vq_shared_dc_open` validates all ranges and indices, makes
 one synchronous copy into one VRAM allocation, and falls back to reserving

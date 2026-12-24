@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t span) {
+static lz4_seek_t *open_file(lz4_seek_reader_t read_at, void *context, uint32_t span, int checked) {
     uint8_t header[KLS_HEADER];
     if(!read_at || !span || (span % KLS_SECTOR) || span > INT32_MAX) {
         errno = EINVAL;
@@ -19,7 +19,7 @@ lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t spa
     uint32_t block = kls_get(header + 8);
     uint32_t count = kls_get(header + 12);
     if(memcmp(header, KLS_MAGIC, 4) ||
-       XXH32(header, 20, 0) != kls_get(header + 20) ||
+       (checked && XXH32(header, 20, 0) != kls_get(header + 20)) ||
        size > INT32_MAX || block < KLS_MIN || block > KLS_MAX ||
        (block & (block - 1)) || count != (size + block - 1) / block ||
        count > (span - KLS_HEADER) / KLS_ENTRY) {
@@ -33,6 +33,8 @@ lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t spa
         return NULL;
     f->read_at = read_at;
     f->context = context;
+    f->checked = checked;
+    f->span = span;
     f->size = size;
     f->block = block;
     kls_put(f->index, KLS_HEADER + bytes);
@@ -43,11 +45,12 @@ lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t spa
         errno = error;
         return NULL;
     }
+    if(!checked)
+        return f;
     if(XXH32(index, bytes, 0) != kls_get(header + 16))
         goto corrupt;
     for(uint32_t i = 0; i < count; ++i) {
-        uint32_t start = kls_offset(f, i), end = kls_offset(f, i + 1);
-        if(end <= start || end > span || end - start > kls_bytes(f, i))
+        if(!kls_range(f, i))
             goto corrupt;
     }
     if(kls_pad(kls_offset(f, count)) != span)
@@ -58,6 +61,14 @@ corrupt:
     free(f);
     errno = EILSEQ;
     return NULL;
+}
+
+lz4_seek_t *lz4_seek_open(lz4_seek_reader_t read_at, void *context, uint32_t span) {
+    return open_file(read_at, context, span, 1);
+}
+
+lz4_seek_t *lz4_seek_open_packed(lz4_seek_reader_t read_at, void *context, uint32_t span) {
+    return open_file(read_at, context, span, KOS_ASSET_CHECKS);
 }
 
 uint32_t lz4_seek_size(const lz4_seek_t *f) {
@@ -91,6 +102,8 @@ int lz4_seek_read(const lz4_seek_t *f, uint32_t offset, void *dst,
     uint8_t *out = dst;
     while(bytes) {
         uint32_t i = offset / f->block, skip = offset % f->block;
+        if(!f->checked && !kls_range(f, i))
+            return kls_fail(EILSEQ);
         uint32_t start = kls_offset(f, i);
         size_t stored = kls_offset(f, i + 1) - start;
         size_t raw = kls_bytes(f, i);
@@ -101,7 +114,7 @@ int lz4_seek_read(const lz4_seek_t *f, uint32_t offset, void *dst,
         if(stored != raw && LZ4_decompress_safe(scratch, (char *)block,
                                                  stored, raw) != (int)raw)
             return kls_fail(EILSEQ);
-        if(kls_verify(f, i, block))
+        if(f->checked && kls_verify(f, i, block))
             return -1;
         if(take != raw)
             memcpy(out, block + skip, take);

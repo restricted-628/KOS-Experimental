@@ -147,6 +147,14 @@ static int read_member(void *ctx, uint32_t offset, void *dst, size_t bytes) {
 }
 ```
 
+For immutable game assets use `lz4_seek_open_packed` or
+`lz4_seek_iso_open_packed` with the same arguments as the checked calls below.
+`lz4pack` reopens the temporary output and compares every decoded block with
+the source before publishing. Release SH-4 builds skip the index scan and
+hashes, checking the selected spans against the actual member and workspace.
+Use the checked calls for writable or external files and whenever storage
+corruption must be detected. Host and diagnostic builds always check hashes.
+
 Open with `lz4_seek_open(read_member, &member, member.bytes)`. Check for
 NULL. Reserve two blocks of scratch using `lz4_seek_block_size(file)`.
 Call `lz4_seek_read(file, offset, dst, bytes, scratch, capacity)` for an

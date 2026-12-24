@@ -34,9 +34,9 @@ static void *load(void *arg) {
     return NULL;
 }
 
-int snd_loader_start(snd_loader_t **loader, snd_pack_t *pack, void *staging,
+static int start_loader(snd_loader_t **loader, snd_pack_t *pack, void *staging,
                      size_t capacity, uint32_t bytes, snd_asset_reader_t read,
-                     void *user, size_t budget) {
+                     void *user, size_t budget, bool project) {
     if(!loader || !pack || !budget)
         return fail(EINVAL);
     uintptr_t a = (uintptr_t)staging, b = (uintptr_t)pack->image;
@@ -50,6 +50,7 @@ int snd_loader_start(snd_loader_t **loader, snd_pack_t *pack, void *staging,
         free(l);
         return -1;
     }
+    l->job.project = project;
     atomic_init(&l->cancel, 0);
     atomic_init(&l->done, 0);
     l->target = pack;
@@ -61,6 +62,18 @@ int snd_loader_start(snd_loader_t **loader, snd_pack_t *pack, void *staging,
     }
     *loader = l;
     return 0;
+}
+
+int snd_loader_start(snd_loader_t **loader, snd_pack_t *pack, void *staging,
+                     size_t capacity, uint32_t bytes, snd_asset_reader_t read,
+                     void *user, size_t budget) {
+    return start_loader(loader, pack, staging, capacity, bytes, read, user, budget, false);
+}
+
+int snd_loader_start_project(snd_loader_t **loader, snd_pack_t *pack, void *staging,
+                     size_t capacity, uint32_t bytes, snd_asset_reader_t read,
+                     void *user, size_t budget) {
+    return start_loader(loader, pack, staging, capacity, bytes, read, user, budget, true);
 }
 
 static int finish(snd_loader_t **loader, int cancel) {

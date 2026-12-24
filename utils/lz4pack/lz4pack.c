@@ -1,6 +1,7 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black */
 #include "lz4_seek_format.h"
+#include <kos/lz4_seek.h>
 #include <lz4.h>
 #include <xxhash.h>
 #include <errno.h>
@@ -9,6 +10,34 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+static int read_at(void *context, uint32_t offset, void *dst, size_t bytes) {
+    FILE *file = context;
+    if(fseek(file, offset, SEEK_SET) || fread(dst, 1, bytes, file) != bytes) {
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+
+/* Check the finished temporary file with the same reader games use. */
+static int verify(FILE *in, FILE *out, uint32_t span, uint32_t size,
+                  uint32_t block, void *src, void *dst, void *scratch) {
+    lz4_seek_t *file = lz4_seek_open(read_at, out, span);
+    if(!file)
+        return -1;
+    int ok = lz4_seek_size(file) == size && lz4_seek_block_size(file) == block;
+    for(uint32_t pos = 0; ok && pos < size; pos += block) {
+        size_t n = size - pos < block ? size - pos : block;
+        ok = !read_at(in, pos, src, n) &&
+             !lz4_seek_read(file, pos, dst, n, scratch, block) &&
+             !memcmp(src, dst, n);
+    }
+    lz4_seek_close(file);
+    if(!ok)
+        errno = EILSEQ;
+    return ok ? 0 : -1;
+}
 
 static int pack(FILE *in, FILE *out, uint32_t size, uint32_t block) {
     uint32_t count = (size + block - 1) / block;
@@ -57,6 +86,10 @@ static int pack(FILE *in, FILE *out, uint32_t size, uint32_t block) {
     if(fwrite(header, 1, sizeof(header), out) != sizeof(header) ||
        fwrite(index, 1, bytes, out) != bytes || fflush(out))
         goto done;
+    free(index);
+    index = malloc(block);
+    if(!index || verify(in, out, kls_pad(end), size, block, src, dst, index))
+        goto done;
     printf("%u bytes -> %u bytes, %u compressed, %u stored\n",
            size, kls_pad(end), count - raw, raw);
     result = 0;
@@ -96,7 +129,7 @@ int main(int argc, char **argv) {
         perror(argv[2]);
         return 1;
     }
-    FILE *out = fdopen(fd, "wb");
+    FILE *out = fdopen(fd, "w+b");
     int rc = out ? pack(in, out, src.st_size, kib * 1024) : -1;
     if(out && fclose(out))
         rc = -1;

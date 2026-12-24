@@ -123,11 +123,11 @@ new standing policy from an implementation convenience.
 - No private research reports, host paths, credentials, SDK/disc binaries,
   personal correspondence or raw session dumps belong in publication. Check the
   exact staged/API-created diff and new filenames; never stage the whole tree.
-- Publish each accepted local fork commit to this fork's GitHub master in the
-  same workflow. Verify the remote head and tree against the reviewed local
-  tree before calling it published. Use the GitHub plugin; if it is unavailable
-  or master diverged, report that instead of silently leaving a local-only
-  commit, switching transports, or overwriting the remote.
+- Automatically publish every commit you make on local `master` to the
+  fork's GitHub `master` in the same workflow without asking again. Use the
+  GitHub plugin and verify the remote commit and tree against local `master`.
+  If the plugin is unavailable or the branch diverges, report the blocker
+  and any unpublished commits. Preserve both histories.
 - No force-push, published-history rewrite, PR creation or unrelated branch
   updates without explicit authorization. A local review is not authorization.
 - Upstream work is deliberately paced: one justified, minimal topic, a useful
