@@ -1,6 +1,7 @@
 /* Serialized fake drive. Deliberately delay destruction after terminal status. */
 #include "test_os.h"
 #include <kos/ovl_bank.h>
+#include <kos/asset_checks.h>
 #include "sha256.h"
 #include <assert.h>
 #include <errno.h>
@@ -106,6 +107,13 @@ int main(void) {
     texture.offset = 2048;
     assert(ovl_bank_prepare_async(&b, "/cd/b", &next, &opts) < 0 && errno == EINVAL);
     texture.offset = 0;
+    texture.compressed = true;
+    assert(ovl_bank_prepare_async(&b, "/cd/b", &next, &opts) < 0 && errno == ENOTSUP);
+    texture.compressed = false;
+    opts.textures.copy = NULL;
+    assert(ovl_bank_prepare_async(&b, "/cd/b", &next, &opts) < 0 && errno == EINVAL);
+    assert(!b && !opens && !owned);
+    opts.textures.copy = copy;
     opts.ram_limit = 2048;
     assert(ovl_bank_prepare_async(&b, "/cd/b", &next, &opts) < 0 && errno == ENOSPC);
     assert(!b && !owned && !opens && releases == 1);
@@ -120,7 +128,7 @@ int main(void) {
     fail_release = 1;
     assert(ovl_bank_retire(&b) < 0 && errno == EBUSY && owned && !opens);
     assert(!ovl_bank_retire(&b) && !b && !owned);
-    for(fault = 1; fault <= 4; ++fault) {
+    for(fault = 1; fault <= (KOS_ASSET_CHECKS ? 4 : 3); ++fault) {
         file[0] ^= fault == 3;
         file[4095] = fault == 4;
         assert(ovl_bank_prepare(&b, "/cd/b", &next, &opts) < 0);
@@ -131,6 +139,7 @@ int main(void) {
         file[4095] = 0;
     }
     fault = 0;
+    if(!KOS_ASSET_CHECKS) file[4095] = 1; /* Unused sector padding. */
     assert(!ovl_bank_prepare(&b, "/cd/b", &next, &opts) && publishes == 1);
     assert(!ovl_bank_activate(&group, b));
     assert(ovl_bank_retire(&a) < 0 && errno == EBUSY);
@@ -140,6 +149,6 @@ int main(void) {
     --held.generation;
     assert(!ovl_bank_release(&held) && !ovl_bank_retire(&a));
     assert(!ovl_bank_deactivate(&group) && !ovl_bank_retire(&b));
-    assert(!opens && !owned && !req.data && releases == 7);
+    assert(!opens && !owned && !req.data && releases == (KOS_ASSET_CHECKS ? 7 : 6));
     puts("PASS bank preflight, split DMA, guards, short read, timeout, corruption and drain");
 }

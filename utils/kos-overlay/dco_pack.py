@@ -33,13 +33,19 @@ def cstring(table, offset):
         raise ValueError("non-ASCII ELF name in static-C profile") from error
 
 
-def static_c_plan(image, base, size, profile=PROFILE_P1, imports=None):
-    """Narrow unstripped GNU SH4 ELF profile; no runtime import/relocation action."""
+def slot_granule(base, size, profile):
     require(profile in (PROFILE_P1, PROFILE_VM), "unsupported ABI profile")
     low, high, granule = ((0x8c000000, 0x8e000000, 32) if profile == PROFILE_P1
                           else (0x1000, 0x7c000000, 4096))
     require(low <= base < high and 0 < size <= MAX_SLOT and size <= high - base,
             "expected bounded slot in selected profile's address range")
+    require(base % granule == size % granule == 0, "slot base and size must be page aligned")
+    return granule
+
+
+def static_c_plan(image, base, size, profile=PROFILE_P1, imports=None):
+    """Narrow unstripped GNU SH4 ELF profile; no runtime import/relocation action."""
+    granule = slot_granule(base, size, profile)
     # Profile 1 coverage is not MMU protection. Profile 2 uses VM's 4 KiB plan.
     plan = load_plan(image, base, size, granule)
     require(plan["elf_flags"] == 9 and plan["elf_osabi"] == 0 and
@@ -189,6 +195,68 @@ def static_c_plan(image, base, size, profile=PROFILE_P1, imports=None):
     return plan
 
 
+def encode_segments(segments):
+    return b"".join(DESCRIPTOR.pack(s["memory_offset"], s["file_size"], s["memory_size"],
+                                    s["file_offset"], s["elf_permissions"], s["alignment"],
+                                    bytes(8)) for s in segments)
+
+
+def validate_package(package):
+    """Check serialized loader inputs, including images embedded in resource banks."""
+    require(HEADER.size <= len(package) <= INT32_MAX, "invalid package size")
+    h = HEADER.unpack_from(package)
+    magic, layout, width, flags, count, base, size, entry, profile, start, length, total, stride, hooks = h
+    require(magic == b"DCo@" and layout in (b"EL", b"PK") and width == HEADER.size and
+            not flags and 1 <= count <= MAX_SEGMENTS and stride == DESCRIPTOR.size and
+            start == width + count * stride and start + length == total == len(package) and
+            length >= (2 if layout == b"PK" else ELF_HEADER.size), "invalid package header")
+    page = slot_granule(base, size, profile)
+    if layout == b"EL":
+        plan = load_plan(package[start:], base, size, page)
+        require(plan["entry_offset"] == entry and plan["elf_flags"] == 9 and
+                plan["elf_osabi"] == plan["elf_abi_version"] == 0 and
+                package[width:start] == encode_segments(plan["segments"]),
+                "package descriptors or entry disagree with ELF")
+    end = packed = last_flags = 0
+    code, writable = [], []
+    for pos in range(width, start, stride):
+        dest, stored, extent, src, perms, align, reserved = DESCRIPTOR.unpack_from(package, pos)
+        require(reserved == bytes(8) and perms in (4, 5, 6) and
+                extent and stored <= extent and end <= dest and dest + extent <= size and
+                src + stored <= length, "invalid segment descriptor")
+        require(dest // page * page >= end or perms == last_flags, "conflicting page permissions")
+        if layout == b"PK":
+            require(align == 1 and src == packed, "invalid compact segment")
+            packed += stored
+        if perms == 5:
+            code.append((dest, dest + stored))
+        if perms == 6:
+            writable.append((dest, dest + stored, start + src))
+        end, last_flags = dest + extent, perms
+    require(layout != b"PK" or packed == length, "unused compact payload")
+
+    def executable(offset):
+        return offset % 2 == 0 and any(lo <= offset and offset + 2 <= hi for lo, hi in code)
+
+    require(executable(entry), "entry outside initialized code")
+    tables = []
+    for offset, n in struct.iter_unpack("<II", hooks):
+        if not n:
+            require(not offset, "offset for absent hook table")
+            continue
+        limit = offset + 4 * n
+        require(offset % 4 == 0 and all(limit <= lo or hi <= offset for lo, hi in tables),
+                "unaligned or overlapping hook tables")
+        tables.append((offset, limit))
+        where = next((src + offset - lo for lo, hi, src in writable
+                      if lo <= offset and limit <= hi), None)
+        require(where is not None, "hook table outside initialized writable data")
+        for pos in range(where, where + 4 * n, 4):
+            require(executable(struct.unpack_from("<I", package, pos)[0] - base),
+                    "hook target outside initialized code")
+    return h
+
+
 def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
     plan = static_c_plan(image, base, size, profile, imports)
     segments = plan["segments"]
@@ -209,10 +277,9 @@ def pack(image, base, size, profile=PROFILE_P1, imports=None, *, compact=False):
     header = HEADER.pack(b"DCo@", layout.encode(), HEADER.size, 0, len(segments), base, size,
                          plan["entry_offset"], profile, elf_offset, len(payload), total,
                          DESCRIPTOR.size, struct.pack("<4I", *plan["lifecycle"]))
-    descriptors = b"".join(DESCRIPTOR.pack(s["memory_offset"], s["file_size"],
-                           s["memory_size"], s["file_offset"], s["elf_permissions"],
-                           s["alignment"], bytes(8)) for s in segments)
+    descriptors = encode_segments(segments)
     package = header + descriptors + bytes(payload)
+    validate_package(package)
     manifest = {"schema": "kos-overlay-package", "layout": layout,
                 "package_bytes": total, "package_sha256": hashlib.sha256(package).hexdigest(),
                 "elf_bytes": len(image), "elf_sha256": plan["image_sha256"],
@@ -229,13 +296,9 @@ def verify(package, expected, original=None):
     require(len(package) >= HEADER.size and len(package) == expected.get("package_bytes") and
             hashlib.sha256(package).hexdigest() == expected.get("package_sha256"),
             "package length/digest mismatch")
-    h = HEADER.unpack_from(package)
-    require(h[0:4] == (b"DCo@", expected["layout"].encode(), HEADER.size, 0) and
-            1 <= h[4] <= MAX_SEGMENTS and h[8] in (PROFILE_P1, PROFILE_VM) and
-            h[8] == expected.get("abi_profile") and
-            h[9] == HEADER.size + h[4] * DESCRIPTOR.size and
-            h[10] > 0 and h[9] + h[10] == h[11] == len(package) and
-            h[12] == DESCRIPTOR.size, "invalid package header")
+    h = validate_package(package)
+    require(h[1] == expected["layout"].encode() and h[8] == expected.get("abi_profile"),
+            "unexpected layout or profile")
     compact = h[1] == b"PK"
     require(not compact or original is not None, "compact verification requires the original ELF")
     rebuilt, manifest = pack(original if compact else package[h[9]:], h[5], h[6], h[8],

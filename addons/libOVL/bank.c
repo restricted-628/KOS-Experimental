@@ -1,5 +1,6 @@
 /* KallistiOS ##version##
    Serialized bank owner. A request owns its destination through destruction. */
+#include <kos/asset_checks.h>
 #include <kos/ovl_bank.h>
 #include <kos/fs.h>
 #include <kos/thread.h>
@@ -46,20 +47,16 @@ static int check_catalog(const ovl_bank_catalog_t *c, const ovl_bank_options_t *
     if(!c || !o || !c->assets || !c->count || c->file_bytes > INT32_MAX ||
        c->count > (SIZE_MAX - sizeof(ovl_bank_t)) / sizeof(bank_item_t))
         return fail(EINVAL);
+    /* Production uses bank.py's immutable resident directory. */
+    if(!KOS_ASSET_CHECKS) return 0;
     size_t end = 0;
     for(size_t i = 0; i < c->count; ++i) {
         const ovl_bank_asset_t *a = &c->assets[i];
         if(!a->id || (unsigned)a->kind > OVL_BANK_PACKAGE || a->alignment != 32 ||
-           !a->bytes || a->bytes > INT_MAX || !a->encoded || a->encoded > INT32_MAX ||
-           (!a->compressed && a->encoded != a->bytes) ||
+           (a->kind == OVL_BANK_TEXTURE && !a->layout) ||
            a->offset != end || a->span != ((a->encoded + SECTOR - 1) & ~(SECTOR - 1)) ||
            a->span > c->file_bytes - end ||
            (a->required_count && !a->requires_ids) || a->required_count > i)
-            return fail(EINVAL);
-        if(a->compressed && !o->decode) return fail(ENOTSUP);
-        if(a->kind == OVL_BANK_TEXTURE &&
-           (!a->layout || !o->textures.reserve || !o->textures.release ||
-            !o->textures.copy || !o->textures.publish))
             return fail(EINVAL);
         for(size_t j = 0; j < i; ++j)
             if(c->assets[j].id == a->id) return fail(EEXIST);
@@ -81,8 +78,16 @@ static int reserve_items(ovl_bank_t *b) {
     for(size_t i = 0; i < b->catalog->count; ++i) {
         const ovl_bank_asset_t *a = &b->catalog->assets[i];
         bank_item_t *item = &b->items[i];
+        /* Bound the actual transfer and decode buffers as we reserve them. */
+        if(!a->bytes || a->bytes > INT_MAX || !a->encoded || a->encoded > a->span ||
+           (!a->compressed && a->encoded != a->bytes) ||
+           ((a->offset | a->span) & (SECTOR - 1)) ||
+           a->offset > b->catalog->file_bytes || a->span > b->catalog->file_bytes - a->offset)
+            return fail(EINVAL);
+        if(a->compressed && !b->options.decode) return fail(ENOTSUP);
         size_t scratch = 0;
         if(a->kind == OVL_BANK_TEXTURE) {
+            if(!t->reserve || !t->release || !t->copy || !t->publish) return fail(EINVAL);
             size_t capacity = 0;
             void *dst = NULL;
             int stage = t->reserve(t->context, b->catalog, a, &item->cookie, &dst, &capacity);
@@ -206,10 +211,12 @@ static int load_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item
     uint8_t digest[32];
     ovl_sha256_final(&b->hash, digest);
     if(memcmp(digest, a->sha256, sizeof(digest))) return fail(EILSEQ);
-    const uint8_t *last = item->direct == a->span ? item->data : b->scratch;
-    for(size_t i = a->encoded - (item->direct == a->span ? 0 : prefix);
-        i < (item->direct == a->span ? a->span : a->span - prefix); ++i)
-        if(last[i]) return fail(EILSEQ);
+    if(KOS_ASSET_CHECKS) {
+        const uint8_t *last = item->direct == a->span ? item->data : b->scratch;
+        size_t skip = item->direct == a->span ? 0 : prefix;
+        for(size_t i = a->encoded - skip; i < a->span - skip; ++i)
+            if(last[i]) return fail(EILSEQ);
+    }
 
     const void *staged = b->scratch;
     if(a->compressed) {

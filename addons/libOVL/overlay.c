@@ -1,6 +1,7 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
 */
+#include <kos/asset_checks.h>
 #include <kos/overlay.h>
 #include <kos/vm_exec.h>
 #include <kos/cache.h>
@@ -182,8 +183,10 @@ static bool copy_hooks(const ovl_package_t *p, uint32_t *out, const void *base,
     memcpy(out, (const uint8_t *)base + offset, 4 * count);
     for(uint32_t i = 0; i < count; ++i) {
         uint32_t address = out[i];
-        if(address < p->base || (address & 1)) return false;
         uint32_t relative = address - p->base;
+        if(relative >= p->slot_bytes || (address & 1)) return false;
+        /* The digest binds each typed target to the packaged image. */
+        if(!KOS_ASSET_CHECKS) continue;
         bool found = false;
         for(uint32_t j = 0; j < p->count; ++j) {
             const ovl_segment_t *s = &p->segments[j];

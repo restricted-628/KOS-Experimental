@@ -18,7 +18,7 @@
 
 typedef struct ovl_segment {
     uint32_t memory_offset, file_bytes, memory_bytes, file_offset;
-    uint32_t permissions, alignment;
+    uint32_t permissions;
 } ovl_segment_t;
 
 typedef struct ovl_package {

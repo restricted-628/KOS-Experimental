@@ -1,14 +1,37 @@
 #!/usr/bin/env python3
 """Pack sector-aligned resources and emit a trusted resident directory."""
 import argparse
+import ctypes
+import functools
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shlex
+import subprocess
+import tempfile
 
+from dco_pack import validate_package
 from project import number, require, unique_pairs, write_new
 
 KINDS = {"data", "texture", "palette", "package"}
+
+
+@functools.lru_cache(maxsize=1)
+def raw_decoder():
+    """Use the addon's pinned block decoder, built once per host process."""
+    source = Path(__file__).resolve().parents[2] / "addons/libLZ4/upstream/lib/lz4.c"
+    require(source.is_file(), "initialize the addons/libLZ4/upstream submodule")
+    with tempfile.TemporaryDirectory(prefix="ovl-lz4-") as temp:
+        library = Path(temp) / "lz4.so"
+        cc = shlex.split(os.environ.get("HOST_CC", "cc"))
+        result = subprocess.run([*cc, "-shared", "-fPIC", "-O1", str(source), "-o", str(library)])
+        require(result.returncode == 0, "could not build the host LZ4 decoder with HOST_CC")
+        decode = ctypes.CDLL(str(library)).LZ4_decompress_safe
+        decode.argtypes = (ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+        decode.restype = ctypes.c_int
+        return decode
 
 
 def build(rows, root, name):
@@ -43,6 +66,16 @@ def build(rows, root, name):
         span = (length + 2047) & ~2047
         require(0 < size <= 0x7fffffff and length and
                 len(blob) + span <= 0x7fffffff, "invalid resource extent")
+        payload = data
+        if "lz4_bytes" in row:
+            # Even a long match adds at most 255 bytes per extension byte.
+            require(size <= 255 * length, "impossible LZ4 output length")
+            payload = bytearray(size)
+            dest = ctypes.addressof(ctypes.c_char.from_buffer(payload))
+            require(raw_decoder()(data, dest, length, size) == size,
+                    "invalid LZ4 block or decoded length")
+        if row["kind"] == "package":
+            validate_package(payload)
         layout = number(row.get("layout", 0))
         require(row["kind"] != "texture" or layout, "missing texture layout")
         digest = ",".join("0x%02x" % b for b in hashlib.sha256(data).digest())
@@ -53,8 +86,11 @@ def build(rows, root, name):
         entries.append(f'    {{{key}, {layout}, OVL_BANK_{row["kind"].upper()}, '
                        f'{len(blob)}, {span}, {length}, {size}, 32, '
                        f'{int("lz4_bytes" in row)}, {{{digest}}}, {dep}, {len(deps)}}},')
+        begin = len(blob)
         blob.extend(data)
         blob.extend(bytes(span - length))
+        require(len(blob) == begin + span and not any(blob[begin + length:]),
+                "invalid bank sector padding")
     lines.extend([f"static const ovl_bank_asset_t {name}_assets[] = {{", *entries, "};",
                   f"static const ovl_bank_catalog_t {name} = "
                   f"{{{name}_assets, {len(rows)}, {len(blob)}}};", ""])

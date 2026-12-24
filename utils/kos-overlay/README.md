@@ -112,8 +112,9 @@ and the [example build flags](../../examples/dreamcast/basic/overlay/build.py).
 SH GCC emits `.ctors` and `.dtors`. Disable exceptions, RTTI, thread-safe
 local statics and C++ atexit registration. Use C linkage for the entry and
 public bindings. Hooks must have signature `void(void)`. The packer checks
-each target against defined function addresses. The runtime verifies its
-alignment and executable span before calling it.
+each target against defined function addresses, then checks the serialized
+entry, tables and targets against initialized segment spans. The loader
+snapshots both tables and checks the live addresses against the slot.
 
 The source-level entry contract is `int overlay_entry(void *context)`, with
 resident services supplied through the application-defined context. A symbol
@@ -208,8 +209,13 @@ relative to the JSON file. For example, a material can depend on a texture.
 IDs are nonzero uint32 values. A texture's layout ID selects a game-owned
 libPVR prototype. Declare indexed palettes as `palette` dependencies. Use
 `package` for a complete DCo@ image. Add `lz4_bytes` for a raw LZ4 block,
-giving its exact decoded length. The packer orders dependencies first,
-hashes each encoded input and zero-pads it to a 2,048-byte boundary. Keep
+giving its exact decoded length. For compressed banks, initialize the pinned
+`addons/libLZ4/upstream` submodule. The host builds its block decoder once
+per invocation with `HOST_CC` (default `cc`) and checks the decoded length.
+The packer validates embedded package layouts after decompression. Keep the
+original ELF and trusted package manifest for full symbol and identity checks.
+The packer orders dependencies first, hashes each encoded input and checks
+zero padding to a 2,048-byte boundary. Keep
 the generated catalog and block decoder trusted. See the
 [loader contract](../../addons/libOVL/README.md#resource-banks).
 

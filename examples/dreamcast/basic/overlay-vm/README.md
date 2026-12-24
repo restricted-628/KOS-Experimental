@@ -52,9 +52,11 @@ Assertions panic rather than release a live continuation or failed cleanup owner
 The successful final line has zero failures, 5 loads/unloads, 6 calls, 3 fiber
 yields, 3 callbacks, 24 busy refusals, 3 preemption observations, 3 admission
 negatives, 22 context samples, direct=1, at least one remap and 2 cleanup cases.
-The fixture passes in Flycast interpreter and dynarec. This is
-software execution evidence, not hardware cache/IIX, DMA, performance, media
-failure, real boot or loader-shutdown certification.
+Use Flycast with strict MMU emulation for this fixture. Both the interpreter
+and dynarec passed with that configuration. The tested on-demand MMU build
+rebooted during translated execution with both the previous and current loaders.
+A second boot can then report EBUSY. These results leave physical cache,
+DMA, performance, boot and shutdown behavior unverified.
 
 ## Memory accounting
 

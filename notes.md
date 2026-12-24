@@ -1105,7 +1105,9 @@ audio modes. PVM carries standard texture records and can add a KOSX index
 when native layouts or sparse IDs require it.
 
 Validate authored content before deployment. Host checks remain enabled.
-On SH-4, libPVR, the Chunk LZ4 adapter and KVX use KOS_ASSET_CHECKS for
-optional diagnostics. Keep borrowed views immutable. File and DMA completion,
+On SH-4, libPVR, the Chunk LZ4 adapter, libOVL and KVX use KOS_ASSET_CHECKS
+for optional diagnostics. Keep borrowed views and generated bank catalogs
+immutable. Validate overlay layout, hook targets, bank dependencies, LZ4
+lengths and padding during packaging. File and DMA completion,
 decoder bounds, dynamic capacity, executable identity and resource lifetimes
 depend on runtime state.

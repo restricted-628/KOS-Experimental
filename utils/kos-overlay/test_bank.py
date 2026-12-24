@@ -4,6 +4,9 @@ import tempfile
 import unittest
 
 from bank import build
+from dco_pack import pack
+from test_package import member
+from test_plan import BASE
 
 
 class BankTests(unittest.TestCase):
@@ -21,6 +24,51 @@ class BankTests(unittest.TestCase):
         self.assertIn(b"OVL_BANK_TEXTURE, 0, 4096, 2050", output["demo.h"])
         self.assertIn(b"OVL_BANK_DATA, 4096, 4096, 2050", output["demo.h"])
         self.assertEqual(output, build([self.image, self.recipe], self.root, "demo"))
+
+    def test_block(self):
+        row = dict(self.image, lz4_bytes=4)
+        for data in (b"\x40abcd", b"\x40abc", b"\x30abc", b"\x50abcde"):
+            (self.root / "pixels").write_bytes(data)
+            if data == b"\x40abcd":
+                self.assertTrue(build([row], self.root, "demo")["demo.bin"].startswith(data))
+            else:
+                with self.subTest(data=data), self.assertRaisesRegex(ValueError, "LZ4"):
+                    build([row], self.root, "demo")
+
+        # One literal, a seven-byte overlapping match, then five literals.
+        (self.root / "pixels").write_bytes(b"\x13A\x01\x00\x50BCDEF")
+        build([dict(self.image, lz4_bytes=13)], self.root, "demo")
+
+    def test_banked_elf(self):
+        package, _ = pack(member(), BASE, 8192)
+        row = dict(id=1, kind="package", file="overlay")
+        (self.root / "overlay").write_bytes(package)
+        build([row], self.root, "demo")
+        for at in (84, 128):
+            bad = bytearray(package)
+            bad[at] ^= 1
+            (self.root / "overlay").write_bytes(bad)
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                build([row], self.root, "demo")
+
+    def test_banked_package(self):
+        package, _ = pack(member(), BASE, 8192, compact=True)
+        for compressed in (False, True):
+            row = dict(id=1, kind="package", file="overlay")
+            prefix = b""
+            if compressed:
+                row["lz4_bytes"] = len(package)
+                prefix = bytes((0xf0, len(package) - 15))
+            for at in (None, 0, 8, 24, 48, 84, 88, 108):
+                data = bytearray(package)
+                if at is not None:
+                    data[at] ^= 1
+                (self.root / "overlay").write_bytes(prefix + data)
+                if at is None:
+                    build([row], self.root, "demo")
+                else:
+                    with self.subTest(compressed=compressed, at=at), self.assertRaises(ValueError):
+                        build([row], self.root, "demo")
 
     def test_reject(self):
         for rows in ([], [self.recipe], [self.image, self.image],

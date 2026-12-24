@@ -15,7 +15,8 @@ typedef enum {
 } ovl_bank_kind_t;
 
 /** Trusted resident directory produced by utils/kos-overlay/bank.py.
-    Offsets and span are in bytes. Dependencies precede their consumers.
+    Compile the generated catalog into the game and keep it immutable through
+    retirement. Offsets and span are in bytes. Dependencies precede their consumers.
     A package is inert data until explicitly admitted by ovl_load_memory. */
 typedef struct ovl_bank_asset {
     uint32_t id, layout;

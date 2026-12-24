@@ -7,6 +7,21 @@ It is deliberately not included in default addon discovery. Build explicitly
 with `make -C addons/libOVL` in the selected KOS environment, then link
 `-lOVL`. Public declarations are in `<kos/overlay.h>`.
 
+## Packaging contract
+
+Build each member with `dco_pack.py` or `project.py`. Keep the trusted
+identity in the resident program. The packer checks the linked code, serialized
+descriptors, entry and hook tables. Build banks with `bank.py` and compile
+the matching generated directory into the game. The default SH-4 build trusts
+those decisions. Rebuild libOVL with `-DKOS_ASSET_CHECKS=1` to repeat layout,
+hook coverage, dependency and padding checks while diagnosing a build.
+
+The loader still bounds reads, writes and allocations before verification.
+It checks the selected slot, VM permissions, actual transfer results and
+SHA-256 identity. A damaged reserved field can therefore fail at the digest
+check after retirement. Bank digests cover encoded bytes only. Release builds
+ignore unused sector padding.
+
 ## Supported scope
 
 The established profile uses one caller-reserved P1 RAM slot, 32-byte aligned and
@@ -75,7 +90,8 @@ After verification, BSS clearing, source close and cache publication, libOVL
 signals the debugger, runs initializers in table order and notifies the observer.
 Only then can an acquisition succeed. On retirement it runs finalizers in
 reverse order before debugger removal and the unloaded notification. Both
-tables are checked and copied into resident memory before the first call.
+tables are copied into resident memory before the first call. The snapshot
+checks live addresses for slot bounds and instruction alignment.
 A failed replacement after finalization leaves the slot empty. Cleanup retries
 cannot rerun destructors.
 
@@ -110,7 +126,7 @@ in an EMPTY slot; their presence is not execution permission.
 The loader retains/hashes the exact checked prefix, consumes the payload
 once, hashes **all** stored bytes (including ELF metadata for ELF payloads), scatters admitted
 initialized spans and zeros exact BSS tails. Reordered/shared source extents
-are allowed; overlapping destination spans are rejected. After digest verification
+are allowed. Packaging rejects overlapping destination spans. After digest verification
 and close, the P1 loader synchronizes the full slot before startup. I/O, allocation, free and observers run outside the mutex.
 
 The VM path prepares a copied page plan before the unloaded notification, then
@@ -166,7 +182,8 @@ simultaneous generations, a suspended borrower and texture compaction.
 ## Validation
 
 From `utils/kos-overlay`, run `python3 -B check_runtime.py` for actual addon C
-under host OS/I/O shims with ASan/UBSan at `-O0` and `-O2`. Only the SH-4 SR read
+under host OS/I/O shims with ASan/UBSan at `-O0` and `-O2`. The optimized
+suite also models the default SH-4 asset policy. Only the SH-4 SR read
 is replaced in runtime source; state machine, parser, hash and cleanup compile
 unchanged. Host `mmap` supplies a non-executable P1-address buffer; no SH-4 bytes
 are executed. Coverage includes preparation preservation, destructive failures,
@@ -189,7 +206,8 @@ those properties. No shared Kernel, Fibers or Storage interface is changed.
 The VM consumer also passes actual-loader host fault injection against a modeled
 VM boundary, including PREPARED abort followed by held retirement/retry. The
 separate [`basic/overlay-vm` fixture](../../examples/dreamcast/basic/overlay-vm)
-executes real profile-2 packages through actual VM ownership in Flycast interpreter and dynarec. It covers A/B/A backing changes,
+executes translated packages in the strict MMU build of Flycast with the
+interpreter and dynarec. It covers A/B/A backing changes,
 page/staging crossings, independent-carrier preemption, suspended fiber returns,
 retained yielding callbacks, context admission negatives and actual-VM cleanup
 with link-time fault injection. Its README records the component memory costs

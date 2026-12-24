@@ -79,6 +79,7 @@ def main():
         (temp / "kos/cdefs.h").write_text("#include <sys/cdefs.h>\n")
         (temp / "kos/vm.h").write_text('#include "test_os.h"\ntypedef struct vm_space vm_space_t;\n')
         (temp / "kos/vm_exec.h").symlink_to(root / "include/kos/vm_exec.h")
+        (temp / "kos/asset_checks.h").symlink_to(root / "addons/include/kos/asset_checks.h")
         (temp / "kos/overlay.h").symlink_to(root / "addons/include/kos/overlay.h")
         (temp / "kos/ovl_bank.h").symlink_to(root / "addons/include/kos/ovl_bank.h")
         source = (addon / "overlay.c").read_text()
@@ -105,11 +106,15 @@ def main():
         large_package, large_manifest = pack(large, BASE, 8192)
         large_fixture = temp / "large.dco"
         large_fixture.write_bytes(large_package)
-        for optimization in ("-O0", "-O2"):
+        # Exercise the production policy too, without disabling checks in host tools.
+        for optimization, model in (("-O0", False), ("-O2", False), ("-O2", True)):
             executable = temp / ("check" + optimization)
             flags = [args.cc, "-std=gnu17", optimization, "-g", "-Wall", "-Wextra",
                        "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                        "-pthread", "-I" + str(temp), "-I" + str(addon)]
+            if model:
+                flags.append("-D__sh__")
+                print("Testing SH-4 asset policy with native host shims", flush=True)
             bank = temp / ("bank" + optimization)
             subprocess.run(flags + [str(here / "bank_test.c"), str(addon / "bank.c"),
                                     str(addon / "sha256.c"), "-o", str(bank)], check=True)

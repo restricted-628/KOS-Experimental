@@ -1,6 +1,7 @@
 /* KallistiOS ##version##
    Copyright (C) 2026 Joseph Black
 */
+#include <kos/asset_checks.h>
 #include "package.h"
 #include <errno.h>
 #include <limits.h>
@@ -38,7 +39,8 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     uint32_t mask = expected_profile == OVL_PROFILE_P1 ? 31u : 4095u;
     p->compact = !memcmp(h + 4, "PK", 2);
     if(memcmp(h, "DCo@", 4) || (!p->compact && memcmp(h + 4, "EL", 2)) ||
-       h[6] != OVL_HEADER_BYTES || h[7] || little_endian(h + 8) ||
+       h[6] != OVL_HEADER_BYTES || h[7] ||
+       (KOS_ASSET_CHECKS && little_endian(h + 8)) ||
        little_endian(h + 28) != expected_profile ||
        little_endian(h + 44) != OVL_DESCRIPTOR_BYTES)
         return invalid();
@@ -60,7 +62,8 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
        slot_bytes > high - base ||
        p->entry_offset >= slot_bytes || (p->entry_offset & 1) ||
        p->elf_offset != OVL_HEADER_BYTES + p->count * OVL_DESCRIPTOR_BYTES ||
-       p->elf_bytes < (p->compact ? 2u : 52u) || expected_bytes > INT32_MAX ||
+       (KOS_ASSET_CHECKS && p->elf_bytes < (p->compact ? 2u : 52u)) ||
+       expected_bytes > INT32_MAX ||
        p->elf_offset > expected_bytes ||
        p->elf_bytes != expected_bytes - p->elf_offset ||
        little_endian(h + 40) != expected_bytes)
@@ -68,10 +71,12 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
     return 0;
 }
 
-/* Tables contain linked SH-4 function pointers, entirely in initialized
-   non-executable data. Reject holes, zero tails and arithmetic wrap. */
+/* Allocation and snapshot bounds apply before trusting the input. The
+   packer proves table placement in initialized, non-executable data. */
 static bool table_valid(const ovl_package_t *p, uint32_t start, uint32_t count) {
-    if(!count) return !start;
+    if(!count) return !KOS_ASSET_CHECKS || !start;
+    if(start > p->slot_bytes || count > (p->slot_bytes - start) / 4) return false;
+    if(!KOS_ASSET_CHECKS) return true;
     if(start & 3) return false;
     for(uint32_t i = 0; i < p->count; ++i) {
         const ovl_segment_t *s = &p->segments[i];
@@ -97,39 +102,43 @@ int ovl_package_segments(const uint8_t *descriptors, ovl_package_t *p) {
         s->memory_bytes = little_endian(d + 8);
         s->file_offset = little_endian(d + 12);
         s->permissions = little_endian(d + 16);
-        s->alignment = little_endian(d + 20);
-        if(!zero_bytes(d + 24, 8) || !s->memory_bytes ||
-           s->file_bytes > s->memory_bytes || s->memory_offset < previous_end ||
+        /* Scatter and VM preparation happen before the digest is known. */
+        if(!s->memory_bytes || s->file_bytes > s->memory_bytes ||
            s->memory_offset > p->slot_bytes ||
            s->memory_bytes > p->slot_bytes - s->memory_offset ||
            s->file_offset > p->elf_bytes ||
-           s->file_bytes > p->elf_bytes - s->file_offset ||
-           (s->permissions & ~7u) || !(s->permissions & 4) ||
-           (s->permissions & 3) == 3 ||
-           (s->alignment > 1 &&
-            ((s->alignment & (s->alignment - 1)) ||
-             (((p->base + s->memory_offset) ^ s->file_offset) & (s->alignment - 1)))))
+           s->file_bytes > p->elf_bytes - s->file_offset)
+            return invalid();
+        if(KOS_ASSET_CHECKS || p->profile == OVL_PROFILE_VM) {
+            if(s->memory_offset < previous_end ||
+               (s->permissions != 4 && s->permissions != 5 && s->permissions != 6) ||
+               (i && (s->memory_offset & ~mask) < previous_page_end &&
+                s->permissions != previous_flags))
+                return invalid();
+            previous_end = s->memory_offset + s->memory_bytes;
+            previous_page_end = (previous_end + mask) & ~mask;
+            previous_flags = s->permissions;
+        }
+        if(!KOS_ASSET_CHECKS) continue;
+        uint32_t alignment = little_endian(d + 20);
+        if(!zero_bytes(d + 24, 8) ||
+           (alignment > 1 && ((alignment & (alignment - 1)) ||
+            (((p->base + s->memory_offset) ^ s->file_offset) & (alignment - 1)))))
             return invalid();
         if(p->compact) {
-            if(s->alignment != 1 || s->file_offset != packed)
-                return invalid();
+            if(alignment != 1 || s->file_offset != packed) return invalid();
             packed += s->file_bytes;
         }
-        /* Match host coverage without silently merging page permissions. */
-        if(i && (s->memory_offset & ~mask) < previous_page_end &&
-           s->permissions != previous_flags)
-            return invalid();
-        previous_end = s->memory_offset + s->memory_bytes;
-        previous_page_end = (previous_end + mask) & ~mask;
-        previous_flags = s->permissions;
         if((s->permissions & 1) && p->entry_offset >= s->memory_offset &&
            p->entry_offset - s->memory_offset < s->file_bytes &&
            s->file_bytes - (p->entry_offset - s->memory_offset) >= 2)
             entry_found = true;
     }
+    if(!table_valid(p, p->init_offset, p->init_count) ||
+       !table_valid(p, p->fini_offset, p->fini_count))
+        return invalid();
+    if(!KOS_ASSET_CHECKS) return 0;
     if((p->compact && packed != p->elf_bytes) || !entry_found ||
-       !table_valid(p, p->init_offset, p->init_count) ||
-       !table_valid(p, p->fini_offset, p->fini_count) ||
        (p->init_count && p->fini_count &&
         p->init_offset < p->fini_offset + 4 * p->fini_count &&
         p->fini_offset < p->init_offset + 4 * p->init_count))

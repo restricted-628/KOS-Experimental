@@ -19,8 +19,9 @@ it is a historical index, not evidence that those changes passed tests.
   Regenerate multiplayer recordings when needed.
 - Keep content checks in host tools. Dreamcast builds reuse immutable views
   and skip redundant scans. Build with `-DKOS_ASSET_CHECKS=1` for diagnostics.
-- Scatter resident overlays in one pass while retaining the executable
-  identity check, memory bounds and VM permission checks.
+- Check overlay layout, hook targets, bank dependencies, compressed blocks
+  and sector padding during packaging. Scatter resident overlays in one pass
+  while retaining executable identity, memory bounds and VM permissions.
 
 ## 2026-12-22 — HACC and PVRX
 

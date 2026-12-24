@@ -214,7 +214,7 @@ static void package_tests(void) {
     }
     assert(!ovl_package_segments(descriptors, &plan));
     write32(descriptors + 44, 3);
-    assert(ovl_package_segments(descriptors, &plan) < 0);
+    assert((ovl_package_segments(descriptors, &plan) < 0) == KOS_ASSET_CHECKS);
     memcpy(meta, image, sizeof(meta));
     write32(meta + 4, 0);
     assert(ovl_package_header(meta, 0x8c100000, 8192, image_bytes, &plan) < 0);
@@ -228,24 +228,29 @@ static void package_tests(void) {
     entry = plan.base + 1;
     assert(!copy_hooks(&plan, &target, &entry, 0, 1)); /* Unaligned. */
     entry = plan.base + 4096;
-    assert(!copy_hooks(&plan, &target, &entry, 0, 1)); /* Data. */
+    assert(copy_hooks(&plan, &target, &entry, 0, 1) == !KOS_ASSET_CHECKS); /* Data. */
+    entry = plan.base + plan.slot_bytes;
+    assert(!copy_hooks(&plan, &target, &entry, 0, 1));
     plan.init_count = UINT32_MAX;
     assert(ovl_package_segments(image + 64, &plan) < 0);
     plan.init_count = 1;
-    plan.init_offset = 4100; /* BSS */
+    plan.init_offset = 8190;
     assert(ovl_package_segments(image + 64, &plan) < 0);
+    plan.init_offset = 4100; /* BSS */
+    assert((ovl_package_segments(image + 64, &plan) < 0) == KOS_ASSET_CHECKS);
     plan.init_offset = plan.fini_offset = 4096;
     plan.fini_count = 1;
-    assert(ovl_package_segments(image + 64, &plan) < 0);
+    assert((ovl_package_segments(image + 64, &plan) < 0) == KOS_ASSET_CHECKS);
     /* Constrained header fields and incomplete lifecycle tables. */
     const size_t fields[] = {0, 4, 6, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44};
     for(size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
         size_t at = fields[i];
+        if(!KOS_ASSET_CHECKS && at == 8) continue;
         image[at] ^= 1;
         assert(ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan) < 0);
         image[at] ^= 1;
     }
-    for(size_t at = 48; at < 64; ++at) {
+    for(size_t at = 48; KOS_ASSET_CHECKS && at < 64; ++at) {
         image[at] = 1;
         assert(ovl_package_header(image, 0x8c100000, 8192, image_bytes, &plan) < 0 ||
                ovl_package_segments(image + 64, &plan) < 0);
@@ -259,14 +264,16 @@ static void package_tests(void) {
         {108, 0xffffffff}
     };
     for(size_t i = 0; i < sizeof(changes) / sizeof(*changes); ++i) {
-        uint32_t old = read32(image + changes[i].at);
+        size_t at = changes[i].at;
+        if(!KOS_ASSET_CHECKS && (at == 80 || at == 84 || at == 96)) continue;
+        uint32_t old = read32(image + at);
         write32(image + changes[i].at, changes[i].value);
         assert(ovl_package_segments(image + 64, &plan) < 0);
         write32(image + changes[i].at, old);
     }
     for(size_t at = 88; at < 96; ++at) {
         image[at] = 1;
-        assert(ovl_package_segments(image + 64, &plan) < 0);
+        assert((ovl_package_segments(image + 64, &plan) < 0) == KOS_ASSET_CHECKS);
         image[at] = 0;
     }
     assert(!ovl_package_segments(image + 64, &plan));
@@ -435,7 +442,7 @@ static void runtime_tests(void) {
         if(fault == 6) eof_at = 63;
         if(fault == 7) fail_at = 80;
         if(fault == 8) image[0] ^= 1;
-        if(fault == 9) image[88] ^= 1;
+        if(fault == 9) image[67] ^= 0x80; /* Out-of-slot write. */
         if(fault == 10) oversized = true;
         if(fault == 11) backend = 0;
         if(fault == 12) { fail_at = 0; close_error = ENOSPC; }
@@ -446,7 +453,7 @@ static void runtime_tests(void) {
         assert(result.source_close_error == (fault == 12 ? ENOSPC : 0));
         if(fault == 12) assert(result.error == EIO);
         if(fault == 8) image[0] ^= 1;
-        if(fault == 9) image[88] ^= 1;
+        if(fault == 9) image[67] ^= 0x80; /* Out-of-slot write. */
         if(fault == 13) write32(image + 28, OVL_PROFILE_P1);
         assert(!memcmp(before, ram, sizeof(before)));
         expect_active(slot, 1);
@@ -462,8 +469,9 @@ static void runtime_tests(void) {
     }
     /* Read failure, EOF, whole-file digest and close failure after retirement. */
     uint64_t generation = 1;
-    for(unsigned fault = 0; fault < 5; ++fault) {
+    for(unsigned fault = 0; fault < (KOS_ASSET_CHECKS ? 5u : 6u); ++fault) {
         reset_io();
+        if(fault == 5) image[88] ^= 1; /* Reserved byte still covered by digest. */
         if(fault == 0) fail_at = 128;
         if(fault == 1) eof_at = image_bytes - 1;
         if(fault == 2) image[image_bytes - 1] ^= 1; /* Non-loadable metadata. */
@@ -475,6 +483,7 @@ static void runtime_tests(void) {
         if(fault == 4) assert(result.error == EIO && result.source_close_error == ENOSPC);
         expect_empty(slot);
         if(fault == 2) image[image_bytes - 1] ^= 1;
+        if(fault == 5) image[88] ^= 1;
         reset_io();
         load_ok(slot, ++generation);
     }

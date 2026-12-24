@@ -15,8 +15,10 @@ include $(KOS_BASE)/Makefile.rules
 $(CONVERT):
 	$(MAKE) -C $(KOS_BASE)/utils/pvr-model-convert CC="$(HOST_CC)"
 
-assets.h $(BANKS) &: cook.py $(CONVERT) $(KOS_BASE)/utils/kos-overlay/bank.py
-	python3 -B cook.py $(CONVERT)
+assets.h $(BANKS) &: cook.py $(CONVERT) $(KOS_BASE)/utils/kos-overlay/bank.py \
+                     $(KOS_BASE)/addons/libLZ4/upstream/lib/lz4.c \
+                     $(KOS_BASE)/addons/libLZ4/upstream/lib/lz4.h
+	HOST_CC="$(HOST_CC)" python3 -B cook.py $(CONVERT)
 
 overlay-banks-check.o: overlay-banks.c assets.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DBANK_CHECK_PIXELS -c $< -o $@

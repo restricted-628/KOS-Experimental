@@ -3,7 +3,7 @@ import hashlib
 import struct
 import unittest
 
-from dco_pack import HEADER, DESCRIPTOR, SECTION, SYMBOL, PROFILE_VM, pack, verify
+from dco_pack import HEADER, DESCRIPTOR, SECTION, SYMBOL, PROFILE_VM, pack, validate_package, verify
 from elf_plan import ELF_HEADER
 from test_plan import BASE, image
 
@@ -48,6 +48,24 @@ def section_change(data, index, field, value):
 
 
 class PackageTests(unittest.TestCase):
+    def test_serialized_hooks(self):
+        for compact in (False, True):
+            package, _ = pack(member(), BASE, 8192, compact=compact)
+            data = bytearray(package)
+            table = 128 + (4 if compact else 0x104)
+            struct.pack_into("<II", data, 48, 4096, 1)
+            struct.pack_into("<I", data, table, BASE)
+            validate_package(data)
+            for at, value in ((48, 0), (48, 4097), (48, 4100), (52, 0xffffffff),
+                              (table, BASE + 1), (table, BASE + 4096), (table, BASE + 4)):
+                bad = bytearray(data)
+                struct.pack_into("<I", bad, at, value)
+                with self.subTest(compact=compact, at=at, value=value), self.assertRaises(ValueError):
+                    validate_package(bad)
+            struct.pack_into("<II", data, 56, 4096, 1)
+            with self.assertRaisesRegex(ValueError, "overlapping"):
+                validate_package(data)
+
     def test_compact(self):
         for base, profile in ((BASE, 1), (0x100000, PROFILE_VM)):
             elf = member(base)
