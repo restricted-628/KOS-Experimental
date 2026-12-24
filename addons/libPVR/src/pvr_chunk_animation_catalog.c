@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_animation_catalog.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -160,7 +160,7 @@ int pvr_chunk_animation_catalog_open(
             morph == PVR_CHUNK_ANIMATION_CATALOG_SECTION_NONE) ||
            name_offset != expected_name_offset ||
            name_bytes > parsed.string_bytes - expected_name_offset ||
-           !isfinite(start_time) || !isfinite(end_time) ||
+           !KOS_HOST_FINITE(start_time) || !KOS_HOST_FINITE(end_time) ||
            start_time >= end_time ||
            read_le32(record + RECORD_FLAGS_OFFSET) ||
            read_le32(record + RECORD_RESERVED_OFFSET) ||

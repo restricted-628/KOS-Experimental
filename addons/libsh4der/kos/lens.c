@@ -2,25 +2,25 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_lens.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 #include <string.h>
-static int unit(float x) {return isfinite(x) && x>=0 && x<=1;}
+static int unit(float x) {return KOS_HOST_FINITE(x) && x>=0 && x<=1;}
 int sh4der_kos_lens_vignette(const sh4der_lens_vig_t *v, float z,
     sh4der_lens_vtx_t *scratch, size_t scratch_count, pvr_vertex_t *out, size_t capacity) {
     if(!v || !scratch || !out || ((uintptr_t)out&31u) || v->spokes<3 ||
        v->spokes>SH4DER_LENS_SPOKES_MAX || !v->rings || v->rings>SH4DER_LENS_RINGS_MAX) {errno=EINVAL;return -1;}
-    if(!isfinite(z) || z<=0 || !isfinite(v->w) || !isfinite(v->h) || v->w<=0 || v->h<=0 ||
-       !isfinite(v->kx) || v->kx<=0 || !isfinite(v->inner) || v->inner<0 ||
-       !isfinite(v->outer) || v->outer<=v->inner || !unit(v->strength) ||
+    if(!KOS_HOST_FINITE(z) || z<=0 || !KOS_HOST_FINITE(v->w) || !KOS_HOST_FINITE(v->h) || v->w<=0 || v->h<=0 ||
+       !KOS_HOST_FINITE(v->kx) || v->kx<=0 || !KOS_HOST_FINITE(v->inner) || v->inner<0 ||
+       !KOS_HOST_FINITE(v->outer) || v->outer<=v->inner || !unit(v->strength) ||
        !unit(v->tint[0]) || !unit(v->tint[1]) || !unit(v->tint[2])) {errno=EDOM;return -1;}
     float dx=.5f*v->w*v->kx,dy=.5f*v->h,metric=dx*dx+dy*dy;
-    if(!isfinite(metric) || metric<=0 || !isfinite(v->kx*v->kx) || v->kx*v->kx<=0 ||
-       !isfinite(2/v->h) || !isfinite(1/(v->outer-v->inner))) {errno=ERANGE;return -1;}
+    if(!KOS_HOST_FINITE(metric) || metric<=0 || !KOS_HOST_FINITE(v->kx*v->kx) || v->kx*v->kx<=0 ||
+       !KOS_HOST_FINITE(2/v->h) || !KOS_HOST_FINITE(1/(v->outer-v->inner))) {errno=ERANGE;return -1;}
     unsigned per=2*(v->spokes+1),n=(v->rings+1)*per;
     if(capacity<n || scratch_count<n) {errno=ENOSPC;return -1;}
     if(sh4der_lens_vig_mesh(v,scratch,n)!=n) {errno=ERANGE;return -1;}
-    for(unsigned i=0;i<n;++i) if(!isfinite(scratch[i].x) || !isfinite(scratch[i].y)) {errno=ERANGE;return -1;}
+    for(unsigned i=0;i<n;++i) if(!KOS_HOST_FINITE(scratch[i].x) || !KOS_HOST_FINITE(scratch[i].y)) {errno=ERANGE;return -1;}
     for(unsigned i=0;i<n;++i) out[i]=(pvr_vertex_t){
         .flags=i%per==per-1?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,
         .x=scratch[i].x,.y=scratch[i].y,.z=z,.argb=scratch[i].argb
@@ -61,7 +61,7 @@ int sh4der_kos_lens_grain_packets(const sh4der_kos_lens_grain_t *g,
     float z, float z_step, sh4der_kos_screen_packet_t *out, size_t capacity) {
     if(!g || !overlay || !out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
     if(capacity<2) {errno=ENOSPC;return -1;}
-    if(!isfinite(z_step) || z_step<=0 || !isfinite(z+z_step) || z+z_step<=z) {errno=ERANGE;return -1;}
+    if(!KOS_HOST_FINITE(z_step) || z_step<=0 || !KOS_HOST_FINITE(z+z_step) || z+z_step<=z) {errno=ERANGE;return -1;}
     sh4der_kos_screen_packet_t next[2];
     if(sh4der_kos_image_quad(&g->image,SH4DER_KOS_IMAGE_MULTIPLY,rect,z,g->amplitude,&next[0])<0 ||
        sh4der_kos_overlay_quad(overlay,SH4DER_KOS_OVERLAY_BOOST,rect,z+z_step,g->boost,&next[1])<0) return -1;
@@ -76,24 +76,24 @@ int sh4der_kos_lens_hits(const sh4der_kos_overlay_t *overlay,
     const sh4der_lens_hit_t *slots, unsigned count, const float rect[4], float z,
     float z_step, sh4der_kos_screen_packet_t *out, size_t capacity) {
     if(!overlay || !slots || count>SH4DER_LENS_HIT_MAX || !out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
-    if(!isfinite(z_step) || z_step<=0) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(z_step) || z_step<=0) {errno=EDOM;return -1;}
     sh4der_kos_screen_packet_t next[SH4DER_LENS_HIT_MAX];
     /* Also admits rectangle and depth when no live slots are emitted. */
     if(sh4der_kos_overlay_quad(overlay,SH4DER_KOS_OVERLAY_ALPHA,rect,z,0,&next[0])<0) return -1;
     unsigned n=0;float last=0;
     for(unsigned i=0;i<count;++i) {
         const sh4der_lens_hit_t *h=&slots[i];if(!h->on) continue;
-        if(!isfinite(h->age) || h->age<0 || !isfinite(h->dx) || !isfinite(h->dy) ||
+        if(!KOS_HOST_FINITE(h->age) || h->age<0 || !KOS_HOST_FINITE(h->dx) || !KOS_HOST_FINITE(h->dy) ||
            shz_fabsf(h->dx)>1.001f || shz_fabsf(h->dy)>1.001f ||
            shz_fabsf(h->dx)+shz_fabsf(h->dy)<.5f) {errno=EDOM;return -1;}
         float alpha=sh4der_lens_hit_alpha(h->age);if(alpha<=0) continue;
         if(n>=capacity) {errno=ENOSPC;return -1;}
-        float depth=z+n*z_step;if(!isfinite(depth) || depth<=last) {errno=ERANGE;return -1;}last=depth;
+        float depth=z+n*z_step;if(!KOS_HOST_FINITE(depth) || depth<=last) {errno=ERANGE;return -1;}last=depth;
         sh4der_lens_vtx_t q[4];sh4der_lens_hit_quad(h,640,480,alpha,q);
         next[n].header=overlay->headers[SH4DER_KOS_OVERLAY_ALPHA];
         for(unsigned k=0;k<4;++k) {
             float x=rect[0]+q[k].x*(rect[2]*(1.0f/640)),y=rect[1]+q[k].y*(rect[3]*(1.0f/480));
-            if(!isfinite(x) || !isfinite(y)) {errno=ERANGE;return -1;}
+            if(!KOS_HOST_FINITE(x) || !KOS_HOST_FINITE(y)) {errno=ERANGE;return -1;}
             next[n].vertices[k]=(pvr_vertex_t){.flags=k==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,.x=x,.y=y,.z=depth,.argb=q[k].argb};
         }
         ++n;

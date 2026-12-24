@@ -8,7 +8,7 @@
 #include <dc/pvr_cell_asset.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -136,13 +136,13 @@ static int bytes_zero(const uint8_t *bytes, size_t size) {
 static int state_fields_valid(const pvr_cell_state_t *state,
                               uint32_t fields) {
     if((fields & PVR_CELL_KEY_OFFSET) &&
-       (!isfinite(state->offset.x) || !isfinite(state->offset.y) ||
-        !isfinite(state->offset.z)))
+       (!KOS_HOST_FINITE(state->offset.x) || !KOS_HOST_FINITE(state->offset.y) ||
+        !KOS_HOST_FINITE(state->offset.z)))
         return 0;
-    if((fields & PVR_CELL_KEY_ROTATION) && !isfinite(state->rotation))
+    if((fields & PVR_CELL_KEY_ROTATION) && !KOS_HOST_FINITE(state->rotation))
         return 0;
     if((fields & PVR_CELL_KEY_SCALE) &&
-       (!isfinite(state->scale_x) || !isfinite(state->scale_y) ||
+       (!KOS_HOST_FINITE(state->scale_x) || !KOS_HOST_FINITE(state->scale_y) ||
         state->scale_x <= 0.0f || state->scale_y <= 0.0f))
         return 0;
     if((fields & PVR_CELL_KEY_FLAGS) &&
@@ -263,7 +263,7 @@ static int decode_key(const uint8_t *record, pvr_cell_key_t *key) {
     key->slot_index = read_le32(record + KEY_SLOT_OFFSET);
     key->fields = fields;
     decode_state(record + KEY_STATE_OFFSET, &key->value);
-    if(PVR_ASSET_INVALID(!isfinite(key->time) || !fields ||
+    if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(key->time) || !fields ||
        (fields & ~PVR_CELL_KEY_ALL) ||
        read_le32(record + KEY_RESERVED_OFFSET) ||
        !unused_key_fields_zero(record + KEY_STATE_OFFSET, fields) ||
@@ -590,7 +590,7 @@ int pvr_cell_asset_open(const void *data, size_t size,
                       &stream);
         if(stream.first_key != next_key ||
            stream.key_count > parsed.key_count - next_key ||
-           !isfinite(stream.time_offset) || !isfinite(stream.time_max) ||
+           !KOS_HOST_FINITE(stream.time_offset) || !KOS_HOST_FINITE(stream.time_max) ||
            stream.time_max <= 0.0f || stream.repeat > 1u) {
             errno = EILSEQ;
             return -1;

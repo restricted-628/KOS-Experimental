@@ -539,9 +539,10 @@ int pvr_chunk_iterator_next(pvr_chunk_iterator_t *iterator,
 /** \brief Validate an entire bounded model.
 
     Validation checks record lengths and terminators, exact per-format vertex
-    sizes, finite vertex data and bounds, strip/volume framing, overflow-safe
+    sizes, strip/volume framing, overflow-safe
     counters, and that every polygon index names a vertex present in the
-    vertex stream. Failed validation initializes \p info to zero when supplied.
+    vertex stream. Only host builds check for nonfinite values.
+    Failed validation initializes \p info to zero when supplied.
 
     \retval 0  The model is structurally valid.
     \retval -1 Invalid model, with errno set to EINVAL, EILSEQ, or ERANGE.

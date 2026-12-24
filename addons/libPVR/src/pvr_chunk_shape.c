@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_shape.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -82,9 +82,9 @@ static int reject_overlap(const void *first, size_t first_bytes,
 }
 
 static int finite_delta(const pvr_morph_delta_t *delta) {
-    return isfinite(delta->position.x) && isfinite(delta->position.y) &&
-           isfinite(delta->position.z) && isfinite(delta->normal.x) &&
-           isfinite(delta->normal.y) && isfinite(delta->normal.z) &&
+    return KOS_HOST_FINITE(delta->position.x) && KOS_HOST_FINITE(delta->position.y) &&
+           KOS_HOST_FINITE(delta->position.z) && KOS_HOST_FINITE(delta->normal.x) &&
+           KOS_HOST_FINITE(delta->normal.y) && KOS_HOST_FINITE(delta->normal.z) &&
            delta->position.w == 0.0f && delta->normal.w == 0.0f;
 }
 
@@ -695,7 +695,7 @@ int pvr_chunk_shape_motion_bind(
         return -1;
 
     for(index = 0; index < channel_count; ++index) {
-        if(!isfinite(channels[index].fallback_weight)) {
+        if(!KOS_HOST_FINITE(channels[index].fallback_weight)) {
             errno = EILSEQ;
             return -1;
         }
@@ -739,7 +739,7 @@ int pvr_chunk_shape_apply(const pvr_chunk_shape_source_t *source,
 
         if(targets[target_index].deltas != expected ||
            targets[target_index].stride != sizeof(*source->deltas) ||
-           !isfinite(targets[target_index].weight)) {
+           !KOS_HOST_FINITE(targets[target_index].weight)) {
             errno = EINVAL;
             return -1;
         }

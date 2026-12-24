@@ -7,7 +7,6 @@
 #include <kos.h>
 
 #include <assert.h>
-#include <math.h>
 #include <stdalign.h>
 #include <stdio.h>
 #include <string.h>
@@ -223,11 +222,6 @@ int main(int argc, char **argv) {
                                          &morph_target, 1, NULL) == 0);
         assert(pvr_morph_apply(&deformed, 1, &base_stream,
                                &morph_target, 1, NULL) == 0);
-        assert(isfinite(world[1][3][0]) && isfinite(world[1][3][1]) &&
-               isfinite(view_matrix[3][2]) &&
-               isfinite(projection_matrix[0][0]) &&
-               isfinite(light.source.position.x) &&
-               isfinite(deformed.position.z));
         assert(anim_playback_advance(&playback, 1.0f / 60.0f,
                                      &advance) == 0);
         assert(anim_playback_collect_events(

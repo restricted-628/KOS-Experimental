@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_render.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -67,7 +67,7 @@ static int matrix_valid(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row])) {
+            if(!KOS_HOST_FINITE((*matrix)[column][row])) {
                 errno = EDOM;
                 return -1;
             }
@@ -738,7 +738,7 @@ int pvr_chunk_uv_source_init(const pvr_chunk_model_view_t *model,
     if(pvr_chunk_uv_disjoint(&candidate, output, 1, sizeof(*output)) < 0)
         return -1;
     for(size_t i = 0; i < uvs; ++i) {
-        if(!isfinite(uv[i].u) || !isfinite(uv[i].v)) {
+        if(!KOS_HOST_FINITE(uv[i].u) || !KOS_HOST_FINITE(uv[i].v)) {
             errno = EDOM;
             return -1;
         }

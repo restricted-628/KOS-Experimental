@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_frame.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 
 int sh4der_kos_frame_bind(sh4der_kos_frame_binding_t *out,
@@ -128,8 +128,8 @@ int sh4der_kos_frame_history_put(sh4der_kos_frame_history_t *history,
         errno = EINVAL;
         return -1;
     }
-    if(!isfinite(metadata->gain) || metadata->gain <= 0 ||
-       !isfinite(metadata->gain_ln) || !isfinite(metadata->glow) || metadata->glow < 0) {
+    if(!KOS_HOST_FINITE(metadata->gain) || metadata->gain <= 0 ||
+       !KOS_HOST_FINITE(metadata->gain_ln) || !KOS_HOST_FINITE(metadata->glow) || metadata->glow < 0) {
         errno = EDOM;
         return -1;
     }

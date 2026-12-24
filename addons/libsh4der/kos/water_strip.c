@@ -4,7 +4,7 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <math.h>
+#include "../../host_math.h"
 
 static const pvr_vertex_t *strip_vertex(const pvr_vertex_t *row0,
                                         const pvr_vertex_t *row1, unsigned i) {
@@ -19,7 +19,7 @@ int sh4der_kos_water_strip(const pvr_vertex_t *row0, const pvr_vertex_t *row1,
         return 0;
     /* The final vertex index is 2 * columns - 1. */
     if(!row0 || !row1 || !keep || !out || columns > UINT_MAX / 2u ||
-       !(min_area2_px > 0.f) || !isfinite(min_area2_px)) {
+       !(min_area2_px > 0.f) || !KOS_HOST_FINITE(min_area2_px)) {
         errno = EINVAL;
         return -1;
     }

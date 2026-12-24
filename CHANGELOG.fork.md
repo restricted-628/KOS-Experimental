@@ -8,6 +8,11 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-24 — Host float checks
+
+- Dreamcast libraries now rely on [finite inputs and results](doc/manual/geometry.md#floating-point-inputs).
+  Host tools retain floating-point diagnostics.
+
 ## 2026-12-24 — Direct PVM textures
 
 - Index existing plain PVMs with `pvm.py --index`. Use `--direct` for

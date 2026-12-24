@@ -1,7 +1,7 @@
 #include <sh4der_kos_routed_lighting.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 
 int sh4der_kos_light_shaft(pvr_modifier_vol_t out[12],
@@ -18,8 +18,8 @@ int sh4der_kos_light_shaft(pvr_modifier_vol_t out[12],
     const shz_vec3_t *v[8];
     for(unsigned i = 0; i < 8; ++i) {
         v[i] = i < 4 ? &front[i] : &back[i - 4];
-        if(!isfinite(v[i]->x) || !isfinite(v[i]->y) ||
-           !isfinite(v[i]->z) || v[i]->z <= 0) {
+        if(!KOS_HOST_FINITE(v[i]->x) || !KOS_HOST_FINITE(v[i]->y) ||
+           !KOS_HOST_FINITE(v[i]->z) || v[i]->z <= 0) {
             errno = EINVAL;
             return -1;
         }

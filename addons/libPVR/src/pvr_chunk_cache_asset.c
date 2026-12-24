@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_cache_asset.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -285,8 +285,8 @@ static void decode_vector(const uint8_t *bytes, vector_t *vector) {
 }
 
 static int vector_valid(const uint8_t *bytes, float expected_w) {
-    return isfinite(read_float(bytes)) && isfinite(read_float(bytes + 4)) &&
-           isfinite(read_float(bytes + 8)) &&
+    return KOS_HOST_FINITE(read_float(bytes)) && KOS_HOST_FINITE(read_float(bytes + 4)) &&
+           KOS_HOST_FINITE(read_float(bytes + 8)) &&
            read_float(bytes + 12) == expected_w;
 }
 
@@ -365,7 +365,7 @@ static int packet_valid(const uint8_t *bytes, size_t bytes_per_vertex,
             word_index = 8u + (index - 5u);
         else
             word_index = 1u + index;
-        if(!isfinite(read_float(bytes + word_index * 4u)))
+        if(!KOS_HOST_FINITE(read_float(bytes + word_index * 4u)))
             return 0;
     }
     return 1;
@@ -593,10 +593,10 @@ static int section_parse(const void *data, size_t size,
             }
         }
     }
-    if(PVR_ASSET_INVALID(!isfinite(read_float(bytes + HEADER_CENTER_OFFSET)) ||
-       !isfinite(read_float(bytes + HEADER_CENTER_OFFSET + 4)) ||
-       !isfinite(read_float(bytes + HEADER_CENTER_OFFSET + 8)) ||
-       !isfinite(read_float(bytes + HEADER_RADIUS_OFFSET)) ||
+    if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(read_float(bytes + HEADER_CENTER_OFFSET)) ||
+       !KOS_HOST_FINITE(read_float(bytes + HEADER_CENTER_OFFSET + 4)) ||
+       !KOS_HOST_FINITE(read_float(bytes + HEADER_CENTER_OFFSET + 8)) ||
+       !KOS_HOST_FINITE(read_float(bytes + HEADER_RADIUS_OFFSET)) ||
        read_float(bytes + HEADER_RADIUS_OFFSET) < 0.0f)) {
         errno = EILSEQ;
         return -1;

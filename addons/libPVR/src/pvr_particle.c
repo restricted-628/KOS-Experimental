@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -20,7 +20,7 @@
      PVR_PARTICLE_FLIP_V)
 
 static int finite3(float x, float y, float z) {
-    return isfinite(x) && isfinite(y) && isfinite(z);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z);
 }
 
 static int ranges_overlap(uintptr_t lhs, size_t lhs_size,
@@ -75,15 +75,15 @@ static int active_particle_valid(const pvr_particle_t *particle) {
                    particle->velocity.z) &&
            finite3(particle->acceleration.x, particle->acceleration.y,
                    particle->acceleration.z) &&
-           isfinite(particle->age) && particle->age >= 0.0f &&
-           isfinite(particle->lifetime) && particle->lifetime > 0.0f &&
+           KOS_HOST_FINITE(particle->age) && particle->age >= 0.0f &&
+           KOS_HOST_FINITE(particle->lifetime) && particle->lifetime > 0.0f &&
            particle->age < particle->lifetime &&
-           isfinite(particle->scale_x) && particle->scale_x > 0.0f &&
-           isfinite(particle->scale_y) && particle->scale_y > 0.0f &&
-           isfinite(particle->scale_velocity_x) &&
-           isfinite(particle->scale_velocity_y) &&
-           isfinite(particle->rotation) &&
-           isfinite(particle->angular_velocity);
+           KOS_HOST_FINITE(particle->scale_x) && particle->scale_x > 0.0f &&
+           KOS_HOST_FINITE(particle->scale_y) && particle->scale_y > 0.0f &&
+           KOS_HOST_FINITE(particle->scale_velocity_x) &&
+           KOS_HOST_FINITE(particle->scale_velocity_y) &&
+           KOS_HOST_FINITE(particle->rotation) &&
+           KOS_HOST_FINITE(particle->angular_velocity);
 }
 
 static int stream_particles_valid(const pvr_particle_stream_t *stream,
@@ -117,7 +117,7 @@ static int matrix_valid(const matrix_t *matrix) {
         return 0;
     for(column = 0; column < 4u; ++column) {
         for(row = 0; row < 4u; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -138,11 +138,11 @@ static int position_projectable(const matrix_t *matrix,
     float tx = clip.x, ty = clip.y, tw = clip.z;
     float reciprocal_w;
 
-    if(!isfinite(tx) || !isfinite(ty) || !isfinite(tw) || tw <= FLT_MIN)
+    if(!KOS_HOST_FINITE(tx) || !KOS_HOST_FINITE(ty) || !KOS_HOST_FINITE(tw) || tw <= FLT_MIN)
         return 0;
     reciprocal_w = 1.0f / tw;
-    return isfinite(tx * reciprocal_w) && isfinite(ty * reciprocal_w) &&
-           isfinite(reciprocal_w);
+    return KOS_HOST_FINITE(tx * reciprocal_w) && KOS_HOST_FINITE(ty * reciprocal_w) &&
+           KOS_HOST_FINITE(reciprocal_w);
 }
 
 static int output_range_valid(const void *output, size_t output_capacity,
@@ -200,8 +200,8 @@ static int step_particle(const pvr_particle_t *source, float delta_seconds,
 
     if(!finite3(next.position.x, next.position.y, next.position.z) ||
        !finite3(next.velocity.x, next.velocity.y, next.velocity.z) ||
-       !isfinite(next.scale_x) || !isfinite(next.scale_y) ||
-       !isfinite(next.rotation) || !isfinite(next.age)) {
+       !KOS_HOST_FINITE(next.scale_x) || !KOS_HOST_FINITE(next.scale_y) ||
+       !KOS_HOST_FINITE(next.rotation) || !KOS_HOST_FINITE(next.age)) {
         errno = ERANGE;
         return -1;
     }
@@ -286,7 +286,7 @@ int pvr_particle_step(const pvr_particle_stream_t *stream,
 
     if(result)
         *result = progress;
-    if(!isfinite(delta_seconds) || delta_seconds < 0.0f) {
+    if(!KOS_HOST_FINITE(delta_seconds) || delta_seconds < 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -417,8 +417,8 @@ static int build_billboard(const pvr_particle_t *particle,
     size_t i;
 
     particle_sincos(particle->rotation, &sine, &cosine);
-    if(!isfinite(sine) || !isfinite(cosine) || !isfinite(half_width) ||
-       !isfinite(half_height)) {
+    if(!KOS_HOST_FINITE(sine) || !KOS_HOST_FINITE(cosine) || !KOS_HOST_FINITE(half_width) ||
+       !KOS_HOST_FINITE(half_height)) {
         errno = ERANGE;
         return -1;
     }
@@ -475,8 +475,8 @@ int pvr_particle_compile_billboards(
 
     if(result)
         *result = progress;
-    if(!description || !isfinite(description->width) ||
-       description->width <= 0.0f || !isfinite(description->height) ||
+    if(!description || !KOS_HOST_FINITE(description->width) ||
+       description->width <= 0.0f || !KOS_HOST_FINITE(description->height) ||
        description->height <= 0.0f ||
        !pvr_billboard_basis_valid(&description->basis) ||
        !matrix_valid(description->world_to_screen)) {
@@ -558,7 +558,7 @@ static int trail_segment(const pvr_particle_t *first,
     point_t corner[4];
     size_t i;
 
-    if(!isfinite(length_squared) || !isfinite(side_length_squared)) {
+    if(!KOS_HOST_FINITE(length_squared) || !KOS_HOST_FINITE(side_length_squared)) {
         errno = ERANGE;
         return -1;
     }
@@ -568,7 +568,7 @@ static int trail_segment(const pvr_particle_t *first,
     first_half_width = description->width * first->scale_x * 0.5f;
     second_half_width = description->width * second->scale_x * 0.5f;
     if(!finite3(side.x, side.y, side.z) ||
-       !isfinite(first_half_width) || !isfinite(second_half_width)) {
+       !KOS_HOST_FINITE(first_half_width) || !KOS_HOST_FINITE(second_half_width)) {
         errno = ERANGE;
         return -1;
     }
@@ -635,7 +635,7 @@ int pvr_particle_compile_trail(
 
     if(result)
         *result = progress;
-    if(!description || !isfinite(description->width) ||
+    if(!description || !KOS_HOST_FINITE(description->width) ||
        description->width <= 0.0f ||
        !finite3(description->facing.x, description->facing.y,
                 description->facing.z) ||
@@ -645,7 +645,7 @@ int pvr_particle_compile_trail(
     }
     facing_length = shz_mag_sqr3f(
         description->facing.x, description->facing.y, description->facing.z);
-    if(!isfinite(facing_length) || facing_length <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(facing_length) || facing_length <= FLT_MIN) {
         errno = EINVAL;
         return -1;
     }

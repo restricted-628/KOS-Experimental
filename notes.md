@@ -1107,6 +1107,11 @@ when native layouts or sparse IDs require it. Keep fast lookup and direct
 disc-to-VRAM loading inside PVM. Preserve plain PVM import and output.
 The optional direct layout owns entire sectors for each native image.
 
+**Owner clarification, 2026-12-24.** Omit `isfinite()` from Dreamcast
+runtime libraries. Host tools check authored values. Live inputs and
+intermediates must stay finite and representable. Keep the existing
+floating-point compiler settings and domain, size and ownership limits.
+
 **Owner clarification, 2026-12-24.** Verify authored bytes on the development
 PC only, including overlays, banks, graphics, compressed assets, sound and
 movies. No Dreamcast build repeats content hashes or offline validation.

@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_image.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 
 int sh4der_kos_image_bind(sh4der_kos_image_t *out,
     const pvr_txr_surface_t *s, unsigned w, unsigned h,
@@ -74,9 +74,9 @@ int sh4der_kos_image_quad(const sh4der_kos_image_t *image,
         errno = EINVAL; return -1;
     }
     for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(rect[i])) { errno = EDOM; return -1; }
-    if(!isfinite(z) || z <= 0 || rect[2] <= 0 || rect[3] <= 0 ||
-       !isfinite(rect[0] + rect[2]) || !isfinite(rect[1] + rect[3])) {
+        if(!KOS_HOST_FINITE(rect[i])) { errno = EDOM; return -1; }
+    if(!KOS_HOST_FINITE(z) || z <= 0 || rect[2] <= 0 || rect[3] <= 0 ||
+       !KOS_HOST_FINITE(rect[0] + rect[2]) || !KOS_HOST_FINITE(rect[1] + rect[3])) {
         errno = EDOM; return -1;
     }
     out->header = image->headers[mode];

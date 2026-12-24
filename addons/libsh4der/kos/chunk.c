@@ -6,7 +6,7 @@
 #include <sh4der/sh4der_tri_split.h>
 #include <ksma_twiddle.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 
 int sh4der_kos_chunk_pal4(pvr_chunk_texture_image_t *image, uint16_t id,
@@ -40,9 +40,9 @@ int sh4der_kos_chunk_pal4(pvr_chunk_texture_image_t *image, uint16_t id,
 int sh4der_kos_chunk_cull(const shz_mat4x4_t *view, float focal,
     float half_width, float half_height, float near_z, float far_z,
     const float *bounds, size_t stride, size_t count, uint8_t *reject) {
-    if(!view || !isfinite(focal) || focal <= 0 || !isfinite(half_width) ||
-       half_width <= 0 || !isfinite(half_height) || half_height <= 0 ||
-       !isfinite(near_z) || !isfinite(far_z) || near_z <= 0 || far_z <= near_z ||
+    if(!view || !KOS_HOST_FINITE(focal) || focal <= 0 || !KOS_HOST_FINITE(half_width) ||
+       half_width <= 0 || !KOS_HOST_FINITE(half_height) || half_height <= 0 ||
+       !KOS_HOST_FINITE(near_z) || !KOS_HOST_FINITE(far_z) || near_z <= 0 || far_z <= near_z ||
        (count && (!bounds || !reject || stride < 16 || ((uintptr_t)bounds | stride) % 4 ||
                   count > SIZE_MAX / stride))) {
         errno = EINVAL;
@@ -83,8 +83,8 @@ int sh4der_kos_chunk_split(const pvr_vertex_t v[3], unsigned n,
         return -1;
     }
     for(unsigned i = 0; i < 3; ++i) {
-        if(!isfinite(v[i].x) || !isfinite(v[i].y) || !isfinite(v[i].z) ||
-           v[i].z <= 0 || !isfinite(v[i].u) || !isfinite(v[i].v)) {
+        if(!KOS_HOST_FINITE(v[i].x) || !KOS_HOST_FINITE(v[i].y) || !KOS_HOST_FINITE(v[i].z) ||
+           v[i].z <= 0 || !KOS_HOST_FINITE(v[i].u) || !KOS_HOST_FINITE(v[i].v)) {
             errno = EINVAL;
             return -1;
         }
@@ -184,10 +184,10 @@ int sh4der_kos_chunk_capture(const pvr_chunk_cache_draw_t *draw, size_t strip,
                              sh4der_kos_chunk_scratch_t *w,
                              pvr_vertex_t *out, size_t capacity) {
     if(!draw || strip >= draw->cache.strip_count || !camera || !xyz || !w ||
-       !out || ((uintptr_t)out & 31u) || !isfinite(camera->near_z) ||
-       camera->near_z <= 0 || !isfinite(camera->sx) || !isfinite(camera->sy) ||
-       !isfinite(camera->cx) || !isfinite(camera->cy) ||
-       !isfinite(camera->zs) || camera->zs <= 0) {
+       !out || ((uintptr_t)out & 31u) || !KOS_HOST_FINITE(camera->near_z) ||
+       camera->near_z <= 0 || !KOS_HOST_FINITE(camera->sx) || !KOS_HOST_FINITE(camera->sy) ||
+       !KOS_HOST_FINITE(camera->cx) || !KOS_HOST_FINITE(camera->cy) ||
+       !KOS_HOST_FINITE(camera->zs) || camera->zs <= 0) {
         errno = EINVAL;
         return -1;
     }

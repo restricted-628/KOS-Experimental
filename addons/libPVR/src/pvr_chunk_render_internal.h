@@ -7,7 +7,7 @@
 #include <dc/pvr_chunk_uv.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 
 /* Only temporary projected packets are writable. Leave cached object-space
    coordinates and per-reference UV data intact across passes. */
@@ -19,7 +19,7 @@ static inline int pvr_chunk_emit_projected(pvr_geometry_sink_t *sink,
         for(size_t i = 0; i < count; ++i) {
             vertices[i].u = vertices[i].x * map.scale_u + map.offset_u;
             vertices[i].v = vertices[i].y * map.scale_v + map.offset_v;
-            if(!isfinite(vertices[i].u) || !isfinite(vertices[i].v)) {
+            if(!KOS_HOST_FINITE(vertices[i].u) || !KOS_HOST_FINITE(vertices[i].v)) {
                 errno = ERANGE;
                 return -1;
             }

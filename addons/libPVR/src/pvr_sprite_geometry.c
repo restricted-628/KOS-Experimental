@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -20,7 +20,7 @@
      PVR_SPRITE_INSTANCE_HIDDEN)
 
 static int finite3(float x, float y, float z) {
-    return isfinite(x) && isfinite(y) && isfinite(z);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z);
 }
 
 static int ranges_overlap(uintptr_t lhs, size_t lhs_size,
@@ -29,11 +29,11 @@ static int ranges_overlap(uintptr_t lhs, size_t lhs_size,
 }
 
 static int cell_valid(const pvr_sprite_cell_t *cell) {
-    return cell && isfinite(cell->width) && cell->width > 0.0f &&
-           isfinite(cell->height) && cell->height > 0.0f &&
-           isfinite(cell->origin_x) && isfinite(cell->origin_y) &&
-           isfinite(cell->u0) && isfinite(cell->v0) &&
-           isfinite(cell->u1) && isfinite(cell->v1) &&
+    return cell && KOS_HOST_FINITE(cell->width) && cell->width > 0.0f &&
+           KOS_HOST_FINITE(cell->height) && cell->height > 0.0f &&
+           KOS_HOST_FINITE(cell->origin_x) && KOS_HOST_FINITE(cell->origin_y) &&
+           KOS_HOST_FINITE(cell->u0) && KOS_HOST_FINITE(cell->v0) &&
+           KOS_HOST_FINITE(cell->u1) && KOS_HOST_FINITE(cell->v1) &&
            cell->u0 >= 0.0f && cell->v0 >= 0.0f &&
            cell->u1 <= 1.0f && cell->v1 <= 1.0f &&
            cell->u0 < cell->u1 && cell->v0 < cell->v1;
@@ -45,8 +45,8 @@ static int instance_valid(const pvr_sprite_instance_t *instance,
            finite3(instance->position.x, instance->position.y,
                    instance->position.z) &&
            (!screen_space || instance->position.z > FLT_MIN) &&
-           isfinite(instance->rotation) && isfinite(instance->scale_x) &&
-           isfinite(instance->scale_y) && instance->scale_x > 0.0f &&
+           KOS_HOST_FINITE(instance->rotation) && KOS_HOST_FINITE(instance->scale_x) &&
+           KOS_HOST_FINITE(instance->scale_y) && instance->scale_x > 0.0f &&
            instance->scale_y > 0.0f &&
            !(instance->flags & ~PVR_SPRITE_INSTANCE_FLAGS_ALL);
 }
@@ -65,7 +65,7 @@ static int matrix_valid(const matrix_t *matrix) {
         return 0;
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -171,7 +171,7 @@ static int build_packet(const pvr_sprite_cell_t *cell,
         sine = value.sin;
         cosine = value.cos;
     }
-    if(!isfinite(sine) || !isfinite(cosine)) {
+    if(!KOS_HOST_FINITE(sine) || !KOS_HOST_FINITE(cosine)) {
         errno = ERANGE;
         return -1;
     }

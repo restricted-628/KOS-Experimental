@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_morph_animation_asset.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -213,7 +213,7 @@ int pvr_chunk_morph_animation_section_open(
     parsed.end_time = read_float(bytes + HEADER_END_TIME_OFFSET);
     parsed.reserved = reserved;
     parsed.key_bytes = serialized_key_bytes;
-    if(!isfinite(parsed.start_time) || !isfinite(parsed.end_time) ||
+    if(!KOS_HOST_FINITE(parsed.start_time) || !KOS_HOST_FINITE(parsed.end_time) ||
        parsed.start_time >= parsed.end_time) {
         errno = EILSEQ;
         return -1;
@@ -253,7 +253,7 @@ int pvr_chunk_morph_animation_section_open(
             PVR_CHUNK_MORPH_ANIMATION_CHANNEL_BYTES;
 
         if(read_le32(record + CHANNEL_TRACK_OFFSET) != index ||
-           !isfinite(read_float(record + CHANNEL_FALLBACK_OFFSET))) {
+           !KOS_HOST_FINITE(read_float(record + CHANNEL_FALLBACK_OFFSET))) {
             errno = EILSEQ;
             return -1;
         }
@@ -282,11 +282,11 @@ int pvr_chunk_morph_animation_section_open(
             decode_key((const uint8_t *)parsed.keys + (next_key + key) *
                            parsed.key_bytes,
                        &decoded);
-            if(!isfinite(decoded.time) || !isfinite(decoded.value) ||
+            if(!KOS_HOST_FINITE(decoded.time) || !KOS_HOST_FINITE(decoded.value) ||
                (track.interpolation ==
                     ANIM_INTERPOLATION_CUBIC_HERMITE &&
-                (!isfinite(decoded.in_tangent) ||
-                 !isfinite(decoded.out_tangent))) ||
+                (!KOS_HOST_FINITE(decoded.in_tangent) ||
+                 !KOS_HOST_FINITE(decoded.out_tangent))) ||
                (key && decoded.time <= previous_time)) {
                 errno = EILSEQ;
                 return -1;

@@ -2,19 +2,19 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_torch.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 #include <string.h>
-static int unit(float x) {return isfinite(x) && x>=0 && x<=1;}
+static int unit(float x) {return KOS_HOST_FINITE(x) && x>=0 && x<=1;}
 int sh4der_kos_torch_prepare(sh4der_kos_torch_plan_t *out,
     const sh4der_kos_torch_shape_t *s, sh4der_torch_vert_t *scratch, size_t capacity) {
     if(!out || !s || !scratch) {errno=EINVAL;return -1;}
     if(capacity<SH4DER_TORCH_VERTS) {errno=ENOSPC;return -1;}
-    if(!isfinite(s->cx) || !isfinite(s->cy) || !isfinite(s->rx) || !isfinite(s->ry) ||
+    if(!KOS_HOST_FINITE(s->cx) || !KOS_HOST_FINITE(s->cy) || !KOS_HOST_FINITE(s->rx) || !KOS_HOST_FINITE(s->ry) ||
        s->rx<=0 || s->ry<=0 || !unit(s->tint_g) || !unit(s->tint_b) || !unit(s->hot_u) ||
-       !isfinite(s->umax) || s->umax<SH4DER_TORCH_EDGE_OUT) {errno=EDOM;return -1;}
-    if(!isfinite(shz_fabsf(s->cx)+s->rx*s->umax) ||
-       !isfinite(shz_fabsf(s->cy)+s->ry*s->umax)) {errno=ERANGE;return -1;}
+       !KOS_HOST_FINITE(s->umax) || s->umax<SH4DER_TORCH_EDGE_OUT) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(shz_fabsf(s->cx)+s->rx*s->umax) ||
+       !KOS_HOST_FINITE(shz_fabsf(s->cy)+s->ry*s->umax)) {errno=ERANGE;return -1;}
     sh4der_torch_carve_mesh_to(scratch,s->cx,s->cy,s->rx,s->ry,0,s->umax);
     memcpy(out->geometry,scratch,SH4DER_KOS_TORCH_CARVE_VERTS*sizeof(*scratch));
     sh4der_torch_boost_mesh_core(scratch,s->cx,s->cy,s->rx,s->ry,0,s->tint_g,s->tint_b,s->hot_u);
@@ -34,7 +34,7 @@ static uint32_t color(float r,float g,float b) {
 int sh4der_kos_torch_mesh(const sh4der_kos_torch_plan_t *p,
     float power,float carve,float z_carve,float z_boost,pvr_vertex_t *out,size_t capacity) {
     if(!p || !out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
-    if(!unit(power) || !unit(carve) || !isfinite(z_carve) || z_carve<=0 || !isfinite(z_boost) || z_boost<=z_carve) {errno=EDOM;return -1;}
+    if(!unit(power) || !unit(carve) || !KOS_HOST_FINITE(z_carve) || z_carve<=0 || !KOS_HOST_FINITE(z_boost) || z_boost<=z_carve) {errno=EDOM;return -1;}
     if(power==0 && carve==0) return 0;
     if(capacity<SH4DER_TORCH_VERTS) {errno=ENOSPC;return -1;}
     unsigned n=0;
@@ -59,7 +59,7 @@ int sh4der_kos_torch_fog_prepare(sh4der_kos_torch_fog_plan_t *out,
     const float *base,size_t count,float far_depth) {
     if(!out || !base) {errno=EINVAL;return -1;}
     if(count<SH4DER_KOS_TORCH_FOG_ENTRIES) {errno=ENOSPC;return -1;}
-    if(!isfinite(far_depth) || far_depth<=0) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(far_depth) || far_depth<=0) {errno=EDOM;return -1;}
     for(unsigned i=0;i<SH4DER_KOS_TORCH_FOG_ENTRIES;++i) if(!unit(base[i])) {errno=EDOM;return -1;}
     for(unsigned i=0;i<SH4DER_KOS_TORCH_FOG_ENTRIES;++i) {
         out->base[i]=base[i];

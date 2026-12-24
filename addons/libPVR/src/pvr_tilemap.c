@@ -10,7 +10,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
@@ -88,18 +88,18 @@ static int prepare(const pvr_tilemap_t *map, const pvr_tilemap_view_t *view,
     if(!map->columns || !map->rows || map->columns > INT32_MAX ||
        map->rows > INT32_MAX || map->row_stride < map->columns ||
        !map->tile_count || !map->atlas.cell_count ||
-       !isfinite(map->tile_width) || map->tile_width <= 0 ||
-       !isfinite(map->tile_height) || map->tile_height <= 0 ||
+       !KOS_HOST_FINITE(map->tile_width) || map->tile_width <= 0 ||
+       !KOS_HOST_FINITE(map->tile_height) || map->tile_height <= 0 ||
        !address_valid(view->address_x) || !address_valid(view->address_y) ||
-       !view->max_candidates || !isfinite(view->left) ||
-       !isfinite(view->right) || !isfinite(view->top) ||
-       !isfinite(view->bottom) || view->left >= view->right ||
-       view->top >= view->bottom || !isfinite(view->anchor_x) ||
-       !isfinite(view->anchor_y) || !isfinite(view->scroll_x) ||
-       !isfinite(view->scroll_y) || !isfinite(view->rotation) ||
-       !isfinite(view->scale_x) || view->scale_x <= 0 ||
-       !isfinite(view->scale_y) || view->scale_y <= 0 ||
-       !isfinite(view->depth) || view->depth <= FLT_MIN)
+       !view->max_candidates || !KOS_HOST_FINITE(view->left) ||
+       !KOS_HOST_FINITE(view->right) || !KOS_HOST_FINITE(view->top) ||
+       !KOS_HOST_FINITE(view->bottom) || view->left >= view->right ||
+       view->top >= view->bottom || !KOS_HOST_FINITE(view->anchor_x) ||
+       !KOS_HOST_FINITE(view->anchor_y) || !KOS_HOST_FINITE(view->scroll_x) ||
+       !KOS_HOST_FINITE(view->scroll_y) || !KOS_HOST_FINITE(view->rotation) ||
+       !KOS_HOST_FINITE(view->scale_x) || view->scale_x <= 0 ||
+       !KOS_HOST_FINITE(view->scale_y) || view->scale_y <= 0 ||
+       !KOS_HOST_FINITE(view->depth) || view->depth <= FLT_MIN)
         return fail(EINVAL);
     if(map->rows - 1u > (SIZE_MAX - map->columns) / map->row_stride)
         return fail(ERANGE);
@@ -122,7 +122,7 @@ static int prepare(const pvr_tilemap_t *map, const pvr_tilemap_view_t *view,
     window->c = sine * view->scale_x;
     window->d = cosine * view->scale_y;
     determinant = window->a * window->d - window->b * window->c;
-    if(!isfinite(determinant) || determinant <= 0)
+    if(!KOS_HOST_FINITE(determinant) || determinant <= 0)
         return fail(ERANGE);
 
     /* Invert the same approximate rotation used for emission. Assuming
@@ -134,7 +134,7 @@ static int prepare(const pvr_tilemap_t *map, const pvr_tilemap_view_t *view,
         double y = (double)(i & 2u ? view->bottom : view->top) - view->anchor_y;
         double mx = (window->d * x - window->b * y) / determinant + view->scroll_x;
         double my = (window->a * y - window->c * x) / determinant + view->scroll_y;
-        if(!isfinite(mx) || !isfinite(my))
+        if(!KOS_HOST_FINITE(mx) || !KOS_HOST_FINITE(my))
             return fail(ERANGE);
         if(mx < min_x)
             min_x = mx;
@@ -149,7 +149,7 @@ static int prepare(const pvr_tilemap_t *map, const pvr_tilemap_view_t *view,
     x1 = ceil(max_x / map->tile_width) + 1.0;
     y0 = floor(min_y / map->tile_height) - 1.0;
     y1 = ceil(max_y / map->tile_height) + 1.0;
-    if(!isfinite(x0) || !isfinite(x1) || !isfinite(y0) || !isfinite(y1) ||
+    if(!KOS_HOST_FINITE(x0) || !KOS_HOST_FINITE(x1) || !KOS_HOST_FINITE(y0) || !KOS_HOST_FINITE(y1) ||
        x0 < INT32_MIN || x1 > INT32_MAX || y0 < INT32_MIN || y1 > INT32_MAX)
         return fail(ERANGE);
     window->x0 = (int64_t)x0;
@@ -234,7 +234,7 @@ static int tile_geometry(pvr_vertex_t output[TILE_VERTICES], size_t *count,
         double y = ((double)row + quad[i].y) * map->tile_height - view->scroll_y;
         double sx = view->anchor_x + window->a * x + window->b * y;
         double sy = view->anchor_y + window->c * x + window->d * y;
-        if(!isfinite(sx) || !isfinite(sy) || fabs(sx) > FLT_MAX || fabs(sy) > FLT_MAX)
+        if(!KOS_HOST_FINITE(sx) || !KOS_HOST_FINITE(sy) || fabs(sx) > FLT_MAX || fabs(sy) > FLT_MAX)
             return fail(ERANGE);
         quad[i].x = (float)sx;
         quad[i].y = (float)sy;

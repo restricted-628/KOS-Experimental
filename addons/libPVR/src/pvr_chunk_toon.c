@@ -12,7 +12,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
@@ -54,13 +54,13 @@ static int ranges_overlap(const address_range_t *first,
 }
 
 static int finite_vector(const vector_t *value) {
-    return value && isfinite(value->x) && isfinite(value->y) &&
-           isfinite(value->z) && isfinite(value->w);
+    return value && KOS_HOST_FINITE(value->x) && KOS_HOST_FINITE(value->y) &&
+           KOS_HOST_FINITE(value->z) && KOS_HOST_FINITE(value->w);
 }
 
 static int finite_deformation(const pvr_deform_vertex_t *vertex) {
-    if(!vertex || !isfinite(vertex->position.x) ||
-       !isfinite(vertex->position.y) || !isfinite(vertex->position.z) ||
+    if(!vertex || !KOS_HOST_FINITE(vertex->position.x) ||
+       !KOS_HOST_FINITE(vertex->position.y) || !KOS_HOST_FINITE(vertex->position.z) ||
        vertex->position.w != 1.0f || !finite_vector(&vertex->normal) ||
        vertex->normal.w != 0.0f) {
         errno = EILSEQ;
@@ -92,16 +92,16 @@ static int frustum_valid(const pvr_frustum_t *frustum) {
 
     if(!frustum ||
        ((uintptr_t)&frustum->object_to_screen & 7u) ||
-       !isfinite(frustum->left) || !isfinite(frustum->top) ||
-       !isfinite(frustum->right) || !isfinite(frustum->bottom) ||
-       !isfinite(frustum->w_near) || !isfinite(frustum->w_far) ||
+       !KOS_HOST_FINITE(frustum->left) || !KOS_HOST_FINITE(frustum->top) ||
+       !KOS_HOST_FINITE(frustum->right) || !KOS_HOST_FINITE(frustum->bottom) ||
+       !KOS_HOST_FINITE(frustum->w_near) || !KOS_HOST_FINITE(frustum->w_far) ||
        frustum->left >= frustum->right || frustum->top >= frustum->bottom ||
        frustum->w_near <= 0.0f || frustum->w_near >= frustum->w_far) {
         errno = EINVAL;
         return -1;
     }
     for(index = 0; index < 16u; ++index) {
-        if(!isfinite(matrix_values[index])) {
+        if(!KOS_HOST_FINITE(matrix_values[index])) {
             errno = EDOM;
             return -1;
         }
@@ -120,7 +120,7 @@ static int transforms_valid(const pvr_normal_matrix_t *normal_matrix,
         return -1;
     }
     for(index = 0; index < 9u; ++index) {
-        if(!isfinite(normal_values[index])) {
+        if(!KOS_HOST_FINITE(normal_values[index])) {
             errno = EDOM;
             return -1;
         }
@@ -132,7 +132,7 @@ int pvr_chunk_toon_profile_validate(const pvr_chunk_toon_profile_t *profile) {
     pvr_toon_light_t light;
     size_t band;
 
-    if(!profile || !isfinite(profile->epsilon) || profile->epsilon < 0.0f ||
+    if(!profile || !KOS_HOST_FINITE(profile->epsilon) || profile->epsilon < 0.0f ||
        profile->equation < PVR_TOON_SHADE_DOT ||
        profile->equation > PVR_TOON_SHADE_HALF_LAMBERT ||
        (profile->threshold_count && !profile->thresholds)) {
@@ -150,7 +150,7 @@ int pvr_chunk_toon_profile_validate(const pvr_chunk_toon_profile_t *profile) {
                            profile->light.ambient) < 0)
         return -1;
     for(band = 0; band < profile->threshold_count; ++band) {
-        if(!isfinite(profile->thresholds[band])) {
+        if(!KOS_HOST_FINITE(profile->thresholds[band])) {
             errno = EDOM;
             return -1;
         }
@@ -167,7 +167,7 @@ int pvr_chunk_toon_profile_validate(const pvr_chunk_toon_profile_t *profile) {
 
 int pvr_chunk_outline_profile_validate(
         const pvr_chunk_outline_profile_t *profile) {
-    if(!profile || !isfinite(profile->distance) ||
+    if(!profile || !KOS_HOST_FINITE(profile->distance) ||
        profile->distance <= 0.0f) {
         errno = EINVAL;
         return -1;
@@ -332,7 +332,7 @@ static int face_normal(vector_t *normal,
         length_squared = shz_vec3_dot(result, result);
     }
     normal->w = 0.0f;
-    if(!isfinite(length_squared)) {
+    if(!KOS_HOST_FINITE(length_squared)) {
         errno = ERANGE;
         return -1;
     }
@@ -476,11 +476,11 @@ static int assemble_strip(
             }
         }
         vertices[index].flags = command;
-        if(!isfinite(vertices[index].x) ||
-           !isfinite(vertices[index].y) ||
-           !isfinite(vertices[index].z) ||
-           !isfinite(vertices[index].u) ||
-           !isfinite(vertices[index].v)) {
+        if(!KOS_HOST_FINITE(vertices[index].x) ||
+           !KOS_HOST_FINITE(vertices[index].y) ||
+           !KOS_HOST_FINITE(vertices[index].z) ||
+           !KOS_HOST_FINITE(vertices[index].u) ||
+           !KOS_HOST_FINITE(vertices[index].v)) {
             errno = EILSEQ;
             return -1;
         }
@@ -987,13 +987,13 @@ static int assemble_two_volume_strip(
             }
         }
         memcpy(&vertex, &command, sizeof(command));
-        if(!isfinite(vertex.color.x) || !isfinite(vertex.color.y) ||
-           !isfinite(vertex.color.z) ||
+        if(!KOS_HOST_FINITE(vertex.color.x) || !KOS_HOST_FINITE(vertex.color.y) ||
+           !KOS_HOST_FINITE(vertex.color.z) ||
            (cache->format == PVR_GEOMETRY_VERTEX_TWO_VOLUME_TEXTURED &&
-            (!isfinite(vertex.textured.u0) ||
-             !isfinite(vertex.textured.v0) ||
-             !isfinite(vertex.textured.u1) ||
-             !isfinite(vertex.textured.v1)))) {
+            (!KOS_HOST_FINITE(vertex.textured.u0) ||
+             !KOS_HOST_FINITE(vertex.textured.v0) ||
+             !KOS_HOST_FINITE(vertex.textured.u1) ||
+             !KOS_HOST_FINITE(vertex.textured.v1)))) {
             errno = EILSEQ;
             return -1;
         }

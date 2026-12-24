@@ -10,12 +10,12 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
 static int finite4(float x, float y, float z, float w) {
-    return isfinite(x) && isfinite(y) && isfinite(z) && isfinite(w);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z) && KOS_HOST_FINITE(w);
 }
 
 #define ANIM_PI 3.14159265358979323846f
@@ -68,7 +68,7 @@ static int quaternion_valid(const anim_quaternion_t *quaternion) {
         return 0;
     magnitude_squared = shz_quat_magnitude_sqr(shz_quat_init(
         quaternion->w, quaternion->x, quaternion->y, quaternion->z));
-    return isfinite(magnitude_squared) && magnitude_squared > FLT_MIN;
+    return KOS_HOST_FINITE(magnitude_squared) && magnitude_squared > FLT_MIN;
 }
 
 static int key_value_valid(const anim_track_t *track, size_t index) {
@@ -78,13 +78,13 @@ static int key_value_valid(const anim_track_t *track, size_t index) {
         case ANIM_VALUE_SCALAR: {
             const anim_scalar_key_t *scalar = key;
 
-            if(!isfinite(scalar->value))
+            if(!KOS_HOST_FINITE(scalar->value))
                 return 0;
             if(track->interpolation == ANIM_INTERPOLATION_CUBIC_HERMITE) {
                 const anim_scalar_hermite_key_t *hermite = key;
 
-                return isfinite(hermite->in_tangent) &&
-                       isfinite(hermite->out_tangent) &&
+                return KOS_HOST_FINITE(hermite->in_tangent) &&
+                       KOS_HOST_FINITE(hermite->out_tangent) &&
                        hermite->value_reserved[0] == 0.0f &&
                        hermite->value_reserved[1] == 0.0f &&
                        hermite->value_reserved[2] == 0.0f &&
@@ -187,7 +187,7 @@ int anim_track_open(const anim_track_t *track, anim_track_view_t *output) {
     for(i = 0; i < track->key_count; ++i) {
         float time = key_time(track, i);
 
-        if(!isfinite(time) || !key_value_valid(track, i)) {
+        if(!KOS_HOST_FINITE(time) || !key_value_valid(track, i)) {
             errno = EDOM;
             return -1;
         }
@@ -228,7 +228,7 @@ static int view_valid(const anim_track_view_t *view,
        (expected_kind == ANIM_VALUE_QUATERNION &&
         track->interpolation == ANIM_INTERPOLATION_CATMULL_ROM) ||
        track->stride < minimum_size || (track->stride & 3u) ||
-       !isfinite(view->start_time) || !isfinite(view->end_time) ||
+       !KOS_HOST_FINITE(view->start_time) || !KOS_HOST_FINITE(view->end_time) ||
        view->start_time > view->end_time ||
        track->key_count - 1u >
        (SIZE_MAX - minimum_size) / track->stride ||
@@ -251,7 +251,7 @@ static int sample_interval(const anim_track_view_t *view, float time,
     if(info)
         *info = interval;
 
-    if(!isfinite(time)) {
+    if(!KOS_HOST_FINITE(time)) {
         errno = EDOM;
         return -1;
     }
@@ -300,7 +300,7 @@ static int sample_interval(const anim_track_view_t *view, float time,
         float high_time = key_time(track, high);
 
         *factor = (time - low_time) / (high_time - low_time);
-        if(!isfinite(*factor) || *factor < 0.0f || *factor > 1.0f) {
+        if(!KOS_HOST_FINITE(*factor) || *factor < 0.0f || *factor > 1.0f) {
             errno = EILSEQ;
             return -1;
         }
@@ -329,8 +329,8 @@ static int catmull_component(float previous, float lower, float upper,
     float factor_cubed = factor_squared * factor;
     float value;
 
-    if(!isfinite(interval) || !isfinite(lower_denominator) ||
-       !isfinite(upper_denominator) || interval <= 0.0f ||
+    if(!KOS_HOST_FINITE(interval) || !KOS_HOST_FINITE(lower_denominator) ||
+       !KOS_HOST_FINITE(upper_denominator) || interval <= 0.0f ||
        lower_denominator <= 0.0f || upper_denominator <= 0.0f) {
         errno = EILSEQ;
         return -1;
@@ -342,7 +342,7 @@ static int catmull_component(float previous, float lower, float upper,
             (factor_cubed - 2.0f * factor_squared + factor) * lower_tangent +
             (-2.0f * factor_cubed + 3.0f * factor_squared) * upper +
             (factor_cubed - factor_squared) * upper_tangent;
-    if(!isfinite(value)) {
+    if(!KOS_HOST_FINITE(value)) {
         errno = ERANGE;
         return -1;
     }
@@ -371,7 +371,7 @@ static int hermite_component(float lower, float upper,
                              float factor, float *output) {
     float value = hermite_value(hermite_basis(factor), lower, upper,
                                 lower_out_tangent, upper_in_tangent, interval);
-    if(!isfinite(value)) {
+    if(!KOS_HOST_FINITE(value)) {
         errno = ERANGE;
         return -1;
     }
@@ -461,7 +461,7 @@ int anim_track_sample_scalar(const anim_track_view_t *view, float time,
         else
             value += (next - value) * factor;
     }
-    if(!isfinite(value)) {
+    if(!KOS_HOST_FINITE(value)) {
         errno = ERANGE;
         return -1;
     }
@@ -659,7 +659,7 @@ static int sample_euler_component(const anim_track_view_t *view,
         else
             value += (next - value) * factor;
     }
-    if(!isfinite(value)) {
+    if(!KOS_HOST_FINITE(value)) {
         errno = ERANGE;
         return -1;
     }
@@ -725,7 +725,7 @@ static int event_track_valid(const anim_event_track_view_t *view) {
     if(!track->events || !track->event_count ||
        ((uintptr_t)track->events &
         (_Alignof(anim_event_key_t) - 1u)) ||
-       !isfinite(view->start_time) || !isfinite(view->end_time) ||
+       !KOS_HOST_FINITE(view->start_time) || !KOS_HOST_FINITE(view->end_time) ||
        view->start_time > view->end_time ||
        track->event_count > SIZE_MAX / sizeof(*track->events))
         return 0;
@@ -755,7 +755,7 @@ int anim_event_track_open(const anim_event_track_t *track,
     for(i = 0; i < track->event_count; ++i) {
         float time = track->events[i].time;
 
-        if(!isfinite(time)) {
+        if(!KOS_HOST_FINITE(time)) {
             errno = EDOM;
             return -1;
         }
@@ -785,7 +785,7 @@ static int quaternion_normalize(const anim_quaternion_t *source,
     }
     input = shz_quat_init(source->w, source->x, source->y, source->z);
     magnitude_squared = shz_quat_magnitude_sqr(input);
-    if(!isfinite(magnitude_squared) || magnitude_squared <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(magnitude_squared) || magnitude_squared <= FLT_MIN) {
         errno = EDOM;
         return -1;
     }
@@ -972,7 +972,7 @@ int anim_transform_sample(const anim_transform_tracks_t *tracks, float time,
                           anim_transform_t *output) {
     anim_transform_t sampled;
 
-    if(!tracks || !output || !isfinite(time) ||
+    if(!tracks || !output || !KOS_HOST_FINITE(time) ||
        tracks->rotation_mode < ANIM_ROTATION_QUATERNION ||
        tracks->rotation_mode > ANIM_ROTATION_EULER_ZXY ||
        !transform_valid(&tracks->fallback)) {
@@ -1017,7 +1017,7 @@ int anim_transform_blend(const anim_transform_t *from,
     anim_transform_t blended;
 
     if(!output || !transform_valid(from) || !transform_valid(to) ||
-       !isfinite(weight) || weight < 0.0f || weight > 1.0f) {
+       !KOS_HOST_FINITE(weight) || weight < 0.0f || weight > 1.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -1107,7 +1107,7 @@ static int clip_shallow_valid(const anim_clip_view_t *view) {
     if(!clip->transforms || !clip->transform_count ||
        ((uintptr_t)clip->transforms &
         (_Alignof(anim_transform_tracks_t) - 1u)) ||
-       !isfinite(clip->start_time) || !isfinite(clip->end_time) ||
+       !KOS_HOST_FINITE(clip->start_time) || !KOS_HOST_FINITE(clip->end_time) ||
        clip->start_time >= clip->end_time ||
        clip->transform_count > SIZE_MAX / sizeof(*clip->transforms) ||
        clip->transform_count * sizeof(*clip->transforms) >
@@ -1191,7 +1191,7 @@ int anim_clip_sample(const anim_clip_view_t *clip, float time,
         *result = progress;
     if(!clip_shallow_valid(clip) || !output ||
        ((uintptr_t)output & (_Alignof(anim_transform_t) - 1u)) ||
-       !isfinite(time)) {
+       !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -1228,7 +1228,7 @@ int anim_clip_sample_matrices(const anim_clip_view_t *clip, float time,
         *result = progress;
     if(!clip_shallow_valid(clip) || !output ||
        ((uintptr_t)output & (_Alignof(matrix_t) - 1u)) ||
-       !isfinite(time)) {
+       !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -1266,7 +1266,7 @@ int anim_clip_sample_visibility(const anim_clip_view_t *clip, float time,
 
     if(result)
         *result = progress;
-    if(!clip_shallow_valid(clip) || !output || !isfinite(time)) {
+    if(!clip_shallow_valid(clip) || !output || !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -1320,7 +1320,7 @@ int anim_clip_sample_blend(const anim_clip_view_t *from, float from_time,
     if(!clip_shallow_valid(from) || !clip_shallow_valid(to) || !output ||
        ((uintptr_t)output & (_Alignof(anim_transform_t) - 1u)) ||
        from->clip.transform_count != to->clip.transform_count ||
-       !isfinite(from_time) || !isfinite(to_time) || !isfinite(weight) ||
+       !KOS_HOST_FINITE(from_time) || !KOS_HOST_FINITE(to_time) || !KOS_HOST_FINITE(weight) ||
        weight < 0.0f || weight > 1.0f) {
         errno = EINVAL;
         return -1;
@@ -1356,7 +1356,7 @@ int anim_clip_sample_blend(const anim_clip_view_t *from, float from_time,
 
 static int playback_valid(const anim_playback_t *playback) {
     if(!playback || !clip_shallow_valid(playback->clip) ||
-       !isfinite(playback->time) || !isfinite(playback->rate) ||
+       !KOS_HOST_FINITE(playback->time) || !KOS_HOST_FINITE(playback->rate) ||
        playback->rate <= 0.0f ||
        playback->time < playback->clip->clip.start_time ||
        playback->time > playback->clip->clip.end_time ||
@@ -1432,7 +1432,7 @@ int anim_playback_stop(anim_playback_t *playback) {
 }
 
 int anim_playback_seek(anim_playback_t *playback, float time) {
-    if(!playback_valid(playback) || !isfinite(time) ||
+    if(!playback_valid(playback) || !KOS_HOST_FINITE(time) ||
        time < playback->clip->clip.start_time ||
        time > playback->clip->clip.end_time) {
         errno = EINVAL;
@@ -1445,7 +1445,7 @@ int anim_playback_seek(anim_playback_t *playback, float time) {
 }
 
 int anim_playback_set_rate(anim_playback_t *playback, float rate) {
-    if(!playback_valid(playback) || !isfinite(rate) || rate <= 0.0f) {
+    if(!playback_valid(playback) || !KOS_HOST_FINITE(rate) || rate <= 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -1470,7 +1470,7 @@ static int boundary_count_from_double(double value, uint64_t *output) {
 
     /* UINT64_MAX rounds upward to 2^64 in binary64, so compare against the
        first unrepresentable count rather than a converted UINT64_MAX. */
-    if(!isfinite(value) || value < 0.0 ||
+    if(!KOS_HOST_FINITE(value) || value < 0.0 ||
        value >= 18446744073709551616.0) {
         errno = ERANGE;
         return -1;
@@ -1490,7 +1490,7 @@ int anim_playback_advance(anim_playback_t *playback, float elapsed,
     double travel;
     uint64_t crossed = 0;
 
-    if(!playback_valid(playback) || !isfinite(elapsed) || elapsed < 0.0f) {
+    if(!playback_valid(playback) || !KOS_HOST_FINITE(elapsed) || elapsed < 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -1513,7 +1513,7 @@ int anim_playback_advance(anim_playback_t *playback, float elapsed,
 
     duration = end - start;
     travel = (double)elapsed * playback->rate;
-    if(!isfinite(travel)) {
+    if(!KOS_HOST_FINITE(travel)) {
         errno = ERANGE;
         return -1;
     }
@@ -1760,7 +1760,7 @@ int anim_playback_collect_events(const anim_playback_t *playback,
        advance->current_time != playback->time ||
        advance->current_direction != playback->direction ||
        advance->state != playback->state ||
-       !isfinite(advance->previous_time) ||
+       !KOS_HOST_FINITE(advance->previous_time) ||
        advance->previous_time < playback->clip->clip.start_time ||
        advance->previous_time > playback->clip->clip.end_time ||
        (advance->previous_direction != ANIM_PLAYBACK_FORWARD &&
@@ -1970,7 +1970,7 @@ static int camera_pose_valid(const anim_camera_pose_t *camera) {
        !finite4(camera->eye.x, camera->eye.y, camera->eye.z, 0.0f) ||
        !finite4(camera->target.x, camera->target.y, camera->target.z, 0.0f) ||
        !finite4(camera->up.x, camera->up.y, camera->up.z, 0.0f) ||
-       !isfinite(camera->roll) || !isfinite(camera->vertical_fov) ||
+       !KOS_HOST_FINITE(camera->roll) || !KOS_HOST_FINITE(camera->vertical_fov) ||
        camera->vertical_fov <= 0.0f ||
        camera->vertical_fov >= 3.14159265358979323846f)
         return 0;
@@ -1980,8 +1980,8 @@ static int camera_pose_valid(const anim_camera_pose_t *camera) {
     forward_z = camera->target.z - camera->eye.z;
     forward_length = shz_mag_sqr3f(forward_x, forward_y, forward_z);
     up_length = shz_mag_sqr3f(camera->up.x, camera->up.y, camera->up.z);
-    return isfinite(forward_length) && forward_length > FLT_MIN &&
-           isfinite(up_length) && up_length > FLT_MIN;
+    return KOS_HOST_FINITE(forward_length) && forward_length > FLT_MIN &&
+           KOS_HOST_FINITE(up_length) && up_length > FLT_MIN;
 }
 
 static int camera_tracks_valid(const anim_camera_tracks_t *tracks) {
@@ -1999,7 +1999,7 @@ int anim_camera_sample(const anim_camera_tracks_t *tracks, float time,
                        anim_camera_pose_t *output) {
     anim_camera_pose_t sampled;
 
-    if(!camera_tracks_valid(tracks) || !output || !isfinite(time)) {
+    if(!camera_tracks_valid(tracks) || !output || !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -2100,8 +2100,8 @@ int anim_camera_projection_matrix_build(const anim_camera_pose_t *camera,
     }
     tangent = shz_tanf(camera->vertical_fov * 0.5f);
     perspective.cot_half_fov = shz_invf(tangent);
-    if(!isfinite(tangent) || tangent <= FLT_MIN ||
-       !isfinite(perspective.cot_half_fov)) {
+    if(!KOS_HOST_FINITE(tangent) || tangent <= FLT_MIN ||
+       !KOS_HOST_FINITE(perspective.cot_half_fov)) {
         errno = ERANGE;
         return -1;
     }
@@ -2129,12 +2129,12 @@ static int light_pose_valid(const pvr_light_t *light) {
                   light->kind != PVR_LIGHT_POINT) ||
        !finite4(light->color.x, light->color.y, light->color.z, 0.0f) ||
        light->color.x < 0.0f || light->color.y < 0.0f ||
-       light->color.z < 0.0f || !isfinite(light->intensity) ||
+       light->color.z < 0.0f || !KOS_HOST_FINITE(light->intensity) ||
        light->intensity < 0.0f ||
-       !isfinite(light->attenuation_constant) ||
-       !isfinite(light->attenuation_linear) ||
-       !isfinite(light->attenuation_quadratic) ||
-       !isfinite(light->range) || light->range < 0.0f)
+       !KOS_HOST_FINITE(light->attenuation_constant) ||
+       !KOS_HOST_FINITE(light->attenuation_linear) ||
+       !KOS_HOST_FINITE(light->attenuation_quadratic) ||
+       !KOS_HOST_FINITE(light->range) || light->range < 0.0f)
         return 0;
 
     if(light->kind == PVR_LIGHT_POINT)
@@ -2149,7 +2149,7 @@ static int light_pose_valid(const pvr_light_t *light) {
         return 0;
     length_squared = shz_mag_sqr3f(
         light->source.direction.x, light->source.direction.y, light->source.direction.z);
-    return isfinite(length_squared) && length_squared > FLT_MIN;
+    return KOS_HOST_FINITE(length_squared) && length_squared > FLT_MIN;
 }
 
 static int light_tracks_valid(const anim_light_tracks_t *tracks) {
@@ -2167,7 +2167,7 @@ int anim_light_sample(const anim_light_tracks_t *tracks, float time,
     pvr_light_t sampled;
     vector_t source;
 
-    if(!light_tracks_valid(tracks) || !output || !isfinite(time)) {
+    if(!light_tracks_valid(tracks) || !output || !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -2224,7 +2224,7 @@ int anim_morph_targets_sample(const anim_morph_target_tracks_t *tracks,
 
     if(result)
         *result = progress;
-    if((target_count && (!tracks || !output)) || !isfinite(time) ||
+    if((target_count && (!tracks || !output)) || !KOS_HOST_FINITE(time) ||
        (tracks && ((uintptr_t)tracks &
                    (_Alignof(anim_morph_target_tracks_t) - 1u))) ||
        (output && ((uintptr_t)output &
@@ -2250,7 +2250,7 @@ int anim_morph_targets_sample(const anim_morph_target_tracks_t *tracks,
     for(i = 0; i < target_count; ++i) {
         pvr_morph_target_t sampled = tracks[i].fallback;
 
-        if(!isfinite(sampled.weight) ||
+        if(!KOS_HOST_FINITE(sampled.weight) ||
            (tracks[i].weight &&
             !view_valid(tracks[i].weight, ANIM_VALUE_SCALAR))) {
             errno = EINVAL;
@@ -2271,7 +2271,7 @@ int anim_event_flags_at(const anim_event_track_view_t *node, float time,
                         uint32_t *flags) {
     size_t lo = 0, hi;
     if(!node || !node->track.events || !node->track.event_count ||
-       !flags || !isfinite(time)) {
+       !flags || !KOS_HOST_FINITE(time)) {
         errno = EINVAL;
         return -1;
     }
@@ -2307,7 +2307,7 @@ int anim_spline_sample(const vector_t points[4], const anim_spline_knot_t *from,
                        const anim_spline_knot_t *to, float t, vector_t *output) {
     float a[2], b[2], p[4][4], value[4];
 
-    if(!points || !output || !isfinite(t) || t < 0 || t > 1) {
+    if(!points || !output || !KOS_HOST_FINITE(t) || t < 0 || t > 1) {
         errno = EINVAL;
         return -1;
     }
@@ -2332,7 +2332,7 @@ int anim_spline_sample(const vector_t points[4], const anim_spline_knot_t *from,
         float out = a[0] * (p[1][i] - p[0][i]) + a[1] * delta;
         float in = b[0] * delta + b[1] * (p[3][i] - p[2][i]);
         value[i] = hermite_value(basis, p[1][i], p[2][i], out, in, 1.0f);
-        if(!isfinite(value[i])) {
+        if(!KOS_HOST_FINITE(value[i])) {
             errno = ERANGE;
             return -1;
         }
@@ -2348,7 +2348,7 @@ int anim_bezier_sample(const vector_t *points, size_t count, float t,
     uintptr_t out = (uintptr_t)output;
     size_t bytes;
 
-    if(!output || !points || !count || !isfinite(t) || t < 0 || t > 1 ||
+    if(!output || !points || !count || !KOS_HOST_FINITE(t) || t < 0 || t > 1 ||
        count > (UINTPTR_MAX - src) / sizeof(*points)) {
         errno = EINVAL;
         return -1;

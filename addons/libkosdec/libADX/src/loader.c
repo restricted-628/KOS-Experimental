@@ -2,7 +2,7 @@
 
 #include "adx_loader_internal.h"
 #include <string.h>
-#include <math.h>
+#include "../../../host_math.h"
 #define LOADER_MAGIC UINT32_C(0x4144584c)
 #define SECTOR KOSDEC_ADX_REQUEST_SECTOR_BYTES
 #define LSC_MAX_REFILL_SECTORS 512u
@@ -254,7 +254,7 @@ enum kosdec_adx_loader_status kosdec_adx_loader_set_reload_default(
 }
 bool media_adx_reload_time_sectors(float seconds, unsigned channels,
     unsigned rate, uint32_t capacity_sectors, uint32_t *out) {
-    if(!adx_format(channels,rate) || !isfinite(seconds) || seconds<0.0f) return false;
+    if(!adx_format(channels,rate) || !KOS_HOST_FINITE(seconds) || seconds<0.0f) return false;
     float samples=(float)rate*seconds;
     uint32_t sectors=capacity_sectors;
     if(samples<0x1p31f) {

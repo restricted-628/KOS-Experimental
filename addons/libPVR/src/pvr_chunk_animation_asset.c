@@ -10,7 +10,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -132,21 +132,21 @@ static int ranges_overlap(const void *left, size_t left_bytes,
 static int quaternion_valid(const anim_quaternion_t *quaternion) {
     float magnitude_squared;
 
-    if(!isfinite(quaternion->w) || !isfinite(quaternion->x) ||
-       !isfinite(quaternion->y) || !isfinite(quaternion->z))
+    if(!KOS_HOST_FINITE(quaternion->w) || !KOS_HOST_FINITE(quaternion->x) ||
+       !KOS_HOST_FINITE(quaternion->y) || !KOS_HOST_FINITE(quaternion->z))
         return 0;
     magnitude_squared = shz_quat_magnitude_sqr(shz_quat_init(
         quaternion->w, quaternion->x, quaternion->y, quaternion->z));
-    return isfinite(magnitude_squared) && magnitude_squared > FLT_MIN;
+    return KOS_HOST_FINITE(magnitude_squared) && magnitude_squared > FLT_MIN;
 }
 
 static int transform_fallback_valid(const anim_transform_t *fallback) {
-    return isfinite(fallback->translation.x) &&
-           isfinite(fallback->translation.y) &&
-           isfinite(fallback->translation.z) &&
+    return KOS_HOST_FINITE(fallback->translation.x) &&
+           KOS_HOST_FINITE(fallback->translation.y) &&
+           KOS_HOST_FINITE(fallback->translation.z) &&
            quaternion_valid(&fallback->rotation) &&
-           isfinite(fallback->scale.x) && isfinite(fallback->scale.y) &&
-           isfinite(fallback->scale.z);
+           KOS_HOST_FINITE(fallback->scale.x) && KOS_HOST_FINITE(fallback->scale.y) &&
+           KOS_HOST_FINITE(fallback->scale.z);
 }
 
 static int decode_track(const uint8_t *record,
@@ -177,7 +177,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                       pvr_chunk_animation_key_t *key) {
     float time = read_float(record + KEY_TIME_OFFSET);
 
-    if(PVR_ASSET_INVALID(!isfinite(time) || read_le32(record + KEY_RESERVED_OFFSET))) {
+    if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(time) || read_le32(record + KEY_RESERVED_OFFSET))) {
         errno = EILSEQ;
         return -1;
     }
@@ -186,7 +186,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
     switch(kind) {
         case ANIM_VALUE_SCALAR:
             key->value.scalar = read_float(record + KEY_VALUE_OFFSET);
-            if(PVR_ASSET_INVALID(!isfinite(key->value.scalar) ||
+            if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(key->value.scalar) ||
                read_le32(record + KEY_VALUE_OFFSET + 4) ||
                read_le32(record + KEY_VALUE_OFFSET + 8) ||
                read_le32(record + KEY_VALUE_OFFSET + 12))) {
@@ -200,10 +200,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
             key->value.vector.y = read_float(record + KEY_VALUE_OFFSET + 4);
             key->value.vector.z = read_float(record + KEY_VALUE_OFFSET + 8);
             key->value.vector.w = read_float(record + KEY_VALUE_OFFSET + 12);
-            if(PVR_ASSET_INVALID(!isfinite(key->value.vector.x) ||
-               !isfinite(key->value.vector.y) ||
-               !isfinite(key->value.vector.z) ||
-               !isfinite(key->value.vector.w))) {
+            if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(key->value.vector.x) ||
+               !KOS_HOST_FINITE(key->value.vector.y) ||
+               !KOS_HOST_FINITE(key->value.vector.z) ||
+               !KOS_HOST_FINITE(key->value.vector.w))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -252,7 +252,7 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
 
             if(kind == ANIM_VALUE_SCALAR) {
                 tangents[tangent]->scalar = read_float(source);
-                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->scalar) ||
+                if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(tangents[tangent]->scalar) ||
                    read_le32(source + 4) || read_le32(source + 8) ||
                    read_le32(source + 12))) {
                     errno = EILSEQ;
@@ -264,10 +264,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                 tangents[tangent]->vector.y = read_float(source + 4);
                 tangents[tangent]->vector.z = read_float(source + 8);
                 tangents[tangent]->vector.w = read_float(source + 12);
-                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->vector.x) ||
-                   !isfinite(tangents[tangent]->vector.y) ||
-                   !isfinite(tangents[tangent]->vector.z) ||
-                   !isfinite(tangents[tangent]->vector.w))) {
+                if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(tangents[tangent]->vector.x) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->vector.y) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->vector.z) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->vector.w))) {
                     errno = EILSEQ;
                     return -1;
                 }
@@ -277,10 +277,10 @@ static int decode_key(const uint8_t *record, anim_value_kind_t kind,
                 tangents[tangent]->quaternion.x = read_float(source + 4);
                 tangents[tangent]->quaternion.y = read_float(source + 8);
                 tangents[tangent]->quaternion.z = read_float(source + 12);
-                if(PVR_ASSET_INVALID(!isfinite(tangents[tangent]->quaternion.w) ||
-                   !isfinite(tangents[tangent]->quaternion.x) ||
-                   !isfinite(tangents[tangent]->quaternion.y) ||
-                   !isfinite(tangents[tangent]->quaternion.z))) {
+                if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(tangents[tangent]->quaternion.w) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->quaternion.x) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->quaternion.y) ||
+                   !KOS_HOST_FINITE(tangents[tangent]->quaternion.z))) {
                     errno = EILSEQ;
                     return -1;
                 }
@@ -469,7 +469,7 @@ int pvr_chunk_animation_section_open(
     parsed.end_time = read_float(bytes + 48);
     parsed.reserved = reserved;
     parsed.key_bytes = serialized_key_bytes;
-    if(!isfinite(parsed.start_time) || !isfinite(parsed.end_time) ||
+    if(!KOS_HOST_FINITE(parsed.start_time) || !KOS_HOST_FINITE(parsed.end_time) ||
        parsed.start_time >= parsed.end_time) {
         errno = EILSEQ;
         return -1;

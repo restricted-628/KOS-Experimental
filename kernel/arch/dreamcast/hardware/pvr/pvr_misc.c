@@ -11,7 +11,6 @@
 #include <assert.h>
 #include <errno.h>
 #include <float.h>
-#include <math.h>
 #include <string.h>
 
 #include <arch/irq.h>
@@ -65,7 +64,7 @@ int pvr_set_culling_threshold(float threshold) {
     uint32_t encoded;
     int old_irq;
 
-    if(!isfinite(threshold) || threshold < 0.0f) {
+    if(threshold < 0.0f) {
         errno = EINVAL;
         return -1;
     }

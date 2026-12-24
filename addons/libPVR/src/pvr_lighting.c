@@ -10,14 +10,14 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
 #include "pvr_lighting_internal.h"
 
 static int finite3(float x, float y, float z) {
-    return isfinite(x) && isfinite(y) && isfinite(z);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z);
 }
 
 static int ranges_overlap(uintptr_t lhs, size_t lhs_size,
@@ -74,7 +74,7 @@ int pvr_normal_matrix_build(pvr_normal_matrix_t *output,
         for(row = 0; row < 4; ++row) {
             float magnitude;
 
-            if(!isfinite((*object_to_world)[column][row])) {
+            if(!KOS_HOST_FINITE((*object_to_world)[column][row])) {
                 errno = EDOM;
                 return -1;
             }
@@ -108,14 +108,14 @@ int pvr_normal_matrix_build(pvr_normal_matrix_t *output,
     determinant = a00 * (a11 * a22 - a12 * a21) -
                   a01 * (a10 * a22 - a12 * a20) +
                   a02 * (a10 * a21 - a11 * a20);
-    if(!isfinite(determinant) ||
+    if(!KOS_HOST_FINITE(determinant) ||
        shz_fabsf(determinant) <= 16.0f * FLT_EPSILON) {
         errno = ERANGE;
         return -1;
     }
 
     inverse_scale_det = 1.0f / (scale * determinant);
-    if(!isfinite(inverse_scale_det)) {
+    if(!KOS_HOST_FINITE(inverse_scale_det)) {
         errno = ERANGE;
         return -1;
     }
@@ -134,7 +134,7 @@ int pvr_normal_matrix_build(pvr_normal_matrix_t *output,
 
     for(column = 0; column < 3; ++column) {
         for(row = 0; row < 3; ++row) {
-            if(!isfinite(normal.column[column][row])) {
+            if(!KOS_HOST_FINITE(normal.column[column][row])) {
                 errno = ERANGE;
                 return -1;
             }
@@ -176,7 +176,7 @@ int pvr_normal_transform(vector_t *output, size_t output_capacity,
 
     for(column = 0; column < 3; ++column) {
         for(row = 0; row < 3; ++row) {
-            if(!isfinite(matrix->column[column][row])) {
+            if(!KOS_HOST_FINITE(matrix->column[column][row])) {
                 errno = EDOM;
                 return -1;
             }
@@ -223,7 +223,7 @@ int pvr_normal_transform(vector_t *output, size_t output_capacity,
             &transform, shz_vec3_init(source->x, source->y, source->z));
         length_squared = shz_vec3_dot(transformed, transformed);
         if(!finite3(transformed.x, transformed.y, transformed.z) ||
-           !isfinite(length_squared) || length_squared <= FLT_MIN) {
+           !KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN) {
             errno = EDOM;
             goto fail;
         }
@@ -267,7 +267,7 @@ int pvr_environment_map_uv(float output[2], const vector_t *view_normal) {
 
     length_squared = shz_mag_sqr3f(
         view_normal->x, view_normal->y, view_normal->z);
-    if(!isfinite(length_squared) || shz_fabsf(length_squared - 1.0f) > 0.001f) {
+    if(!KOS_HOST_FINITE(length_squared) || shz_fabsf(length_squared - 1.0f) > 0.001f) {
         errno = EDOM;
         return -1;
     }
@@ -286,7 +286,7 @@ int pvr_color_pack_argb(uint32_t *output, float alpha, float red,
         errno = EINVAL;
         return -1;
     }
-    if(!finite3(red, green, blue) || !isfinite(alpha)) {
+    if(!finite3(red, green, blue) || !KOS_HOST_FINITE(alpha)) {
         errno = EDOM;
         return -1;
     }
@@ -306,12 +306,12 @@ static int light_valid(const pvr_light_t *light, int signed_intensity) {
                   light->kind != PVR_LIGHT_POINT) ||
        !finite3(light->color.x, light->color.y, light->color.z) ||
        light->color.x < 0.0f || light->color.y < 0.0f ||
-       light->color.z < 0.0f || !isfinite(light->intensity) ||
+       light->color.z < 0.0f || !KOS_HOST_FINITE(light->intensity) ||
        (!signed_intensity && light->intensity < 0.0f) ||
-       !isfinite(light->attenuation_constant) ||
-       !isfinite(light->attenuation_linear) ||
-       !isfinite(light->attenuation_quadratic) ||
-       !isfinite(light->range) || light->range < 0.0f)
+       !KOS_HOST_FINITE(light->attenuation_constant) ||
+       !KOS_HOST_FINITE(light->attenuation_linear) ||
+       !KOS_HOST_FINITE(light->attenuation_quadratic) ||
+       !KOS_HOST_FINITE(light->range) || light->range < 0.0f)
         return 0;
 
     if(light->kind == PVR_LIGHT_POINT)
@@ -326,7 +326,7 @@ static int light_valid(const pvr_light_t *light, int signed_intensity) {
         return 0;
     length_squared = shz_mag_sqr3f(
         light->source.direction.x, light->source.direction.y, light->source.direction.z);
-    return isfinite(length_squared) && length_squared > FLT_MIN;
+    return KOS_HOST_FINITE(length_squared) && length_squared > FLT_MIN;
 }
 
 static int context_valid(const pvr_lighting_context_t *context) {
@@ -422,14 +422,14 @@ static int lighting_apply(uint32_t *output, size_t output_capacity,
                     sample->position.z) ||
            !finite3(sample->normal.x, sample->normal.y, sample->normal.z) ||
            !finite3(sample->color[0], sample->color[1], sample->color[2]) ||
-           !isfinite(sample->color[3])) {
+           !KOS_HOST_FINITE(sample->color[3])) {
             errno = EDOM;
             goto fail;
         }
 
         normal_length_squared = dot3(&sample->normal, sample->normal.x,
                                      sample->normal.y, sample->normal.z);
-        if(!isfinite(normal_length_squared) ||
+        if(!KOS_HOST_FINITE(normal_length_squared) ||
            shz_fabsf(normal_length_squared - 1.0f) > 0.002001f) {
             errno = EDOM;
             goto fail;
@@ -464,7 +464,7 @@ static int lighting_apply(uint32_t *output, size_t output_capacity,
             if(!prepared || light->kind != PVR_LIGHT_DIRECTIONAL) {
                 length_squared = shz_mag_sqr3f(
                     direction_x, direction_y, direction_z);
-                if(!isfinite(length_squared)) {
+                if(!KOS_HOST_FINITE(length_squared)) {
                     errno = ERANGE;
                     goto fail;
                 }
@@ -481,7 +481,7 @@ static int lighting_apply(uint32_t *output, size_t output_capacity,
                     denominator = light->attenuation_constant +
                         light->attenuation_linear * distance +
                         light->attenuation_quadratic * length_squared;
-                    if(!isfinite(denominator) || denominator <= FLT_MIN)
+                    if(!KOS_HOST_FINITE(denominator) || denominator <= FLT_MIN)
                         continue;
                     attenuation = 1.0f / denominator;
                 }
@@ -545,16 +545,16 @@ static int extended_context_valid(
         return 0;
 
     if((context->flags & PVR_LIGHTING_EXTENDED_SPECULAR) &&
-       (!isfinite(context->specular_exponent) ||
+       (!KOS_HOST_FINITE(context->specular_exponent) ||
         context->specular_exponent < 1.0f ||
         context->specular_exponent > 128.0f))
         return 0;
 
     if((context->flags & PVR_LIGHTING_EXTENDED_DEPTH_CUE_ALPHA) &&
-       (!isfinite(context->depth_near) ||
-        !isfinite(context->depth_far) ||
-        !isfinite(context->depth_near_factor) ||
-        !isfinite(context->depth_far_factor) ||
+       (!KOS_HOST_FINITE(context->depth_near) ||
+        !KOS_HOST_FINITE(context->depth_far) ||
+        !KOS_HOST_FINITE(context->depth_near_factor) ||
+        !KOS_HOST_FINITE(context->depth_far_factor) ||
         context->depth_near < 0.0f ||
         context->depth_far <= context->depth_near ||
         context->depth_near_factor < 0.0f ||
@@ -573,7 +573,7 @@ static int extended_context_valid(
 static int add_checked(float *accumulated, float amount) {
     float result = *accumulated + amount;
 
-    if(!isfinite(result)) {
+    if(!KOS_HOST_FINITE(result)) {
         errno = ERANGE;
         return -1;
     }
@@ -654,13 +654,13 @@ static int lighting_apply_extended(
                     sample->position.z) ||
            !finite3(sample->normal.x, sample->normal.y, sample->normal.z) ||
            !finite3(sample->diffuse[0], sample->diffuse[1],
-                    sample->diffuse[2]) || !isfinite(sample->diffuse[3]) ||
+                    sample->diffuse[2]) || !KOS_HOST_FINITE(sample->diffuse[3]) ||
            ((context->flags & PVR_LIGHTING_EXTENDED_SPECULAR) &&
             (!finite3(sample->specular[0], sample->specular[1],
                       sample->specular[2]) ||
              sample->specular[0] < 0.0f || sample->specular[1] < 0.0f ||
              sample->specular[2] < 0.0f ||
-             !isfinite(sample->specular_intensity) ||
+             !KOS_HOST_FINITE(sample->specular_intensity) ||
              sample->specular_intensity < 0.0f))) {
             errno = EDOM;
             goto fail;
@@ -668,14 +668,14 @@ static int lighting_apply_extended(
 
         normal_length_squared = dot3(&sample->normal, sample->normal.x,
                                      sample->normal.y, sample->normal.z);
-        if(!isfinite(normal_length_squared) ||
+        if(!KOS_HOST_FINITE(normal_length_squared) ||
            shz_fabsf(normal_length_squared - 1.0f) > 0.002001f) {
             errno = EDOM;
             goto fail;
         }
 
         view_length_squared = shz_mag_sqr3f(view_x, view_y, view_z);
-        if(!isfinite(view_length_squared)) {
+        if(!KOS_HOST_FINITE(view_length_squared)) {
             errno = ERANGE;
             goto fail;
         }
@@ -728,7 +728,7 @@ static int lighting_apply_extended(
             if(!prepared || light->kind != PVR_LIGHT_DIRECTIONAL) {
                 length_squared = shz_mag_sqr3f(
                     direction_x, direction_y, direction_z);
-                if(!isfinite(length_squared)) {
+                if(!KOS_HOST_FINITE(length_squared)) {
                     errno = ERANGE;
                     goto fail;
                 }
@@ -745,7 +745,7 @@ static int lighting_apply_extended(
                     denominator = light->attenuation_constant +
                         light->attenuation_linear * distance +
                         light->attenuation_quadratic * length_squared;
-                    if(!isfinite(denominator) || denominator <= FLT_MIN)
+                    if(!KOS_HOST_FINITE(denominator) || denominator <= FLT_MIN)
                         continue;
                     attenuation = 1.0f / denominator;
                     if(gain && gain->fade_start > 0 && distance > gain->fade_start)
@@ -766,7 +766,7 @@ static int lighting_apply_extended(
             diffuse_scale = lambert * light->intensity * attenuation;
             if(gain)
                 diffuse_scale *= gain->diffuse;
-            if(!isfinite(diffuse_scale) ||
+            if(!KOS_HOST_FINITE(diffuse_scale) ||
                add_checked(&diffuse[0], diffuse_scale * light->color.x) < 0 ||
                add_checked(&diffuse[1], diffuse_scale * light->color.y) < 0 ||
                add_checked(&diffuse[2], diffuse_scale * light->color.z) < 0)
@@ -781,7 +781,7 @@ static int lighting_apply_extended(
                 float half_length_squared = shz_mag_sqr3f(
                     half_x, half_y, half_z);
 
-                if(!isfinite(half_length_squared)) {
+                if(!KOS_HOST_FINITE(half_length_squared)) {
                     errno = ERANGE;
                     goto fail;
                 }
@@ -806,7 +806,7 @@ static int lighting_apply_extended(
                             attenuation * sample->specular_intensity;
                         if(gain)
                             specular_scale *= gain->specular;
-                        if(!isfinite(specular_scale) ||
+                        if(!KOS_HOST_FINITE(specular_scale) ||
                            add_checked(&specular[0], specular_scale *
                                light->color.x * sample->specular[0]) < 0 ||
                            add_checked(&specular[1], specular_scale *
@@ -819,7 +819,7 @@ static int lighting_apply_extended(
             }
         }
 
-        if(!isfinite(output_alpha) ||
+        if(!KOS_HOST_FINITE(output_alpha) ||
            pvr_color_pack_argb(&output[i].argb, output_alpha,
                                sample->diffuse[0] * saturate(diffuse[0]),
                                sample->diffuse[1] * saturate(diffuse[1]),
@@ -976,7 +976,7 @@ int pvr_intensity_prepare(pvr_intensity_pass_t *pass,
 
     if(!pass || !controls || !context || !context->light_count ||
        context->light_count > 8 || !extended_context_valid(context) ||
-       !isfinite(environment_u) || !isfinite(environment_v)) {
+       !KOS_HOST_FINITE(environment_u) || !KOS_HOST_FINITE(environment_v)) {
         errno = EINVAL;
         return -1;
     }
@@ -985,7 +985,7 @@ int pvr_intensity_prepare(pvr_intensity_pass_t *pass,
         if(!finite3(c->diffuse, c->specular, c->exponent) ||
            c->diffuse < 0 || c->specular < 0 ||
            (c->exponent != 0 && (c->exponent < 1 || c->exponent > 128)) ||
-           !isfinite(c->fade_start) || c->fade_start < 0 ||
+           !KOS_HOST_FINITE(c->fade_start) || c->fade_start < 0 ||
            (c->fade_start > 0 && (context->lights[i].kind != PVR_LIGHT_POINT ||
                                    c->fade_start >= context->lights[i].range))) {
             errno = EINVAL;
@@ -1022,7 +1022,7 @@ int pvr_intensity_shade(const pvr_intensity_pass_t *pass,
         return -1;
     u = 0.5f + 0.5f * pass->environment_u * sample->normal.x;
     v = 0.5f - 0.5f * pass->environment_v * sample->normal.y;
-    if(!isfinite(u) || !isfinite(v)) {
+    if(!KOS_HOST_FINITE(u) || !KOS_HOST_FINITE(v)) {
         errno = ERANGE;
         return -1;
     }

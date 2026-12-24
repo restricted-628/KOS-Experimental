@@ -10,15 +10,15 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
 #define BAND_POLYGON_CAPACITY 6u
 
 static int finite_vector(const vector_t *value) {
-    return value && isfinite(value->x) && isfinite(value->y) &&
-           isfinite(value->z) && isfinite(value->w);
+    return value && KOS_HOST_FINITE(value->x) && KOS_HOST_FINITE(value->y) &&
+           KOS_HOST_FINITE(value->z) && KOS_HOST_FINITE(value->w);
 }
 
 static int normalize_xyz(vector_t *output, const vector_t *input) {
@@ -31,7 +31,7 @@ static int normalize_xyz(vector_t *output, const vector_t *input) {
     }
     value = shz_vec3_init(input->x, input->y, input->z);
     length_squared = shz_vec3_dot(value, value);
-    if(!isfinite(length_squared) || length_squared <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN) {
         errno = EDOM;
         return -1;
     }
@@ -40,8 +40,8 @@ static int normalize_xyz(vector_t *output, const vector_t *input) {
     output->y = value.y;
     output->z = value.z;
     output->w = 0.0f;
-    if(!isfinite(output->x) || !isfinite(output->y) ||
-       !isfinite(output->z)) {
+    if(!KOS_HOST_FINITE(output->x) || !KOS_HOST_FINITE(output->y) ||
+       !KOS_HOST_FINITE(output->z)) {
         errno = ERANGE;
         return -1;
     }
@@ -70,7 +70,7 @@ static int shade_admitted(float *shade, const vector_t *unit_normal,
         value = light->ambient + light->intensity * (0.5f * dot + 0.5f);
     else
         value = light->ambient + light->intensity * dot;
-    if(!isfinite(value)) {
+    if(!KOS_HOST_FINITE(value)) {
         errno = ERANGE;
         return -1;
     }
@@ -87,7 +87,7 @@ int pvr_toon_light_init(pvr_toon_light_t *light,
         errno = EINVAL;
         return -1;
     }
-    if(!isfinite(intensity) || !isfinite(ambient)) {
+    if(!KOS_HOST_FINITE(intensity) || !KOS_HOST_FINITE(ambient)) {
         errno = EDOM;
         return -1;
     }
@@ -107,8 +107,8 @@ int pvr_toon_shade_evaluate(float *shade, const vector_t *normal,
     pvr_toon_light_t admitted;
 
     if(!shade || !light || !finite_vector(&light->direction) ||
-       light->direction.w != 0.0f || !isfinite(light->intensity) ||
-       !isfinite(light->ambient) ||
+       light->direction.w != 0.0f || !KOS_HOST_FINITE(light->intensity) ||
+       !KOS_HOST_FINITE(light->ambient) ||
        equation < PVR_TOON_SHADE_DOT ||
        equation > PVR_TOON_SHADE_HALF_LAMBERT) {
         errno = EINVAL;
@@ -203,12 +203,12 @@ static int thresholds_valid(const float *thresholds, size_t count,
                             float epsilon) {
     size_t index;
 
-    if(!isfinite(epsilon) || epsilon < 0.0f || (count && !thresholds)) {
+    if(!KOS_HOST_FINITE(epsilon) || epsilon < 0.0f || (count && !thresholds)) {
         errno = EINVAL;
         return -1;
     }
     for(index = 0; index < count; ++index) {
-        if(!isfinite(thresholds[index])) {
+        if(!KOS_HOST_FINITE(thresholds[index])) {
             errno = EDOM;
             return -1;
         }
@@ -226,7 +226,7 @@ int pvr_toon_band_index(size_t *band, float shade,
     size_t low = 0;
     size_t high = threshold_count;
 
-    if(!band || !isfinite(shade)) {
+    if(!band || !KOS_HOST_FINITE(shade)) {
         errno = EINVAL;
         return -1;
     }
@@ -278,7 +278,7 @@ int pvr_toon_ramp_apply(uint32_t *argb_output, uint32_t *oargb_output,
     size_t high;
 
     if(!argb_output || !oargb_output || argb_output == oargb_output ||
-       !ramp || !isfinite(shade) ||
+       !ramp || !KOS_HOST_FINITE(shade) ||
        (ramp->threshold_count && !ramp->thresholds) ||
        (!ramp->argb_modulation && !ramp->oargb_modulation)) {
         errno = EINVAL;
@@ -334,7 +334,7 @@ static int vertex_valid(const pvr_toon_vertex_t *vertex) {
     size_t index;
 
     for(index = 0; index < float_count; ++index) {
-        if(!isfinite(values[index])) {
+        if(!KOS_HOST_FINITE(values[index])) {
             errno = EDOM;
             return -1;
         }
@@ -384,7 +384,7 @@ static int vertex_interpolate(pvr_toon_vertex_t *output,
         return -1;
     }
     amount = (threshold - low->shade) / (high->shade - low->shade);
-    if(!isfinite(amount) || amount <= 0.0f || amount >= 1.0f) {
+    if(!KOS_HOST_FINITE(amount) || amount <= 0.0f || amount >= 1.0f) {
         errno = ERANGE;
         return -1;
     }
@@ -408,7 +408,7 @@ static int vertex_interpolate(pvr_toon_vertex_t *output,
     result.source_index = PVR_TOON_GENERATED_INDEX;
     normal_length_squared = shz_mag_sqr3f(
         result.normal.x, result.normal.y, result.normal.z);
-    if(!isfinite(normal_length_squared)) {
+    if(!KOS_HOST_FINITE(normal_length_squared)) {
         errno = ERANGE;
         return -1;
     }
@@ -420,9 +420,9 @@ static int vertex_interpolate(pvr_toon_vertex_t *output,
         result.normal = amount <= 0.5f ? low->normal : high->normal;
     else if(normalize_xyz(&result.normal, &result.normal) < 0)
         return -1;
-    if(!isfinite(result.position.x) || !isfinite(result.position.y) ||
-       !isfinite(result.position.z) || result.position.w != 1.0f ||
-       !isfinite(result.u) || !isfinite(result.v)) {
+    if(!KOS_HOST_FINITE(result.position.x) || !KOS_HOST_FINITE(result.position.y) ||
+       !KOS_HOST_FINITE(result.position.z) || result.position.w != 1.0f ||
+       !KOS_HOST_FINITE(result.u) || !KOS_HOST_FINITE(result.v)) {
         errno = ERANGE;
         return -1;
     }
@@ -643,7 +643,7 @@ int pvr_toon_outline_expand(point_t *output, const point_t *position,
 
     if(!output || !finite_vector(position) || !finite_vector(normal) ||
        position->w != 1.0f || normal->w != 0.0f ||
-       !isfinite(distance) || distance <= 0.0f) {
+       !KOS_HOST_FINITE(distance) || distance <= 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -652,7 +652,7 @@ int pvr_toon_outline_expand(point_t *output, const point_t *position,
         shz_vec3_t result;
 
         length_squared = shz_vec3_dot(source, source);
-        if(!isfinite(length_squared) || length_squared <= FLT_MIN) {
+        if(!KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN) {
             errno = EDOM;
             return -1;
         }

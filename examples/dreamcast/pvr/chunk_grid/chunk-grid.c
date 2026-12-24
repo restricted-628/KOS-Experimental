@@ -115,8 +115,7 @@ static int color_vertex(const pvr_chunk_render_state_t *state,
     (void)attributes;
     (void)strip;
     (void)data;
-    if(require(isfinite(vertex->x) && isfinite(vertex->y) &&
-               vertex->x >= 0 && vertex->x <= 32 &&
+    if(require(vertex->x >= 0 && vertex->x <= 32 &&
                vertex->y >= 0 && vertex->y <= 16) < 0)
         return -1;
     vertex->argb = UINT32_C(0xff000040) |
@@ -158,7 +157,7 @@ static int check_packets(unsigned which, size_t count) {
         which == 4 ? depth_area(13, 28) : 0;
     for(size_t i = 0; i < count; ++i) {
         const pvr_vertex_t *v = &app.output[i];
-        if(require(isfinite(v->x) && isfinite(v->y) && isfinite(v->z) && v->z > 0 &&
+        if(require(v->z > 0 &&
                    (v->flags == PVR_CMD_VERTEX || v->flags == PVR_CMD_VERTEX_EOL)) < 0)
             return -1;
         double x = (v->x - 64.0) / 16.0, y = (v->y - 80.0) / 20.0;

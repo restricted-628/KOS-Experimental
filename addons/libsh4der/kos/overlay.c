@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_overlay.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 int sh4der_kos_overlay_prepare(sh4der_kos_overlay_t *out) {
     if(!out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
     static const pvr_blend_mode_t src[5]={PVR_BLEND_ZERO,PVR_BLEND_DESTCOLOR,PVR_BLEND_ONE,PVR_BLEND_INVDESTCOLOR,PVR_BLEND_SRCALPHA};
@@ -19,8 +19,8 @@ int sh4der_kos_overlay_quad(const sh4der_kos_overlay_t *overlay,
     sh4der_kos_overlay_mode_t mode, const float rect[4], float z, uint32_t color,
     sh4der_kos_screen_packet_t *out) {
     if(!overlay || !rect || !out || ((uintptr_t)out&31u) || mode<0 || mode>SH4DER_KOS_OVERLAY_ALPHA) {errno=EINVAL;return -1;}
-    for(unsigned i=0;i<4;++i) if(!isfinite(rect[i])) {errno=EDOM;return -1;}
-    if(!isfinite(z) || z<=0 || rect[2]<=0 || rect[3]<=0 || !isfinite(rect[0]+rect[2]) || !isfinite(rect[1]+rect[3])) {errno=EDOM;return -1;}
+    for(unsigned i=0;i<4;++i) if(!KOS_HOST_FINITE(rect[i])) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(z) || z<=0 || rect[2]<=0 || rect[3]<=0 || !KOS_HOST_FINITE(rect[0]+rect[2]) || !KOS_HOST_FINITE(rect[1]+rect[3])) {errno=EDOM;return -1;}
     out->header=overlay->headers[mode];
     for(unsigned k=0;k<4;++k) out->vertices[k]=(pvr_vertex_t){
         .flags=k==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX,.x=rect[0]+(k&1?rect[2]:0),

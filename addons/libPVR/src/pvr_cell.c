@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -23,7 +23,7 @@ _Static_assert(offsetof(pvr_cell_resolved_t, instance) == 0,
                "resolved cell must begin with sprite instance");
 
 static int finite3(float x, float y, float z) {
-    return isfinite(x) && isfinite(y) && isfinite(z);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z);
 }
 
 static int range_valid(uintptr_t address, size_t count, size_t size) {
@@ -46,10 +46,10 @@ static int state_fields_valid(const pvr_cell_state_t *state,
     if((fields & PVR_CELL_KEY_OFFSET) &&
        !finite3(state->offset.x, state->offset.y, state->offset.z))
         return 0;
-    if((fields & PVR_CELL_KEY_ROTATION) && !isfinite(state->rotation))
+    if((fields & PVR_CELL_KEY_ROTATION) && !KOS_HOST_FINITE(state->rotation))
         return 0;
     if((fields & PVR_CELL_KEY_SCALE) &&
-       (!isfinite(state->scale_x) || !isfinite(state->scale_y) ||
+       (!KOS_HOST_FINITE(state->scale_x) || !KOS_HOST_FINITE(state->scale_y) ||
         state->scale_x <= 0.0f || state->scale_y <= 0.0f))
         return 0;
     if((fields & PVR_CELL_KEY_FLAGS) &&
@@ -72,8 +72,8 @@ static int sprite_valid(const pvr_cell_sprite_t *sprite) {
                     sizeof(*sprite->base_cells)) ||
        !finite3(sprite->position.x, sprite->position.y,
                 sprite->position.z) ||
-       !isfinite(sprite->rotation) || !isfinite(sprite->scale_x) ||
-       !isfinite(sprite->scale_y) || sprite->scale_x <= 0.0f ||
+       !KOS_HOST_FINITE(sprite->rotation) || !KOS_HOST_FINITE(sprite->scale_x) ||
+       !KOS_HOST_FINITE(sprite->scale_y) || sprite->scale_x <= 0.0f ||
        sprite->scale_y <= 0.0f)
         return 0;
 
@@ -96,13 +96,13 @@ static int stream_view_valid(const pvr_cell_stream_view_t *view) {
               (_Alignof(pvr_cell_key_t) - 1u))) &&
            range_valid((uintptr_t)stream->keys, stream->key_count,
                        sizeof(*stream->keys)) &&
-           isfinite(stream->time_offset) && isfinite(stream->time_max) &&
+           KOS_HOST_FINITE(stream->time_offset) && KOS_HOST_FINITE(stream->time_max) &&
            stream->time_max > 0.0f && stream->repeat <= 1u;
 }
 
 static int key_valid(const pvr_cell_key_t *key, size_t slot_count,
                      float time_max, uint32_t repeat) {
-    return key && isfinite(key->time) && key->time >= 0.0f &&
+    return key && KOS_HOST_FINITE(key->time) && key->time >= 0.0f &&
            (repeat ? key->time < time_max : key->time <= time_max) &&
            key->slot_index < slot_count &&
            key->fields && !(key->fields & ~PVR_CELL_KEY_ALL) &&
@@ -120,7 +120,7 @@ int pvr_cell_stream_open(const pvr_cell_stream_t *stream, size_t slot_count,
         ((uintptr_t)stream->keys & (_Alignof(pvr_cell_key_t) - 1u))) ||
        !range_valid((uintptr_t)stream->keys, stream->key_count,
                     sizeof(*stream->keys)) ||
-       !isfinite(stream->time_offset) || !isfinite(stream->time_max) ||
+       !KOS_HOST_FINITE(stream->time_offset) || !KOS_HOST_FINITE(stream->time_max) ||
        stream->time_max <= 0.0f || stream->repeat > 1u) {
         errno = EINVAL;
         return -1;
@@ -222,7 +222,7 @@ int pvr_cell_stream_sample(const pvr_cell_stream_view_t *stream, float time,
     size_t applied;
     size_t i;
 
-    if(!stream_view_valid(stream) || !isfinite(time) || !cells ||
+    if(!stream_view_valid(stream) || !KOS_HOST_FINITE(time) || !cells ||
        cell_count != stream->slot_count ||
        ((uintptr_t)cells & (_Alignof(pvr_cell_state_t) - 1u)) ||
        !range_valid((uintptr_t)cells, cell_count, sizeof(*cells))) {
@@ -255,7 +255,7 @@ int pvr_cell_stream_list_sample(const pvr_cell_sprite_t *sprite,
 
     if(result)
         *result = sampled;
-    if(!sprite_valid(sprite) || !streams || !isfinite(time) || !output ||
+    if(!sprite_valid(sprite) || !streams || !KOS_HOST_FINITE(time) || !output ||
        !workspace || capacity < sprite->cell_count ||
        ((uintptr_t)output & (_Alignof(pvr_cell_state_t) - 1u)) ||
        ((uintptr_t)workspace & (_Alignof(pvr_cell_state_t) - 1u)) ||
@@ -322,7 +322,7 @@ static int cell_event_view_valid(const anim_event_track_view_t *view,
         (_Alignof(anim_event_key_t) - 1u)) ||
        !range_valid((uintptr_t)track->events, track->event_count,
                     sizeof(*track->events)) ||
-       !isfinite(view->start_time) || !isfinite(view->end_time) ||
+       !KOS_HOST_FINITE(view->start_time) || !KOS_HOST_FINITE(view->end_time) ||
        track->events[0].time != view->start_time ||
        track->events[track->event_count - 1u].time != view->end_time)
         return 0;
@@ -330,7 +330,7 @@ static int cell_event_view_valid(const anim_event_track_view_t *view,
     for(i = 0; i < track->event_count; ++i) {
         float time = track->events[i].time;
 
-        if(!isfinite(time) || time < 0.0f ||
+        if(!KOS_HOST_FINITE(time) || time < 0.0f ||
            (stream->repeat ? time >= stream->time_max :
                              time > stream->time_max) ||
            (i && time <= track->events[i - 1u].time))
@@ -342,7 +342,7 @@ static int cell_event_view_valid(const anim_event_track_view_t *view,
 static int event_total_add(uint64_t *total, double count) {
     const double first_unrepresentable = 18446744073709551616.0;
 
-    if(!isfinite(count) || count < 0.0 ||
+    if(!KOS_HOST_FINITE(count) || count < 0.0 ||
        count >= first_unrepresentable ||
        count > (double)(UINT64_MAX - *total)) {
         errno = ERANGE;
@@ -367,8 +367,8 @@ int pvr_cell_stream_collect_events(
 
     if(result)
         *result = collected;
-    if(!stream_view_valid(stream) || !isfinite(previous_time) ||
-       !isfinite(current_time) || current_time < previous_time ||
+    if(!stream_view_valid(stream) || !KOS_HOST_FINITE(previous_time) ||
+       !KOS_HOST_FINITE(current_time) || current_time < previous_time ||
        !cell_event_view_valid(events, &stream->stream) ||
        (output_capacity && !output) ||
        (output &&
@@ -474,7 +474,7 @@ static __attribute__((noinline)) int rotation_magnitude_valid(
         (double)rotation->y * rotation->y +
         (double)rotation->z * rotation->z;
 
-    return isfinite(magnitude_squared) && magnitude_squared > FLT_MIN;
+    return KOS_HOST_FINITE(magnitude_squared) && magnitude_squared > FLT_MIN;
 }
 
 int pvr_cell_sprite_apply_transform(const pvr_cell_sprite_t *sprite,
@@ -491,10 +491,10 @@ int pvr_cell_sprite_apply_transform(const pvr_cell_sprite_t *sprite,
        !finite3(transform->scale.x, transform->scale.y,
                 transform->scale.z) ||
        transform->scale.x <= 0.0f || transform->scale.y <= 0.0f ||
-       !isfinite(transform->rotation.w) ||
-       !isfinite(transform->rotation.x) ||
-       !isfinite(transform->rotation.y) ||
-       !isfinite(transform->rotation.z)) {
+       !KOS_HOST_FINITE(transform->rotation.w) ||
+       !KOS_HOST_FINITE(transform->rotation.x) ||
+       !KOS_HOST_FINITE(transform->rotation.y) ||
+       !KOS_HOST_FINITE(transform->rotation.z)) {
         errno = EINVAL;
         return -1;
     }
@@ -524,8 +524,8 @@ int pvr_cell_sprite_apply_transform(const pvr_cell_sprite_t *sprite,
     composed.scale_x *= transform->scale.x;
     composed.scale_y *= transform->scale.y;
     if(!finite3(composed.position.x, composed.position.y,
-                composed.position.z) || !isfinite(composed.rotation) ||
-       !isfinite(composed.scale_x) || !isfinite(composed.scale_y) ||
+                composed.position.z) || !KOS_HOST_FINITE(composed.rotation) ||
+       !KOS_HOST_FINITE(composed.scale_x) || !KOS_HOST_FINITE(composed.scale_y) ||
        composed.scale_x <= 0.0f || composed.scale_y <= 0.0f) {
         errno = ERANGE;
         return -1;
@@ -561,9 +561,9 @@ static int resolve_cell(const pvr_cell_sprite_t *sprite,
     float rotation = state->rotation + sprite->rotation;
     size_t i;
 
-    if(!isfinite(rotated_x) || !isfinite(rotated_y) ||
-       !isfinite(scale_x) || !isfinite(scale_y) || scale_x <= 0.0f ||
-       scale_y <= 0.0f || !isfinite(rotation) ||
+    if(!KOS_HOST_FINITE(rotated_x) || !KOS_HOST_FINITE(rotated_y) ||
+       !KOS_HOST_FINITE(scale_x) || !KOS_HOST_FINITE(scale_y) || scale_x <= 0.0f ||
+       scale_y <= 0.0f || !KOS_HOST_FINITE(rotation) ||
        !finite3(sprite->position.x + rotated_x,
                 sprite->position.y + rotated_y,
                 sprite->position.z + state->offset.z)) {
@@ -634,7 +634,7 @@ int pvr_cell_sprite_resolve(const pvr_cell_sprite_t *sprite,
         sine = value.sin;
         cosine = value.cos;
     }
-    if(!isfinite(sine) || !isfinite(cosine)) {
+    if(!KOS_HOST_FINITE(sine) || !KOS_HOST_FINITE(cosine)) {
         errno = ERANGE;
         return -1;
     }
@@ -666,9 +666,9 @@ static int resolved_cell_valid(const pvr_cell_resolved_t *cell) {
     return cell && finite3(cell->instance.position.x,
                            cell->instance.position.y,
                            cell->instance.position.z) &&
-           isfinite(cell->instance.rotation) &&
-           isfinite(cell->instance.scale_x) &&
-           isfinite(cell->instance.scale_y) &&
+           KOS_HOST_FINITE(cell->instance.rotation) &&
+           KOS_HOST_FINITE(cell->instance.scale_x) &&
+           KOS_HOST_FINITE(cell->instance.scale_y) &&
            cell->instance.scale_x > 0.0f &&
            cell->instance.scale_y > 0.0f &&
            !(cell->instance.flags & ~PVR_CELL_FLAGS_ALL);
@@ -767,11 +767,11 @@ int pvr_cell_sprite_compile_3d(
 }
 
 static int atlas_cell_valid(const pvr_sprite_cell_t *cell) {
-    return cell && isfinite(cell->width) && cell->width > 0.0f &&
-           isfinite(cell->height) && cell->height > 0.0f &&
-           isfinite(cell->origin_x) && isfinite(cell->origin_y) &&
-           isfinite(cell->u0) && isfinite(cell->v0) &&
-           isfinite(cell->u1) && isfinite(cell->v1) &&
+    return cell && KOS_HOST_FINITE(cell->width) && cell->width > 0.0f &&
+           KOS_HOST_FINITE(cell->height) && cell->height > 0.0f &&
+           KOS_HOST_FINITE(cell->origin_x) && KOS_HOST_FINITE(cell->origin_y) &&
+           KOS_HOST_FINITE(cell->u0) && KOS_HOST_FINITE(cell->v0) &&
+           KOS_HOST_FINITE(cell->u1) && KOS_HOST_FINITE(cell->v1) &&
            cell->u0 >= 0.0f && cell->v0 >= 0.0f &&
            cell->u1 <= 1.0f && cell->v1 <= 1.0f &&
            cell->u0 < cell->u1 && cell->v0 < cell->v1;
@@ -785,7 +785,7 @@ static int transform_valid(const matrix_t *matrix) {
         return 0;
     for(column = 0; column < 4u; ++column) {
         for(row = 0; row < 4u; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -880,7 +880,7 @@ static int build_colored_quad(const pvr_sprite_cell_t *cell,
         sine = value.sin;
         cosine = value.cos;
     }
-    if(!isfinite(sine) || !isfinite(cosine)) {
+    if(!KOS_HOST_FINITE(sine) || !KOS_HOST_FINITE(cosine)) {
         errno = ERANGE;
         return -1;
     }

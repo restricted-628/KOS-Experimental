@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_overlay.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 
 _Static_assert(sizeof(sh4der_kos_screen_packet_t) == 160, "packet layout");
@@ -13,18 +13,18 @@ static int grade_packets(const pvr_poly_hdr_t *cached, const sh4der_look_grade_t
     if(!g || !rect || !out || ((uintptr_t)out & 31u)) {
         errno = EINVAL; return -1;
     }
-    if(!isfinite(g->contrast) || !isfinite(g->exposure) ||
-       !isfinite(z0) || !isfinite(z_step) || z0 <= 0 || z_step <= 0) {
+    if(!KOS_HOST_FINITE(g->contrast) || !KOS_HOST_FINITE(g->exposure) ||
+       !KOS_HOST_FINITE(z0) || !KOS_HOST_FINITE(z_step) || z0 <= 0 || z_step <= 0) {
         errno = EDOM; return -1;
     }
     for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(rect[i])) { errno = EDOM; return -1; }
-    if(rect[2] <= 0 || rect[3] <= 0 || !isfinite(rect[0] + rect[2]) ||
-       !isfinite(rect[1] + rect[3])) { errno = EDOM; return -1; }
+        if(!KOS_HOST_FINITE(rect[i])) { errno = EDOM; return -1; }
+    if(rect[2] <= 0 || rect[3] <= 0 || !KOS_HOST_FINITE(rect[0] + rect[2]) ||
+       !KOS_HOST_FINITE(rect[1] + rect[3])) { errno = EDOM; return -1; }
     for(unsigned i = 0; i < 3; ++i)
-        if(!isfinite(g->gain[i]) || !isfinite(g->lift[i]) ||
-           !isfinite(g->gain[i] * g->exposure * g->contrast) ||
-           !isfinite(g->lift[i] + 0.5f * (1.0f - g->contrast))) {
+        if(!KOS_HOST_FINITE(g->gain[i]) || !KOS_HOST_FINITE(g->lift[i]) ||
+           !KOS_HOST_FINITE(g->gain[i] * g->exposure * g->contrast) ||
+           !KOS_HOST_FINITE(g->lift[i] + 0.5f * (1.0f - g->contrast))) {
             errno = EDOM; return -1;
         }
     sh4der_look_layer_t layers[SH4DER_LOOK_LAYERS];
@@ -33,7 +33,7 @@ static int grade_packets(const pvr_poly_hdr_t *cached, const sh4der_look_grade_t
     float depths[SH4DER_LOOK_LAYERS];
     for(int i = 0; i < n; ++i) {
         depths[i] = z0 + i * z_step;
-        if(!isfinite(depths[i]) || (i && depths[i] <= depths[i - 1])) {
+        if(!KOS_HOST_FINITE(depths[i]) || (i && depths[i] <= depths[i - 1])) {
             errno = ERANGE; return -1;
         }
     }

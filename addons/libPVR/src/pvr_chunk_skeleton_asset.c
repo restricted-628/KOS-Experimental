@@ -10,7 +10,7 @@
 #include <dc/sh4zam.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -91,7 +91,7 @@ static int matrix_is_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }

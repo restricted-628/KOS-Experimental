@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_trail.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 int sh4der_kos_trail_bind(sh4der_kos_trail_history_t *out,
     const sh4der_kos_image_t *image,unsigned w,unsigned h,uint64_t generation) {
@@ -30,20 +30,20 @@ int sh4der_kos_trail_packets(const sh4der_kos_trail_history_t *h,
     const sh4der_trail_frame_t *f,const float rect[4],float z,float dz,
     sh4der_kos_screen_packet_t *out,size_t capacity) {
     if(!f || !rect || !out || ((uintptr_t)out&31u) || !overlay) {errno=EINVAL;return -1;}
-    if(!isfinite(f->weight) || f->weight<0 || f->weight>1 || !isfinite(f->copy_w) || f->copy_w<0 || f->copy_w>1) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(f->weight) || f->weight<0 || f->weight>1 || !KOS_HOST_FINITE(f->copy_w) || f->copy_w<0 || f->copy_w>1) {errno=EDOM;return -1;}
     if(f->cut || f->weight==0) return 0;
     if(!h || !h->image || !h->id.render || expected.generation!=h->id.generation || expected.render!=h->id.render) {errno=ESTALE;return -1;}
     if(!target || target==h->address || f->copies<1 || f->copies>SH4DER_TRAIL_COPIES) {errno=EINVAL;return -1;}
     if(shz_fabsf(f->copy_w*f->copies-f->weight)>1e-5f) {errno=EDOM;return -1;}
-    for(unsigned k=0;k<4;++k)if(!isfinite(rect[k])) {errno=EDOM;return -1;}
-    if(rect[2]!=h->width || rect[3]!=h->height || !isfinite(rect[0]+rect[2]) || !isfinite(rect[1]+rect[3]) ||
-       !isfinite(z) || z<=0 || !isfinite(dz) || dz<=0) {errno=EDOM;return -1;}
+    for(unsigned k=0;k<4;++k)if(!KOS_HOST_FINITE(rect[k])) {errno=EDOM;return -1;}
+    if(rect[2]!=h->width || rect[3]!=h->height || !KOS_HOST_FINITE(rect[0]+rect[2]) || !KOS_HOST_FINITE(rect[1]+rect[3]) ||
+       !KOS_HOST_FINITE(z) || z<=0 || !KOS_HOST_FINITE(dz) || dz<=0) {errno=EDOM;return -1;}
     float depth=z;
     for(int i=0;i<f->copies;++i) {
         float next=z+(i+1)*dz;
-        if(!isfinite(next) || next<=depth || f->dx[i]<-(int)h->width || f->dx[i]>(int)h->width ||
+        if(!KOS_HOST_FINITE(next) || next<=depth || f->dx[i]<-(int)h->width || f->dx[i]>(int)h->width ||
            f->dy[i]<-(int)h->height || f->dy[i]>(int)h->height ||
-           !isfinite(rect[0]+rect[2]+f->dx[i]) || !isfinite(rect[1]+rect[3]+f->dy[i])) {errno=ERANGE;return -1;}
+           !KOS_HOST_FINITE(rect[0]+rect[2]+f->dx[i]) || !KOS_HOST_FINITE(rect[1]+rect[3]+f->dy[i])) {errno=ERANGE;return -1;}
         depth=next;
     }
     if(capacity<(size_t)f->copies+1) {errno=ENOSPC;return -1;}

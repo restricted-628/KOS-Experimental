@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_scene.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -92,7 +92,7 @@ static int decode_node(const uint8_t *record, size_t index,
         float value = read_le_float(
             record + NODE_MATRIX_OFFSET + component * sizeof(uint32_t));
 
-        if(PVR_ASSET_INVALID(!isfinite(value))) {
+        if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(value))) {
             errno = EILSEQ;
             return -1;
         }

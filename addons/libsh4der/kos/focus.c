@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_focus.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 
 int sh4der_kos_focus_prepare(sh4der_kos_focus_plan_t *out,
@@ -10,20 +10,20 @@ int sh4der_kos_focus_prepare(sh4der_kos_focus_plan_t *out,
     if(!out || !m || m->shape < SH4DER_FOCUS_DISC || m->shape > SH4DER_FOCUS_RECT) {
         errno = EINVAL; return -1;
     }
-    if(!isfinite(m->cx) || !isfinite(m->cy) || !isfinite(m->hw) ||
-       !isfinite(m->hh) || !isfinite(m->feather) || m->hw < 0 ||
+    if(!KOS_HOST_FINITE(m->cx) || !KOS_HOST_FINITE(m->cy) || !KOS_HOST_FINITE(m->hw) ||
+       !KOS_HOST_FINITE(m->hh) || !KOS_HOST_FINITE(m->feather) || m->hw < 0 ||
        m->hh < 0 || m->feather <= 0) { errno = EDOM; return -1; }
     sh4der_kos_focus_plan_t next = {.mask = *m};
     float extent[2] = {m->hw, m->hh};
     for(unsigned i = 0; i < 2; ++i) {
         float outer = extent[i] + m->feather;
         next.outer2[i] = outer * outer;
-        if(outer <= extent[i] || !isfinite(next.outer2[i])) { errno = ERANGE; return -1; }
+        if(outer <= extent[i] || !KOS_HOST_FINITE(next.outer2[i])) { errno = ERANGE; return -1; }
         next.inverse[i] = sh4der_recip_pos_(outer - extent[i]);
-        if(!isfinite(next.inverse[i])) { errno = ERANGE; return -1; }
+        if(!KOS_HOST_FINITE(next.inverse[i])) { errno = ERANGE; return -1; }
     }
     float dx = shz_fabsf(m->cx) + 640, dy = shz_fabsf(m->cy) + 480;
-    if(!isfinite(dx * dx + dy * dy)) { errno = ERANGE; return -1; }
+    if(!KOS_HOST_FINITE(dx * dx + dy * dy)) { errno = ERANGE; return -1; }
     *out = next;
     return 0;
 }
@@ -46,9 +46,9 @@ int sh4der_kos_focus_mesh(const sh4der_kos_focus_plan_t *p,
     if(!p || !rect || !out || ((uintptr_t)out & 31u)) { errno = EINVAL; return -1; }
     if(capacity < SH4DER_FOCUS_VERTS) { errno = ENOSPC; return -1; }
     for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(rect[i])) { errno = EDOM; return -1; }
-    if(!isfinite(z) || z <= 0 || rect[2] <= 0 || rect[3] <= 0 ||
-       !isfinite(rect[0] + rect[2]) || !isfinite(rect[1] + rect[3])) {
+        if(!KOS_HOST_FINITE(rect[i])) { errno = EDOM; return -1; }
+    if(!KOS_HOST_FINITE(z) || z <= 0 || rect[2] <= 0 || rect[3] <= 0 ||
+       !KOS_HOST_FINITE(rect[0] + rect[2]) || !KOS_HOST_FINITE(rect[1] + rect[3])) {
         errno = EDOM; return -1;
     }
     unsigned n = 0;

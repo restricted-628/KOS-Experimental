@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -45,7 +45,7 @@ static int matrix_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -56,9 +56,9 @@ static int matrix_finite(const matrix_t *matrix) {
 static int frustum_valid(const pvr_frustum_t *frustum) {
     return frustum && matrix_aligned(&frustum->object_to_screen) &&
            matrix_finite(&frustum->object_to_screen) &&
-           isfinite(frustum->left) && isfinite(frustum->top) &&
-           isfinite(frustum->right) && isfinite(frustum->bottom) &&
-           isfinite(frustum->w_near) && isfinite(frustum->w_far) &&
+           KOS_HOST_FINITE(frustum->left) && KOS_HOST_FINITE(frustum->top) &&
+           KOS_HOST_FINITE(frustum->right) && KOS_HOST_FINITE(frustum->bottom) &&
+           KOS_HOST_FINITE(frustum->w_near) && KOS_HOST_FINITE(frustum->w_far) &&
            frustum->left < frustum->right &&
            frustum->top < frustum->bottom &&
            frustum->w_near > FLT_MIN &&
@@ -76,9 +76,9 @@ int pvr_frustum_init(pvr_frustum_t *frustum, const matrix_t *object_to_screen,
         return -1;
     }
 
-    if(!matrix_finite(object_to_screen) || !isfinite(left) ||
-       !isfinite(top) || !isfinite(right) || !isfinite(bottom) ||
-       !isfinite(w_near) || !isfinite(w_far) || left >= right ||
+    if(!matrix_finite(object_to_screen) || !KOS_HOST_FINITE(left) ||
+       !KOS_HOST_FINITE(top) || !KOS_HOST_FINITE(right) || !KOS_HOST_FINITE(bottom) ||
+       !KOS_HOST_FINITE(w_near) || !KOS_HOST_FINITE(w_far) || left >= right ||
        top >= bottom || w_near <= FLT_MIN || w_near >= w_far) {
         errno = EDOM;
         return -1;
@@ -114,7 +114,7 @@ static int transform_position(const position_transform_t *transform,
     out->y = result.y;
     out->w = result.w;
 
-    return isfinite(out->x) && isfinite(out->y) && isfinite(out->w);
+    return KOS_HOST_FINITE(out->x) && KOS_HOST_FINITE(out->y) && KOS_HOST_FINITE(out->w);
 }
 
 static float plane_distance(const pvr_frustum_t *frustum,
@@ -149,9 +149,9 @@ int pvr_frustum_classify_aabb(const pvr_frustum_t *frustum,
         return -1;
     }
 
-    if(!isfinite(minimum->x) || !isfinite(minimum->y) ||
-       !isfinite(minimum->z) || !isfinite(maximum->x) ||
-       !isfinite(maximum->y) || !isfinite(maximum->z) ||
+    if(!KOS_HOST_FINITE(minimum->x) || !KOS_HOST_FINITE(minimum->y) ||
+       !KOS_HOST_FINITE(minimum->z) || !KOS_HOST_FINITE(maximum->x) ||
+       !KOS_HOST_FINITE(maximum->y) || !KOS_HOST_FINITE(maximum->z) ||
        minimum->x > maximum->x || minimum->y > maximum->y ||
        minimum->z > maximum->z) {
         errno = EDOM;
@@ -177,7 +177,7 @@ int pvr_frustum_classify_aabb(const pvr_frustum_t *frustum,
         for(i = 0; i < 8; ++i) {
             float distance = plane_distance(frustum, corners + i, plane);
 
-            if(!isfinite(distance)) {
+            if(!KOS_HOST_FINITE(distance)) {
                 errno = ERANGE;
                 return -1;
             }
@@ -258,8 +258,8 @@ int pvr_frustum_classify_sphere(const pvr_frustum_t *frustum,
         errno = EINVAL;
         return -1;
     }
-    if(!isfinite(center->x) || !isfinite(center->y) ||
-       !isfinite(center->z) || !isfinite(radius) || radius < 0.0f) {
+    if(!KOS_HOST_FINITE(center->x) || !KOS_HOST_FINITE(center->y) ||
+       !KOS_HOST_FINITE(center->z) || !KOS_HOST_FINITE(radius) || radius < 0.0f) {
         errno = EDOM;
         return -1;
     }
@@ -277,8 +277,8 @@ int pvr_frustum_classify_sphere(const pvr_frustum_t *frustum,
                    coefficients[1] * center->y +
                    coefficients[2] * center->z + coefficients[3];
         extent = radius * normal_length;
-        if(!isfinite(normal_length) || !isfinite(distance) ||
-           !isfinite(extent)) {
+        if(!KOS_HOST_FINITE(normal_length) || !KOS_HOST_FINITE(distance) ||
+           !KOS_HOST_FINITE(extent)) {
             errno = ERANGE;
             return -1;
         }
@@ -310,8 +310,8 @@ int pvr_frustum_classify_triangle(
 
     position_transform_init(&transform, &frustum->object_to_screen);
     for(vertex = 0; vertex < 3; ++vertex) {
-        if(!isfinite(input[vertex].x) || !isfinite(input[vertex].y) ||
-           !isfinite(input[vertex].z)) {
+        if(!KOS_HOST_FINITE(input[vertex].x) || !KOS_HOST_FINITE(input[vertex].y) ||
+           !KOS_HOST_FINITE(input[vertex].z)) {
             errno = EDOM;
             return -1;
         }
@@ -330,7 +330,7 @@ int pvr_frustum_classify_triangle(
             float distance = plane_distance(frustum, vertices + vertex,
                                             plane);
 
-            if(!isfinite(distance)) {
+            if(!KOS_HOST_FINITE(distance)) {
                 errno = ERANGE;
                 return -1;
             }
@@ -394,9 +394,9 @@ int pvr_frustum_project_modifier_warp(
         clip_vertex_t transformed;
         float reciprocal_w;
 
-        if(!isfinite(source[vertex][0]) ||
-           !isfinite(source[vertex][1]) ||
-           !isfinite(source[vertex][2])) {
+        if(!KOS_HOST_FINITE(source[vertex][0]) ||
+           !KOS_HOST_FINITE(source[vertex][1]) ||
+           !KOS_HOST_FINITE(source[vertex][2])) {
             errno = EDOM;
             return -1;
         }
@@ -417,9 +417,9 @@ int pvr_frustum_project_modifier_warp(
         *destination[vertex][0] = transformed.x * reciprocal_w;
         *destination[vertex][1] = transformed.y * reciprocal_w;
         *destination[vertex][2] = reciprocal_w;
-        if(!isfinite(*destination[vertex][0]) ||
-           !isfinite(*destination[vertex][1]) ||
-           !isfinite(*destination[vertex][2])) {
+        if(!KOS_HOST_FINITE(*destination[vertex][0]) ||
+           !KOS_HOST_FINITE(*destination[vertex][1]) ||
+           !KOS_HOST_FINITE(*destination[vertex][2])) {
             errno = ERANGE;
             return -1;
         }
@@ -481,7 +481,7 @@ static int clip_plane(const pvr_frustum_t *frustum, size_t plane,
     size_t count = 0;
     size_t i;
 
-    if(!isfinite(previous_distance))
+    if(!KOS_HOST_FINITE(previous_distance))
         return -1;
     previous_inside = previous_distance >= 0.0f;
 
@@ -490,7 +490,7 @@ static int clip_plane(const pvr_frustum_t *frustum, size_t plane,
         float current_distance = plane_distance(frustum, current, plane);
         int current_inside;
 
-        if(!isfinite(current_distance))
+        if(!KOS_HOST_FINITE(current_distance))
             return -1;
         current_inside = current_distance >= 0.0f;
 
@@ -498,10 +498,10 @@ static int clip_plane(const pvr_frustum_t *frustum, size_t plane,
             float denominator = previous_distance - current_distance;
             float amount;
 
-            if(!isfinite(denominator) || shz_fabsf(denominator) <= FLT_MIN)
+            if(!KOS_HOST_FINITE(denominator) || shz_fabsf(denominator) <= FLT_MIN)
                 return -1;
             amount = previous_distance / denominator;
-            if(!isfinite(amount) || amount < 0.0f || amount > 1.0f ||
+            if(!KOS_HOST_FINITE(amount) || amount < 0.0f || amount > 1.0f ||
                count >= CLIPPED_POLYGON_MAX)
                 return -1;
             output[count++] = vertex_lerp(previous, current, amount,
@@ -556,11 +556,11 @@ static int clip_segment(
             errno = EILSEQ;
             return -1;
         }
-        if(!isfinite(input[vertex].x) || !isfinite(input[vertex].y) ||
-           !isfinite(input[vertex].z) ||
+        if(!KOS_HOST_FINITE(input[vertex].x) || !KOS_HOST_FINITE(input[vertex].y) ||
+           !KOS_HOST_FINITE(input[vertex].z) ||
            ((attributes & PVR_FRUSTUM_CLIP_UV) &&
-            (!isfinite(input[vertex].u) ||
-             !isfinite(input[vertex].v)))) {
+            (!KOS_HOST_FINITE(input[vertex].u) ||
+             !KOS_HOST_FINITE(input[vertex].v)))) {
             errno = EDOM;
             return -1;
         }
@@ -600,7 +600,7 @@ static int clip_segment(
         int first_inside;
         int second_inside;
 
-        if(!isfinite(first_distance) || !isfinite(second_distance)) {
+        if(!KOS_HOST_FINITE(first_distance) || !KOS_HOST_FINITE(second_distance)) {
             errno = ERANGE;
             return -1;
         }
@@ -616,12 +616,12 @@ static int clip_segment(
             float amount;
             clip_vertex_t intersection;
 
-            if(!isfinite(denominator) || shz_fabsf(denominator) <= FLT_MIN) {
+            if(!KOS_HOST_FINITE(denominator) || shz_fabsf(denominator) <= FLT_MIN) {
                 errno = ERANGE;
                 return -1;
             }
             amount = first_distance / denominator;
-            if(!isfinite(amount) || amount < 0.0f || amount > 1.0f) {
+            if(!KOS_HOST_FINITE(amount) || amount < 0.0f || amount > 1.0f) {
                 errno = ERANGE;
                 return -1;
             }
@@ -649,8 +649,8 @@ static int clip_segment(
         staged[vertex].v = endpoints[vertex].v;
         staged[vertex].argb = endpoints[vertex].argb;
         staged[vertex].oargb = endpoints[vertex].oargb;
-        if(!isfinite(staged[vertex].x) || !isfinite(staged[vertex].y) ||
-           !isfinite(staged[vertex].z)) {
+        if(!KOS_HOST_FINITE(staged[vertex].x) || !KOS_HOST_FINITE(staged[vertex].y) ||
+           !KOS_HOST_FINITE(staged[vertex].z)) {
             errno = ERANGE;
             return -1;
         }
@@ -712,10 +712,10 @@ int pvr_frustum_clip_triangle(pvr_vertex_t *output, size_t output_capacity,
             return -1;
         }
 
-        if(!isfinite(input[i].x) || !isfinite(input[i].y) ||
-           !isfinite(input[i].z) ||
+        if(!KOS_HOST_FINITE(input[i].x) || !KOS_HOST_FINITE(input[i].y) ||
+           !KOS_HOST_FINITE(input[i].z) ||
            ((attributes & PVR_FRUSTUM_CLIP_UV) &&
-            (!isfinite(input[i].u) || !isfinite(input[i].v)))) {
+            (!KOS_HOST_FINITE(input[i].u) || !KOS_HOST_FINITE(input[i].v)))) {
             errno = EDOM;
             return -1;
         }
@@ -781,10 +781,10 @@ int pvr_frustum_clip_triangle(pvr_vertex_t *output, size_t output_capacity,
             destination->argb = source->argb;
             destination->oargb = source->oargb;
 
-            if(!isfinite(destination->x) || !isfinite(destination->y) ||
-               !isfinite(destination->z) ||
+            if(!KOS_HOST_FINITE(destination->x) || !KOS_HOST_FINITE(destination->y) ||
+               !KOS_HOST_FINITE(destination->z) ||
                ((attributes & PVR_FRUSTUM_CLIP_UV) &&
-                (!isfinite(destination->u) || !isfinite(destination->v)))) {
+                (!KOS_HOST_FINITE(destination->u) || !KOS_HOST_FINITE(destination->v)))) {
                 errno = ERANGE;
                 return -1;
             }

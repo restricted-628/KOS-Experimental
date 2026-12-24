@@ -17,6 +17,8 @@ volume counts directly and binds the scene without scanning animation keys,
 joint bindings, skin weights, morph deltas or cooked packets to validate them.
 Keep the bytes and any borrowed workspace alive. I/O, decode results, alignment,
 capacity and live resource ownership still depend on the running game.
+[Finite values](geometry.md#floating-point-inputs) are a precondition on
+Dreamcast. Checks for nonfinite values described below apply on the PC.
 
 ## Bring up a model
 
@@ -1045,7 +1047,8 @@ For the recipe's auxiliary step, supply canonical geometry and the chosen UV
 set to `pvr_chunk_material_layer_prepare_vertex()`. It maps UVs, supplies the
 unlit constant tint, sets role-specific neutral alpha, clears offset color, and
 copies command, position and depth unchanged. It supports in-place use and
-leaves output unchanged on invalid metadata, nonfinite UVs or mapped overflow.
+leaves output unchanged on invalid metadata. The host also checks for
+nonfinite UVs and mapped overflow.
 The same helper works after raw or prepared geometry generation. It does not
 select a UV attribute set, run lighting, clip geometry, or submit anything.
 UV mapping must follow the same clipped geometry; never rerun surface lighting

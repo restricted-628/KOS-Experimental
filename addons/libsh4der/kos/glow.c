@@ -3,7 +3,7 @@
 #include <sh4der_kos_glow.h>
 #include <errno.h>
 #include <ksma_fill.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 
 _Static_assert(sizeof(sh4der_kos_glow_strip_t) ==
@@ -41,8 +41,8 @@ int sh4der_kos_glow_feedback_record(sh4der_kos_glow_feedback_t *out,
        m->id.generation!=maps->source.generation || !maps->source.render ||
        maps->source.render>=m->id.render){errno=EINVAL;return -1;}
     float gain=m->gain*(1-darken);
-    if(!isfinite(big) || big<0 || big>16 || !isfinite(small) || small<0 || small>16 ||
-       !isfinite(darken) || darken<0 || darken>=1 || !isfinite(gain) || gain<=.00390625f || gain>256){errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(big) || big<0 || big>16 || !KOS_HOST_FINITE(small) || small<0 || small>16 ||
+       !KOS_HOST_FINITE(darken) || darken<0 || darken>=1 || !KOS_HOST_FINITE(gain) || gain<=.00390625f || gain>256){errno=EDOM;return -1;}
     *out=(sh4der_kos_glow_feedback_t){.maps=maps,.rendered=m->id,.map_source=maps->source,
         .big=big,.small=small,.inverse_gain=1/gain};
     return 0;
@@ -143,16 +143,16 @@ int sh4der_kos_glow_halo_packets(const sh4der_kos_glow_binding_t *binding,
         errno = EINVAL; return -1;
     }
     if(!binding->ready) { errno = EAGAIN; return -1; }
-    if(!isfinite(z0) || !isfinite(z_step) || z0 <= 0 || z_step <= 0 ||
-       !isfinite(strength) || strength < 0 || strength > 1 ||
-       !isfinite(radius) || radius < 0 || radius > 1 ||
-       !isfinite(darken) || darken < 0 || darken > 1) {
+    if(!KOS_HOST_FINITE(z0) || !KOS_HOST_FINITE(z_step) || z0 <= 0 || z_step <= 0 ||
+       !KOS_HOST_FINITE(strength) || strength < 0 || strength > 1 ||
+       !KOS_HOST_FINITE(radius) || radius < 0 || radius > 1 ||
+       !KOS_HOST_FINITE(darken) || darken < 0 || darken > 1) {
         errno = EDOM; return -1;
     }
     for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(rect[i])) { errno = EDOM; return -1; }
-    if(rect[2] <= 0 || rect[3] <= 0 || !isfinite(rect[0] + rect[2]) ||
-       !isfinite(rect[1] + rect[3])) { errno = EDOM; return -1; }
+        if(!KOS_HOST_FINITE(rect[i])) { errno = EDOM; return -1; }
+    if(rect[2] <= 0 || rect[3] <= 0 || !KOS_HOST_FINITE(rect[0] + rect[2]) ||
+       !KOS_HOST_FINITE(rect[1] + rect[3])) { errno = EDOM; return -1; }
     float weights[3] = {darken, 0, 0}, depths[3];
     sh4der_glow_halo(strength, radius, &weights[1], &weights[2]);
     unsigned count = 0;
@@ -160,7 +160,7 @@ int sh4der_kos_glow_halo_packets(const sh4der_kos_glow_binding_t *binding,
     for(unsigned i = 0; i < 3; ++i) {
         if(weights[i] <= 0) continue;
         depths[i] = z0 + i * z_step;
-        if(!isfinite(depths[i]) || depths[i] <= last) { errno = ERANGE; return -1; }
+        if(!KOS_HOST_FINITE(depths[i]) || depths[i] <= last) { errno = ERANGE; return -1; }
         last = depths[i]; ++count;
     }
     if(capacity < count) { errno = ENOSPC; return -1; }
@@ -197,11 +197,11 @@ static int mesh_admit(const sh4der_kos_glow_binding_t *binding,
         errno = EINVAL; return -1;
     }
     if(!binding->ready) { errno = EAGAIN; return -1; }
-    if(!isfinite(z) || z <= 0) { errno = EDOM; return -1; }
+    if(!KOS_HOST_FINITE(z) || z <= 0) { errno = EDOM; return -1; }
     for(unsigned i = 0; i < 4; ++i)
-        if(!isfinite(rect[i])) { errno = EDOM; return -1; }
-    if(rect[2] <= 0 || rect[3] <= 0 || !isfinite(rect[0] + rect[2]) ||
-       !isfinite(rect[1] + rect[3])) { errno = EDOM; return -1; }
+        if(!KOS_HOST_FINITE(rect[i])) { errno = EDOM; return -1; }
+    if(rect[2] <= 0 || rect[3] <= 0 || !KOS_HOST_FINITE(rect[0] + rect[2]) ||
+       !KOS_HOST_FINITE(rect[1] + rect[3])) { errno = EDOM; return -1; }
     return 0;
 }
 
@@ -234,8 +234,8 @@ int sh4der_kos_glow_ray_packets(const sh4der_kos_glow_binding_t *binding,
     float share, unsigned rays, sh4der_kos_glow_strip_t *out, size_t capacity) {
     if(mesh_admit(binding, rect, z0, out) < 0) return -1;
     if(!sun || !rays || rays > SH4DER_KOS_GLOW_MAX_RAYS) { errno = EINVAL; return -1; }
-    if(!isfinite(sun[0]) || !isfinite(sun[1]) || !isfinite(share) ||
-       share < 0 || share > 1 || !isfinite(z_step) || z_step <= 0) {
+    if(!KOS_HOST_FINITE(sun[0]) || !KOS_HOST_FINITE(sun[1]) || !KOS_HOST_FINITE(share) ||
+       share < 0 || share > 1 || !KOS_HOST_FINITE(z_step) || z_step <= 0) {
         errno = EDOM; return -1;
     }
     const float edge_x = SH4DER_GLOW_SUN_EDGE / SH4DER_GLOW_ASPECT;
@@ -249,7 +249,7 @@ int sh4der_kos_glow_ray_packets(const sh4der_kos_glow_binding_t *binding,
     float depths[SH4DER_KOS_GLOW_MAX_RAYS];
     for(unsigned i = 0; i < rays; ++i) {
         depths[i] = z0 + i * z_step;
-        if(!isfinite(depths[i]) || (i && depths[i] <= depths[i - 1])) {
+        if(!KOS_HOST_FINITE(depths[i]) || (i && depths[i] <= depths[i - 1])) {
             errno = ERANGE; return -1;
         }
     }
@@ -264,10 +264,10 @@ int sh4der_kos_glow_shaft_packets(const sh4der_kos_glow_binding_t *binding,
     sh4der_kos_glow_strip_t *out, size_t capacity) {
     if(mesh_admit(binding, rect, z, out) < 0) return -1;
     if(!anchor) { errno = EINVAL; return -1; }
-    if(!isfinite(anchor[0]) || !isfinite(anchor[1]) ||
+    if(!KOS_HOST_FINITE(anchor[0]) || !KOS_HOST_FINITE(anchor[1]) ||
        anchor[0] < 0 || anchor[0] > 1 || anchor[1] < 0 || anchor[1] > 1 ||
-       !isfinite(scale) || scale < 0 || scale > 1 ||
-       !isfinite(weight) || weight < 0 || weight > 1) { errno = EDOM; return -1; }
+       !KOS_HOST_FINITE(scale) || scale < 0 || scale > 1 ||
+       !KOS_HOST_FINITE(weight) || weight < 0 || weight > 1) { errno = EDOM; return -1; }
     if(weight == 0) return 0;
     if(capacity < SH4DER_GLOW_MESH_Y) { errno = ENOSPC; return -1; }
     mesh_copy(binding, rect, z, anchor, scale, 0, 0, 0, weight, out);

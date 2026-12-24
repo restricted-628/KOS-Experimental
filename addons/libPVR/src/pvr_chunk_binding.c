@@ -9,7 +9,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -681,7 +681,7 @@ int pvr_chunk_material_layer_prepare_vertex(
     }
     if(material_layer_valid(layer) < 0)
         return -1;
-    if(!isfinite(source->u) || !isfinite(source->v)) {
+    if(!KOS_HOST_FINITE(source->u) || !KOS_HOST_FINITE(source->v)) {
         errno = EDOM;
         return -1;
     }
@@ -690,7 +690,7 @@ int pvr_chunk_material_layer_prepare_vertex(
                   layer->uv[0][1] * source->v + layer->uv[0][2];
     candidate.v = layer->uv[1][0] * source->u +
                   layer->uv[1][1] * source->v + layer->uv[1][2];
-    if(!isfinite(candidate.u) || !isfinite(candidate.v)) {
+    if(!KOS_HOST_FINITE(candidate.u) || !KOS_HOST_FINITE(candidate.v)) {
         errno = ERANGE;
         return -1;
     }
@@ -978,10 +978,10 @@ static int canonical_position_apply(
         pvr_vertex_t *vertex, point_t *position) {
     float reciprocal_w;
 
-    if(!isfinite(attributes->position.x) ||
-       !isfinite(attributes->position.y) ||
-       !isfinite(attributes->position.z) ||
-       !isfinite(attributes->position.w) ||
+    if(!KOS_HOST_FINITE(attributes->position.x) ||
+       !KOS_HOST_FINITE(attributes->position.y) ||
+       !KOS_HOST_FINITE(attributes->position.z) ||
+       !KOS_HOST_FINITE(attributes->position.w) ||
        shz_fabsf(attributes->position.w) <= FLT_MIN) {
         errno = EDOM;
         return -1;
@@ -991,8 +991,8 @@ static int canonical_position_apply(
     position->y = attributes->position.y * reciprocal_w;
     position->z = attributes->position.z * reciprocal_w;
     position->w = 1.0f;
-    if(!isfinite(position->x) || !isfinite(position->y) ||
-       !isfinite(position->z)) {
+    if(!KOS_HOST_FINITE(position->x) || !KOS_HOST_FINITE(position->y) ||
+       !KOS_HOST_FINITE(position->z)) {
         errno = ERANGE;
         return -1;
     }
@@ -1021,7 +1021,7 @@ static int point_transform(const matrix_t *matrix, const point_t *source,
     y = transformed.y;
     z = transformed.z;
     w = transformed.w;
-    if(!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(w) ||
+    if(!KOS_HOST_FINITE(x) || !KOS_HOST_FINITE(y) || !KOS_HOST_FINITE(z) || !KOS_HOST_FINITE(w) ||
        shz_fabsf(w) <= FLT_MIN) {
         errno = EDOM;
         return -1;
@@ -1031,8 +1031,8 @@ static int point_transform(const matrix_t *matrix, const point_t *source,
     destination->y = y * w;
     destination->z = z * w;
     destination->w = 1.0f;
-    if(!isfinite(destination->x) || !isfinite(destination->y) ||
-       !isfinite(destination->z)) {
+    if(!KOS_HOST_FINITE(destination->x) || !KOS_HOST_FINITE(destination->y) ||
+       !KOS_HOST_FINITE(destination->z)) {
         errno = ERANGE;
         return -1;
     }
@@ -1045,7 +1045,7 @@ static int intensity_apply(
     float color[4];
 
     if(attributes->present & PVR_CHUNK_VERTEX_ATTR_DIFFUSE_INTENSITY) {
-        if(!isfinite(attributes->diffuse_intensity) ||
+        if(!KOS_HOST_FINITE(attributes->diffuse_intensity) ||
            attributes->diffuse_intensity < 0.0f ||
            attributes->diffuse_intensity > 1.0f) {
             errno = EDOM;
@@ -1059,7 +1059,7 @@ static int intensity_apply(
             return -1;
     }
     if(attributes->present & PVR_CHUNK_VERTEX_ATTR_SPECULAR_INTENSITY) {
-        if(!isfinite(attributes->specular_intensity) ||
+        if(!KOS_HOST_FINITE(attributes->specular_intensity) ||
            attributes->specular_intensity < 0.0f ||
            attributes->specular_intensity > 1.0f) {
             errno = EDOM;
@@ -1176,7 +1176,7 @@ static int intensity_environment(const pvr_intensity_pass_t *pass,
     if(pass) {
         vertex->u = 0.5f + (vertex->u - 0.5f) * pass->environment_u;
         vertex->v = 0.5f + (vertex->v - 0.5f) * pass->environment_v;
-        if(!isfinite(vertex->u) || !isfinite(vertex->v)) {
+        if(!KOS_HOST_FINITE(vertex->u) || !KOS_HOST_FINITE(vertex->v)) {
             errno = ERANGE;
             return -1;
         }
@@ -1312,8 +1312,8 @@ static int lit_vertex_apply(
         vertex_attributes->present &
         PVR_CHUNK_VERTEX_ATTR_SPECULAR_INTENSITY ?
         vertex_attributes->specular_intensity : 1.0f;
-    if(!isfinite(diffuse_intensity) || diffuse_intensity < 0.0f ||
-       diffuse_intensity > 1.0f || !isfinite(specular_intensity) ||
+    if(!KOS_HOST_FINITE(diffuse_intensity) || diffuse_intensity < 0.0f ||
+       diffuse_intensity > 1.0f || !KOS_HOST_FINITE(specular_intensity) ||
        specular_intensity < 0.0f ||
        specular_intensity > 1.0f) {
         errno = EDOM;
@@ -1400,13 +1400,13 @@ int pvr_chunk_render_policy_binding_prepare_cached_vertex(
         errno = EINVAL;
         return -1;
     }
-    if(!isfinite(deformation->position.x) ||
-       !isfinite(deformation->position.y) ||
-       !isfinite(deformation->position.z) ||
+    if(!KOS_HOST_FINITE(deformation->position.x) ||
+       !KOS_HOST_FINITE(deformation->position.y) ||
+       !KOS_HOST_FINITE(deformation->position.z) ||
        deformation->position.w != 1.0f ||
-       !isfinite(deformation->normal.x) ||
-       !isfinite(deformation->normal.y) ||
-       !isfinite(deformation->normal.z) ||
+       !KOS_HOST_FINITE(deformation->normal.x) ||
+       !KOS_HOST_FINITE(deformation->normal.y) ||
+       !KOS_HOST_FINITE(deformation->normal.z) ||
        deformation->normal.w != 0.0f) {
         errno = EILSEQ;
         return -1;

@@ -1,6 +1,5 @@
 #include "proxy.h"
 #include <errno.h>
-#include <math.h>
 #include <stdbool.h>
 
 struct face {
@@ -18,7 +17,7 @@ static void triangle(proxy_volume_t *out, unsigned a, unsigned b, unsigned c) {
 
 int proxy_extrude(proxy_volume_t *out, size_t capacity, float front_z,
                   shz_vec3_t light, float length) {
-    if(!out || !isfinite(front_z) || !(length > 0 && isfinite(length)) ||
+    if(!out || !(length > 0) ||
        !(shz_fabsf(shz_vec3_magnitude_sqr(light) - 1.0f) <= .001f)) {
         errno = EINVAL;
         return -1;
@@ -37,8 +36,7 @@ int proxy_extrude(proxy_volume_t *out, size_t capacity, float front_z,
         volume.points[i].z += front_z;
         volume.points[i+8] = shz_vec3_add(volume.points[i], away);
         shz_vec3_t near = volume.points[i], far = volume.points[i+8];
-        if(!isfinite(far.x) || !isfinite(far.y) || !isfinite(far.z) ||
-           (light.x != 0 && near.x == far.x) ||
+        if((light.x != 0 && near.x == far.x) ||
            (light.y != 0 && near.y == far.y) ||
            (light.z != 0 && near.z == far.z)) {
             errno = ERANGE;

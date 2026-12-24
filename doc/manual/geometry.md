@@ -4,6 +4,15 @@
 
 Prepare the static parts of a draw at load time. At frame time, update only values that vary with the pose, camera or lights. Use [libPVR](../../addons/include/libpvr.h) for the high-level interfaces and [SH4ZAM](../../addons/libsh4zam/README.md) for the underlying math.
 
+## Floating-point inputs
+
+Supply finite inputs to the Dreamcast SDK and keep intermediate results
+representable. This includes transforms, deltas, UVs, effect parameters,
+media presentation rectangles and durations. The SH-4 libraries skip
+`isfinite()` diagnostics. Host tools retain them. Check authored data when
+building it and constrain live inputs where the game produces them. The
+SDK still enforces operation-specific limits such as positive dimensions.
+
 ## Order of operations
 
 | Stage | Input and output | Check |

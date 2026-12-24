@@ -12,7 +12,6 @@
 #include <assert.h>
 #include <errno.h>
 #include <float.h>
-#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -986,7 +985,7 @@ int pvr_scene_set_background_texture(const pvr_poly_cxt_t *ctx,
     pvr_poly_hdr_t header __attribute__((aligned(32)));
     if(output_editable() < 0)
         return -1;
-    if(!ctx || !vertices || !isfinite(depth) || depth <= 0 ||
+    if(!ctx || !vertices || depth <= 0 ||
        ctx->list_type != PVR_LIST_OP_POLY || !ctx->txr.enable ||
        ctx->fmt.modifier || ctx->fmt.uv || ctx->fmt.color != PVR_CLRFMT_ARGBPACKED ||
        ctx->txr.width < 8 || ctx->txr.width > 1024 ||
@@ -1001,8 +1000,7 @@ int pvr_scene_set_background_texture(const pvr_poly_cxt_t *ctx,
     }
     for(unsigned i = 0; i < 3; ++i) {
         const pvr_vertex_t *v = vertices + i;
-        if(!isfinite(v->x) || !isfinite(v->y) || !isfinite(v->z) ||
-           v->z <= 0 || !isfinite(v->u) || !isfinite(v->v)) {
+        if(v->z <= 0) {
             errno = EINVAL;
             return -1;
         }
@@ -1044,7 +1042,7 @@ int pvr_scene_set_background_plane(const pvr_background_plane_t *plane) {
         return -1;
     }
 
-    if(!isfinite(plane->depth) || plane->depth <= 0.0f) {
+    if(plane->depth <= 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -1052,9 +1050,7 @@ int pvr_scene_set_background_plane(const pvr_background_plane_t *plane) {
     for(i = 0; i < 3; ++i) {
         const pvr_background_vertex_t *vertex = &plane->vertices[i];
 
-        if(!isfinite(vertex->x) || !isfinite(vertex->y) ||
-                !isfinite(vertex->z) || vertex->z <= 0.0f ||
-                (vertex->color & 0xff000000u)) {
+        if(vertex->z <= 0.0f || (vertex->color & 0xff000000u)) {
             errno = EINVAL;
             return -1;
         }

@@ -5,7 +5,7 @@
 #define PVR_CHUNK_LAYER_INTERNAL_H
 #include <dc/pvr_chunk_layer.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 
 /* Shared by runtime preparation and the pointer-free section codec. Sampler
    fields use their hardware encodings (filter 0..1, flip/clamp 0..3, bias 1..15),
@@ -27,7 +27,7 @@ static inline int material_layer_valid(const pvr_chunk_material_layer_t *layer) 
     }
     for(size_t row = 0; row < 2; ++row) {
         for(size_t column = 0; column < 3; ++column) {
-            if(!isfinite(layer->uv[row][column])) {
+            if(!KOS_HOST_FINITE(layer->uv[row][column])) {
                 errno = EDOM;
                 return -1;
             }

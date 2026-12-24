@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_model.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -331,7 +331,7 @@ static int validate_floats(const uint32_t *data, size_t count,
         return 0;
     for(i = 0; i < count; ++i) {
         for(component = 0; component < number; ++component) {
-            if(!isfinite(word_float(data[i * stride + first + component]))) {
+            if(!KOS_HOST_FINITE(word_float(data[i * stride + first + component]))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -607,7 +607,7 @@ static int validate_strip_attributes(uint8_t type, const uint16_t *words) {
             uint32_t encoded = (uint32_t)words[1u + set * 2u] |
                                (uint32_t)words[2u + set * 2u] << 16;
 
-            if(!isfinite(word_float(encoded))) {
+            if(!KOS_HOST_FINITE(word_float(encoded))) {
                 errno = EILSEQ;
                 return -1;
             }
@@ -843,8 +843,8 @@ int pvr_chunk_model_validate(const pvr_chunk_model_t *model,
         return -1;
     }
 
-    if(!isfinite(model->center[0]) || !isfinite(model->center[1]) ||
-       !isfinite(model->center[2]) || !isfinite(model->radius) ||
+    if(!KOS_HOST_FINITE(model->center[0]) || !KOS_HOST_FINITE(model->center[1]) ||
+       !KOS_HOST_FINITE(model->center[2]) || !KOS_HOST_FINITE(model->radius) ||
        model->radius < 0.0f) {
         errno = EILSEQ;
         return -1;
@@ -1237,7 +1237,7 @@ int pvr_chunk_vertex_batch_get(const pvr_chunk_vertex_batch_t *batch,
        loop limit. */
     for(component = 0; component < 3u; ++component) {
         vertex->position[component] = word_float(words[component]);
-        if(!isfinite(vertex->position[component])) {
+        if(!KOS_HOST_FINITE(vertex->position[component])) {
             memset(vertex, 0, sizeof(*vertex));
             errno = EILSEQ;
             return -1;
@@ -1247,7 +1247,7 @@ int pvr_chunk_vertex_batch_get(const pvr_chunk_vertex_batch_t *batch,
     if(batch->type == PVR_CHUNK_VERTEX_XYZW ||
             batch->type == PVR_CHUNK_VERTEX_XYZW_NORMAL) {
         vertex->position[3] = word_float(words[3]);
-        if(!isfinite(vertex->position[3])) {
+        if(!KOS_HOST_FINITE(vertex->position[3])) {
             memset(vertex, 0, sizeof(*vertex));
             errno = EILSEQ;
             return -1;
@@ -1946,7 +1946,7 @@ static int decode_uv_float(float uv[2], const uint16_t *words) {
     uv[0] = word_float(encoded);
     encoded = (uint32_t)words[2] | (uint32_t)words[3] << 16;
     uv[1] = word_float(encoded);
-    if(!isfinite(uv[0]) || !isfinite(uv[1])) {
+    if(!KOS_HOST_FINITE(uv[0]) || !KOS_HOST_FINITE(uv[1])) {
         errno = EILSEQ;
         return -1;
     }

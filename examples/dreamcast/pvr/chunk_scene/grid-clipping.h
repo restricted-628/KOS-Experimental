@@ -175,7 +175,7 @@ static double grid_clip_area(const pvr_frustum_t *f,
    and quantized endpoint colors barycentrically, independently of clip order. */
 static int grid_clip_packet(const pvr_vertex_t *v, const pvr_frustum_t *f,
     const grid_expected_t expected[VERTICES], uint32_t base) {
-    if(require(isfinite(v->u) && isfinite(v->v) && v->u >= -0.00001f &&
+    if(require(v->u >= -0.00001f &&
                v->u <= 1.00001f && v->v >= -0.00001f && v->v <= 1.00001f) < 0)
         return -1;
     const double u = fmin(16.0, fmax(0.0, (double)v->u*16));
@@ -200,8 +200,7 @@ static int grid_clip_packet(const pvr_vertex_t *v, const pvr_frustum_t *f,
         }
     }
     const grid_clip_point_t projected = grid_clip_project(f, &p);
-    if(require(isfinite(v->x) && isfinite(v->y) && isfinite(v->z) &&
-               fabs(v->x - projected.x/projected.w) < 0.02 &&
+    if(require(fabs(v->x - projected.x/projected.w) < 0.02 &&
                fabs(v->y - projected.y/projected.w) < 0.02 &&
                fabs(v->z - 1/projected.w) < 0.0002 &&
                v->x >= f->left-0.02 && v->x <= f->right+0.02 &&

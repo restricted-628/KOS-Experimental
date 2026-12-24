@@ -23,7 +23,7 @@ static int matrices_close(const matrix_t *lhs, const matrix_t *rhs) {
         for(row = 0; row < 4; ++row) {
             float difference = (*lhs)[column][row] - (*rhs)[column][row];
 
-            if(!isfinite(difference) || fabsf(difference) >= 0.0001f)
+            if(!(fabsf(difference) < 0.0001f))
                 return 0;
         }
     }

@@ -2,14 +2,14 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_look.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 int sh4der_kos_look_prepare(sh4der_kos_look_plan_t *out,const sh4der_look_params_t *params) {
     if(!out){errno=EINVAL;return -1;}
     sh4der_look_params_t p;
     if(params)p=*params;else sh4der_look_params_default(&p);
-    if(!isfinite(p.light_s) || p.light_s<0 || p.light_s>3600 || !isfinite(p.dark_s) || p.dark_s<0 || p.dark_s>3600 ||
-       !isfinite(p.transient) || p.transient<0 || p.transient>4 || !isfinite(p.open) || p.open<0 || p.open>4 ||
-       !isfinite(p.gain_lo) || !isfinite(p.gain_hi) || p.gain_lo<.4f || p.gain_hi>2 || p.gain_lo>p.gain_hi) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(p.light_s) || p.light_s<0 || p.light_s>3600 || !KOS_HOST_FINITE(p.dark_s) || p.dark_s<0 || p.dark_s>3600 ||
+       !KOS_HOST_FINITE(p.transient) || p.transient<0 || p.transient>4 || !KOS_HOST_FINITE(p.open) || p.open<0 || p.open>4 ||
+       !KOS_HOST_FINITE(p.gain_lo) || !KOS_HOST_FINITE(p.gain_hi) || p.gain_lo<.4f || p.gain_hi>2 || p.gain_lo>p.gain_hi) {errno=EDOM;return -1;}
     sh4der_look_bins(&out->bins);out->params=p;return 0;
 }
 int sh4der_kos_look_reset(sh4der_kos_look_state_t *s,uint64_t generation) {
@@ -22,7 +22,7 @@ int sh4der_kos_look_update(const sh4der_kos_look_plan_t *p,sh4der_kos_look_state
     if(!p || !s || !grid || !history){errno=EINVAL;return -1;}
     if(count<SH4DER_KOS_FRAME_SAMPLES){errno=ENOSPC;return -1;}
     if(!source.generation || source.generation!=s->last.generation || !source.render || source.render<=s->last.render){errno=ESTALE;return -1;}
-    if(!isfinite(dt) || dt<0 || dt>60){errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(dt) || dt<0 || dt>60){errno=EDOM;return -1;}
     sh4der_kos_frame_metadata_t m;
     if(sh4der_kos_frame_history_get(history,source,&m)<0)return -1;
     if(m.gain_ln < -8 || m.gain_ln > 8){errno=EDOM;return -1;}

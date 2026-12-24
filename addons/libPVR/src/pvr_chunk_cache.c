@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_cache.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -502,7 +502,7 @@ static int finite_deformation(const pvr_deform_vertex_t *vertex) {
     size_t index;
 
     for(index = 0; index < sizeof(*vertex) / sizeof(*values); ++index) {
-        if(!isfinite(values[index])) {
+        if(!KOS_HOST_FINITE(values[index])) {
             errno = EDOM;
             return -1;
         }
@@ -523,7 +523,7 @@ static int matrix_valid(const matrix_t *matrix) {
         return -1;
     }
     for(index = 0; index < 16u; ++index) {
-        if(!isfinite(values[index])) {
+        if(!KOS_HOST_FINITE(values[index])) {
             errno = EDOM;
             return -1;
         }
@@ -578,8 +578,8 @@ static int cached_strip_bound_values_valid(
        immutable cache. Rechecking extrema here keeps emission O(strips)
        instead of defeating the culling path with an O(vertices) scan. */
     for(component = 0; component < 4u; ++component) {
-        if(!isfinite(minimum[component]) ||
-           !isfinite(maximum[component])) {
+        if(!KOS_HOST_FINITE(minimum[component]) ||
+           !KOS_HOST_FINITE(maximum[component])) {
             errno = EILSEQ;
             return -1;
         }
@@ -621,8 +621,8 @@ static int cache_valid(const pvr_chunk_model_cache_t *cache) {
     if(!cache || cache->version != PVR_CHUNK_CACHE_VERSION ||
        (cache->storage_bytes &&
         (!cache->storage || ((uintptr_t)cache->storage & 31u))) ||
-       !isfinite(cache->center[0]) || !isfinite(cache->center[1]) ||
-       !isfinite(cache->center[2]) || !isfinite(cache->radius) ||
+       !KOS_HOST_FINITE(cache->center[0]) || !KOS_HOST_FINITE(cache->center[1]) ||
+       !KOS_HOST_FINITE(cache->center[2]) || !KOS_HOST_FINITE(cache->radius) ||
        cache->radius < 0.0f) {
         errno = EINVAL;
         return -1;
@@ -1343,8 +1343,8 @@ static int two_volume_cache_valid(
 
     if(!cache || cache->version != PVR_CHUNK_CACHE_VERSION ||
        !cache->storage || ((uintptr_t)cache->storage & 31u) ||
-       !isfinite(cache->center[0]) || !isfinite(cache->center[1]) ||
-       !isfinite(cache->center[2]) || !isfinite(cache->radius) ||
+       !KOS_HOST_FINITE(cache->center[0]) || !KOS_HOST_FINITE(cache->center[1]) ||
+       !KOS_HOST_FINITE(cache->center[2]) || !KOS_HOST_FINITE(cache->radius) ||
        cache->radius < 0.0f) {
         errno = EINVAL;
         return -1;
@@ -2078,8 +2078,8 @@ static int modifier_cache_valid(const pvr_chunk_modifier_cache_t *cache) {
 
     if(!cache || cache->version != PVR_CHUNK_CACHE_VERSION ||
        !cache->storage || ((uintptr_t)cache->storage & 31u) ||
-       !isfinite(cache->center[0]) || !isfinite(cache->center[1]) ||
-       !isfinite(cache->center[2]) || !isfinite(cache->radius) ||
+       !KOS_HOST_FINITE(cache->center[0]) || !KOS_HOST_FINITE(cache->center[1]) ||
+       !KOS_HOST_FINITE(cache->center[2]) || !KOS_HOST_FINITE(cache->radius) ||
        cache->radius < 0.0f) {
         errno = EINVAL;
         return -1;

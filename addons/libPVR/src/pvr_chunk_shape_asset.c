@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_shape_asset.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -89,12 +89,12 @@ static void decode_delta(const uint8_t *record,
 }
 
 static int finite_delta(const pvr_chunk_shape_delta_t *delta) {
-    return !delta->reserved && isfinite(delta->delta.position.x) &&
-           isfinite(delta->delta.position.y) &&
-           isfinite(delta->delta.position.z) &&
-           isfinite(delta->delta.normal.x) &&
-           isfinite(delta->delta.normal.y) &&
-           isfinite(delta->delta.normal.z);
+    return !delta->reserved && KOS_HOST_FINITE(delta->delta.position.x) &&
+           KOS_HOST_FINITE(delta->delta.position.y) &&
+           KOS_HOST_FINITE(delta->delta.position.z) &&
+           KOS_HOST_FINITE(delta->delta.normal.x) &&
+           KOS_HOST_FINITE(delta->delta.normal.y) &&
+           KOS_HOST_FINITE(delta->delta.normal.z);
 }
 
 int pvr_chunk_shape_section_open(

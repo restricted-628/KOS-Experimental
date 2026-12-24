@@ -10,7 +10,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -30,7 +30,7 @@ static int matrix_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -42,7 +42,7 @@ static int vec3_normalize(vec3_t *vector) {
     shz_vec3_t input = shz_vec3_init(vector->x, vector->y, vector->z);
     float length_squared = shz_vec3_dot(input, input);
 
-    if(!isfinite(length_squared)) {
+    if(!KOS_HOST_FINITE(length_squared)) {
         errno = ERANGE;
         return -1;
     }
@@ -56,8 +56,8 @@ static int vec3_normalize(vec3_t *vector) {
         shz_vec3_t normalized = shz_vec3_scale(input,
             shz_inv_sqrtf_fsrra(length_squared));
 
-        if(!isfinite(normalized.x) || !isfinite(normalized.y) ||
-           !isfinite(normalized.z)) {
+        if(!KOS_HOST_FINITE(normalized.x) || !KOS_HOST_FINITE(normalized.y) ||
+           !KOS_HOST_FINITE(normalized.z)) {
             errno = ERANGE;
             return -1;
         }
@@ -94,9 +94,9 @@ int mat_perspective_build(matrix_t *out,
         return -1;
     }
 
-    if(!isfinite(desc->x_center) || !isfinite(desc->y_center) ||
-       !isfinite(desc->cot_half_fov) || !isfinite(desc->z_near) ||
-       !isfinite(desc->z_far) || desc->y_center <= 0.0f ||
+    if(!KOS_HOST_FINITE(desc->x_center) || !KOS_HOST_FINITE(desc->y_center) ||
+       !KOS_HOST_FINITE(desc->cot_half_fov) || !KOS_HOST_FINITE(desc->z_near) ||
+       !KOS_HOST_FINITE(desc->z_far) || desc->y_center <= 0.0f ||
        desc->cot_half_fov <= 0.0f ||
        desc->z_near <= 0.0f || desc->z_far <= desc->z_near) {
         errno = EDOM;
@@ -187,11 +187,11 @@ int mat_lookat_build(matrix_t *out, const mat_lookat_desc_t *desc) {
         return -1;
     }
 
-    if(!isfinite(desc->eye.x) || !isfinite(desc->eye.y) ||
-       !isfinite(desc->eye.z) || !isfinite(desc->center.x) ||
-       !isfinite(desc->center.y) || !isfinite(desc->center.z) ||
-       !isfinite(desc->up.x) || !isfinite(desc->up.y) ||
-       !isfinite(desc->up.z)) {
+    if(!KOS_HOST_FINITE(desc->eye.x) || !KOS_HOST_FINITE(desc->eye.y) ||
+       !KOS_HOST_FINITE(desc->eye.z) || !KOS_HOST_FINITE(desc->center.x) ||
+       !KOS_HOST_FINITE(desc->center.y) || !KOS_HOST_FINITE(desc->center.z) ||
+       !KOS_HOST_FINITE(desc->up.x) || !KOS_HOST_FINITE(desc->up.y) ||
+       !KOS_HOST_FINITE(desc->up.z)) {
         errno = EDOM;
         return -1;
     }
@@ -211,7 +211,7 @@ int mat_lookat_build(matrix_t *out, const mat_lookat_desc_t *desc) {
         return -1;
 
     up = vec3_cross(&side, &forward);
-    if(!isfinite(up.x) || !isfinite(up.y) || !isfinite(up.z)) {
+    if(!KOS_HOST_FINITE(up.x) || !KOS_HOST_FINITE(up.y) || !KOS_HOST_FINITE(up.z)) {
         errno = ERANGE;
         return -1;
     }

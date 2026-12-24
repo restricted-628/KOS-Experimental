@@ -6,7 +6,7 @@
 #include <dc/pvr_chunk_uv_asset.h>
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 
 _Static_assert(sizeof(float) == 4, "UVST requires 32-bit floats");
@@ -106,7 +106,7 @@ int pvr_chunk_uv_section_write(const pvr_chunk_uv_asset_source_t *sources,
             return -1;
         }
         for(size_t v = 0; v < sources[i].uv_count; ++v) {
-            if(!isfinite(sources[i].uv[v].u) || !isfinite(sources[i].uv[v].v))
+            if(!KOS_HOST_FINITE(sources[i].uv[v].u) || !KOS_HOST_FINITE(sources[i].uv[v].v))
                 return invalid();
         }
     }
@@ -188,8 +188,8 @@ int pvr_chunk_uv_section_open(const void *data, size_t size,
     }
     const uint8_t *coordinates = p + 40 + sources * 16 + bindings * 8;
     for(size_t i = 0; KOS_ASSET_CHECKS && i < uvs; ++i) {
-        if(!isfinite(get_float(coordinates + i * 8)) ||
-           !isfinite(get_float(coordinates + i * 8 + 4)))
+        if(!KOS_HOST_FINITE(get_float(coordinates + i * 8)) ||
+           !KOS_HOST_FINITE(get_float(coordinates + i * 8 + 4)))
             return invalid();
     }
     *view = (pvr_chunk_uv_section_view_t){data, size, sources, bindings, uvs};

@@ -1,7 +1,7 @@
 #include <sh4der_kos_spotlight.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 
 int sh4der_kos_spotlight_prepare(sh4der_kos_spotlight_plan_t *out,
@@ -13,14 +13,14 @@ int sh4der_kos_spotlight_prepare(sh4der_kos_spotlight_plan_t *out,
 
     const float radius_squared = light->radius * light->radius;
     const float axis_squared = shz_vec3_dot(light->axis, light->axis);
-    if(!isfinite(light->position.x) || !isfinite(light->position.y) ||
-       !isfinite(light->position.z) ||
+    if(!KOS_HOST_FINITE(light->position.x) || !KOS_HOST_FINITE(light->position.y) ||
+       !KOS_HOST_FINITE(light->position.z) ||
        !(shz_fabsf(axis_squared - 1.0f) <= 0.001f) ||
        !(light->cutoff_cos >= 0 && light->cutoff_cos < 1) ||
-       !(light->radius > 0 && radius_squared > 0 && isfinite(radius_squared)) ||
-       !(light->constant > 0 && isfinite(light->constant)) ||
-       !(light->linear >= 0 && isfinite(light->linear)) ||
-       !(light->quadratic >= 0 && isfinite(light->quadratic))) {
+       !(light->radius > 0 && radius_squared > 0 && KOS_HOST_FINITE(radius_squared)) ||
+       !(light->constant > 0 && KOS_HOST_FINITE(light->constant)) ||
+       !(light->linear >= 0 && KOS_HOST_FINITE(light->linear)) ||
+       !(light->quadratic >= 0 && KOS_HOST_FINITE(light->quadratic))) {
         errno = EDOM;
         return -1;
     }

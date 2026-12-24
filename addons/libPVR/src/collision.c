@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -22,17 +22,17 @@ typedef struct xyz {
 } xyz_t;
 
 static int finite_xyz(const point_t *point) {
-    return point && isfinite(point->x) && isfinite(point->y) &&
-           isfinite(point->z);
+    return point && KOS_HOST_FINITE(point->x) && KOS_HOST_FINITE(point->y) &&
+           KOS_HOST_FINITE(point->z);
 }
 
 static int finite_vector(const vector_t *vector) {
-    return vector && isfinite(vector->x) && isfinite(vector->y) &&
-           isfinite(vector->z);
+    return vector && KOS_HOST_FINITE(vector->x) && KOS_HOST_FINITE(vector->y) &&
+           KOS_HOST_FINITE(vector->z);
 }
 
 static int finite_radius(float radius) {
-    return isfinite(radius) && radius >= 0.0f;
+    return KOS_HOST_FINITE(radius) && radius >= 0.0f;
 }
 
 static float largest_extent(const collision_obb_t *box) {
@@ -82,7 +82,7 @@ static float clamp01(float value) {
 }
 
 static int difference_valid(xyz_t value) {
-    return isfinite(value.x) && isfinite(value.y) && isfinite(value.z);
+    return KOS_HOST_FINITE(value.x) && KOS_HOST_FINITE(value.y) && KOS_HOST_FINITE(value.z);
 }
 
 static int segment_valid(const collision_segment_t *segment) {
@@ -125,7 +125,7 @@ static int unit_xyz(xyz_t input, xyz_t *output) {
     input.y /= scale;
     input.z /= scale;
     length_squared = magnitude_squared(input);
-    if(!isfinite(length_squared) || length_squared <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN) {
         errno = ERANGE;
         return -1;
     }
@@ -172,7 +172,7 @@ static int triangle_basis(const collision_triangle_t *triangle, xyz_t *first,
     *second = scaled_subtract(&triangle->third, &triangle->first, scale);
     *normal = cross(*first, *second);
     normal_length = magnitude_squared(*normal);
-    if(!isfinite(normal_length) || normal_length <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(normal_length) || normal_length <= FLT_MIN) {
         errno = EDOM;
         return -1;
     }
@@ -200,7 +200,7 @@ static int obb_valid(const collision_obb_t *box) {
         axes[i] = (xyz_t){ box->axes[i].x, box->axes[i].y,
                            box->axes[i].z };
         length = magnitude_squared(axes[i]);
-        if(!isfinite(length) ||
+        if(!KOS_HOST_FINITE(length) ||
            shz_fabsf(length - 1.0f) > 64.0f * FLT_EPSILON)
             return 0;
     }
@@ -303,7 +303,7 @@ static int point_segment_parameter(const point_t *point,
     xyz_t from_start = scaled_subtract(point, &segment->start, scale);
     float denominator = magnitude_squared(direction);
 
-    if(!isfinite(denominator) || denominator < 0.0f) {
+    if(!KOS_HOST_FINITE(denominator) || denominator < 0.0f) {
         errno = ERANGE;
         return -1;
     }
@@ -312,7 +312,7 @@ static int point_segment_parameter(const point_t *point,
     else {
         float numerator = dot(from_start, direction);
 
-        if(!isfinite(numerator)) {
+        if(!KOS_HOST_FINITE(numerator)) {
             errno = ERANGE;
             return -1;
         }
@@ -339,9 +339,9 @@ static int segment_parameters(const collision_segment_t *first,
     float first_parameter;
     float second_parameter;
 
-    if(!isfinite(first_length) || !isfinite(second_length) ||
-       !isfinite(relation) || !isfinite(first_projection) ||
-       !isfinite(second_projection) || first_length < 0.0f ||
+    if(!KOS_HOST_FINITE(first_length) || !KOS_HOST_FINITE(second_length) ||
+       !KOS_HOST_FINITE(relation) || !KOS_HOST_FINITE(first_projection) ||
+       !KOS_HOST_FINITE(second_projection) || first_length < 0.0f ||
        second_length < 0.0f) {
         errno = ERANGE;
         return -1;
@@ -365,7 +365,7 @@ static int segment_parameters(const collision_segment_t *first,
         float denominator = first_length * second_length -
                             relation * relation;
 
-        if(!isfinite(denominator)) {
+        if(!KOS_HOST_FINITE(denominator)) {
             errno = ERANGE;
             return -1;
         }
@@ -404,7 +404,7 @@ static int squared_distance(const point_t *first, const point_t *second,
         return -1;
     }
     distance = magnitude_squared(delta);
-    if(!isfinite(distance) || distance < 0.0f) {
+    if(!KOS_HOST_FINITE(distance) || distance < 0.0f) {
         errno = ERANGE;
         return -1;
     }
@@ -477,7 +477,7 @@ int collision_plane_from_points(const point_t *first, const point_t *second,
     normal.z = first_edge.x * second_edge.y -
                first_edge.y * second_edge.x;
     length_squared = magnitude_squared(normal);
-    if(!isfinite(length_squared) || length_squared <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN) {
         errno = ERANGE;
         return -1;
     }
@@ -489,7 +489,7 @@ int collision_plane_from_points(const point_t *first, const point_t *second,
     plane.normal = (vector_t){ normal.x, normal.y, normal.z, 0.0f };
     plane.offset = -(normal.x * first->x + normal.y * first->y +
                      normal.z * first->z);
-    if(!isfinite(plane.offset)) {
+    if(!KOS_HOST_FINITE(plane.offset)) {
         errno = ERANGE;
         return -1;
     }
@@ -553,13 +553,13 @@ int collision_point_plane_project(const point_t *point,
     float normal_length;
 
     if(!output || !finite_xyz(point) || !plane ||
-       !finite_xyz(&plane->normal) || !isfinite(plane->offset)) {
+       !finite_xyz(&plane->normal) || !KOS_HOST_FINITE(plane->offset)) {
         errno = EINVAL;
         return -1;
     }
     normal = (xyz_t){ plane->normal.x, plane->normal.y, plane->normal.z };
     normal_length = magnitude_squared(normal);
-    if(!isfinite(normal_length) ||
+    if(!KOS_HOST_FINITE(normal_length) ||
        shz_fabsf(normal_length - 1.0f) > 32.0f * FLT_EPSILON) {
         errno = EDOM;
         return -1;
@@ -573,7 +573,7 @@ int collision_point_plane_project(const point_t *point,
         point->z - normal.z * result.signed_distance,
         1.0f
     };
-    if(!isfinite(result.signed_distance) || !finite_xyz(&result.point)) {
+    if(!KOS_HOST_FINITE(result.signed_distance) || !finite_xyz(&result.point)) {
         errno = ERANGE;
         return -1;
     }
@@ -623,8 +623,8 @@ int collision_point_triangle_closest(
     d4 = dot(ac, bp);
     d5 = dot(ab, cp);
     d6 = dot(ac, cp);
-    if(!isfinite(d1) || !isfinite(d2) || !isfinite(d3) || !isfinite(d4) ||
-       !isfinite(d5) || !isfinite(d6)) {
+    if(!KOS_HOST_FINITE(d1) || !KOS_HOST_FINITE(d2) || !KOS_HOST_FINITE(d3) || !KOS_HOST_FINITE(d4) ||
+       !KOS_HOST_FINITE(d5) || !KOS_HOST_FINITE(d6)) {
         errno = ERANGE;
         return -1;
     }
@@ -645,7 +645,7 @@ int collision_point_triangle_closest(
             float denominator = d1 - d3;
             float weight;
 
-            if(denominator <= 0.0f || !isfinite(denominator)) {
+            if(denominator <= 0.0f || !KOS_HOST_FINITE(denominator)) {
                 errno = ERANGE;
                 return -1;
             }
@@ -665,7 +665,7 @@ int collision_point_triangle_closest(
                 float denominator = d2 - d6;
                 float weight;
 
-                if(denominator <= 0.0f || !isfinite(denominator)) {
+                if(denominator <= 0.0f || !KOS_HOST_FINITE(denominator)) {
                     errno = ERANGE;
                     return -1;
                 }
@@ -682,7 +682,7 @@ int collision_point_triangle_closest(
                     float denominator = first + second;
                     float weight;
 
-                    if(denominator <= 0.0f || !isfinite(denominator)) {
+                    if(denominator <= 0.0f || !KOS_HOST_FINITE(denominator)) {
                         errno = ERANGE;
                         return -1;
                     }
@@ -695,7 +695,7 @@ int collision_point_triangle_closest(
                     float denominator = va + vb + vc;
                     float inverse;
 
-                    if(denominator <= 0.0f || !isfinite(denominator)) {
+                    if(denominator <= 0.0f || !KOS_HOST_FINITE(denominator)) {
                         errno = ERANGE;
                         return -1;
                     }
@@ -762,7 +762,7 @@ int collision_ray_intersects_triangle(
     limit = 64.0f * FLT_EPSILON *
             shz_sqrtf(magnitude_squared(first_edge) *
                   magnitude_squared(second_edge));
-    if(!isfinite(determinant) || !isfinite(limit)) {
+    if(!KOS_HOST_FINITE(determinant) || !KOS_HOST_FINITE(limit)) {
         errno = ERANGE;
         return -1;
     }
@@ -771,7 +771,7 @@ int collision_ray_intersects_triangle(
 
     inverse = 1.0f / determinant;
     second_weight = dot(origin_delta, direction_cross) * inverse;
-    if(!isfinite(second_weight)) {
+    if(!KOS_HOST_FINITE(second_weight)) {
         errno = ERANGE;
         return -1;
     }
@@ -781,7 +781,7 @@ int collision_ray_intersects_triangle(
 
     origin_cross = cross(origin_delta, first_edge);
     third_weight = dot(direction, origin_cross) * inverse;
-    if(!isfinite(third_weight)) {
+    if(!KOS_HOST_FINITE(third_weight)) {
         errno = ERANGE;
         return -1;
     }
@@ -790,7 +790,7 @@ int collision_ray_intersects_triangle(
         return 0;
 
     scaled_distance = dot(second_edge, origin_cross) * inverse;
-    if(!isfinite(scaled_distance)) {
+    if(!KOS_HOST_FINITE(scaled_distance)) {
         errno = ERANGE;
         return -1;
     }
@@ -808,7 +808,7 @@ int collision_ray_intersects_triangle(
     result.second_weight = second_weight;
     result.third_weight = third_weight;
     result.distance = shz_fmaxf(0.0f, scaled_distance) * scale;
-    if(!isfinite(result.distance) || unit_xyz(normal, &normal) < 0) {
+    if(!KOS_HOST_FINITE(result.distance) || unit_xyz(normal, &normal) < 0) {
         errno = ERANGE;
         return -1;
     }
@@ -866,7 +866,7 @@ int collision_ray_intersects_obb(const collision_ray_t *ray,
         float slope = dot(direction, axis);
         float extent = obb_extent(box, i) / scale;
 
-        if(!isfinite(origin) || !isfinite(slope) || !isfinite(extent)) {
+        if(!KOS_HOST_FINITE(origin) || !KOS_HOST_FINITE(slope) || !KOS_HOST_FINITE(extent)) {
             errno = ERANGE;
             return -1;
         }
@@ -893,7 +893,7 @@ int collision_ray_intersects_obb(const collision_ray_t *ray,
         return 0;
     result.entry_distance = entry * scale;
     result.exit_distance = exit * scale;
-    if(!isfinite(result.entry_distance) || !isfinite(result.exit_distance)) {
+    if(!KOS_HOST_FINITE(result.entry_distance) || !KOS_HOST_FINITE(result.exit_distance)) {
         errno = ERANGE;
         return -1;
     }
@@ -1045,7 +1045,7 @@ int collision_obb_intersects_sphere(const collision_obb_t *box,
         squared_distance += excess * excess;
     }
     radius = sphere->radius / scale;
-    if(!isfinite(squared_distance) || !isfinite(radius)) {
+    if(!KOS_HOST_FINITE(squared_distance) || !KOS_HOST_FINITE(radius)) {
         errno = ERANGE;
         return -1;
     }
@@ -1229,7 +1229,7 @@ int collision_obb_bounds(const collision_obb_t *box,
                    (obb_extent(box, axis) / scale);
         }
         extent[component] = sum * scale;
-        if(!isfinite(extent[component])) {
+        if(!KOS_HOST_FINITE(extent[component])) {
             errno = ERANGE;
             return -1;
         }
@@ -1520,7 +1520,7 @@ int collision_hexahedron_intersects_capsule(const collision_hexahedron_t *box,
         if(unit_xyz(cross(u, v), &n) < 0)
             return -1;
         tolerance = 32 * FLT_EPSILON * shz_sqrtf(magnitude_squared(v));
-        if(!isfinite(tolerance) ||
+        if(!KOS_HOST_FINITE(tolerance) ||
            shz_fabsf(dot(n, subtract(p + f[3], base))) > tolerance)
             goto invalid;
         sign = dot(n, subtract(p + faces[i ^ 1][0], base)) > 0 ? -1 : 1;
@@ -1535,7 +1535,7 @@ int collision_hexahedron_intersects_capsule(const collision_hexahedron_t *box,
         /* Clip the center segment against the solid for interior crossings. */
         a = sign * dot(n, subtract(&capsule->start, base));
         b = sign * dot(n, subtract(&capsule->end, base));
-        if(!isfinite(a) || !isfinite(b) || !isfinite(a - b)) {
+        if(!KOS_HOST_FINITE(a) || !KOS_HOST_FINITE(b) || !KOS_HOST_FINITE(a - b)) {
             errno = ERANGE;
             return -1;
         }

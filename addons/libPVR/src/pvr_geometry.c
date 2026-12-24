@@ -11,7 +11,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
@@ -46,7 +46,7 @@ static int matrix_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -83,7 +83,7 @@ static int project_position(const matrix_t *matrix, float x, float y, float z,
     float tw;
     float reciprocal_w;
 
-    if(!isfinite(x) || !isfinite(y) || !isfinite(z)) {
+    if(!KOS_HOST_FINITE(x) || !KOS_HOST_FINITE(y) || !KOS_HOST_FINITE(z)) {
         errno = EDOM;
         return -1;
     }
@@ -96,7 +96,7 @@ static int project_position(const matrix_t *matrix, float x, float y, float z,
         ty = transformed.y;
         tw = transformed.w;
     }
-    if(!isfinite(tx) || !isfinite(ty) || !isfinite(tw)) {
+    if(!KOS_HOST_FINITE(tx) || !KOS_HOST_FINITE(ty) || !KOS_HOST_FINITE(tw)) {
         errno = ERANGE;
         return -1;
     }
@@ -108,7 +108,7 @@ static int project_position(const matrix_t *matrix, float x, float y, float z,
     *screen_x = tx * reciprocal_w;
     *screen_y = ty * reciprocal_w;
     *depth = reciprocal_w;
-    if(!isfinite(*screen_x) || !isfinite(*screen_y) || !isfinite(*depth)) {
+    if(!KOS_HOST_FINITE(*screen_x) || !KOS_HOST_FINITE(*screen_y) || !KOS_HOST_FINITE(*depth)) {
         errno = ERANGE;
         return -1;
     }
@@ -298,8 +298,8 @@ int pvr_geometry_project_vertices(
             memcpy(&fourth_x, packet_bytes + 40u, sizeof(fourth_x));
             memcpy(&fourth_y, packet_bytes + 44u, sizeof(fourth_y));
             fourth_z = source_z[0] + source_z[2] - source_z[1];
-            if(!isfinite(fourth_x) || !isfinite(fourth_y) ||
-               !isfinite(fourth_z)) {
+            if(!KOS_HOST_FINITE(fourth_x) || !KOS_HOST_FINITE(fourth_y) ||
+               !KOS_HOST_FINITE(fourth_z)) {
                 errno = EDOM;
                 goto fail;
             }
@@ -401,7 +401,7 @@ int pvr_geometry_expand_line(
     if(result)
         *result = progress;
     if(!output || !endpoints || ((uintptr_t)output & 31u) ||
-       ((uintptr_t)endpoints & 31u) || !isfinite(width) || width <= 0.0f) {
+       ((uintptr_t)endpoints & 31u) || !KOS_HOST_FINITE(width) || width <= 0.0f) {
         errno = EINVAL;
         return -1;
     }
@@ -416,11 +416,11 @@ int pvr_geometry_expand_line(
             errno = EILSEQ;
             return -1;
         }
-        if(!isfinite(endpoints[index].x) ||
-           !isfinite(endpoints[index].y) ||
-           !isfinite(endpoints[index].z) || endpoints[index].z <= 0.0f ||
-           !isfinite(endpoints[index].u) ||
-           !isfinite(endpoints[index].v)) {
+        if(!KOS_HOST_FINITE(endpoints[index].x) ||
+           !KOS_HOST_FINITE(endpoints[index].y) ||
+           !KOS_HOST_FINITE(endpoints[index].z) || endpoints[index].z <= 0.0f ||
+           !KOS_HOST_FINITE(endpoints[index].u) ||
+           !KOS_HOST_FINITE(endpoints[index].v)) {
             errno = EDOM;
             return -1;
         }
@@ -429,7 +429,7 @@ int pvr_geometry_expand_line(
     dx = endpoints[1].x - endpoints[0].x;
     dy = endpoints[1].y - endpoints[0].y;
     length_squared = dx * dx + dy * dy;
-    if(!isfinite(length_squared)) {
+    if(!KOS_HOST_FINITE(length_squared)) {
         errno = ERANGE;
         return -1;
     }
@@ -442,7 +442,7 @@ int pvr_geometry_expand_line(
     scale = inverse_length * width * 0.5f;
     nx = -dy * scale;
     ny = dx * scale;
-    if(!isfinite(nx) || !isfinite(ny)) {
+    if(!KOS_HOST_FINITE(nx) || !KOS_HOST_FINITE(ny)) {
         errno = ERANGE;
         return -1;
     }
@@ -462,7 +462,7 @@ int pvr_geometry_expand_line(
     for(index = 0; index < PVR_GEOMETRY_LINE_VERTICES; ++index) {
         staged[index].flags = index + 1u == PVR_GEOMETRY_LINE_VERTICES ?
                               PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-        if(!isfinite(staged[index].x) || !isfinite(staged[index].y)) {
+        if(!KOS_HOST_FINITE(staged[index].x) || !KOS_HOST_FINITE(staged[index].y)) {
             errno = ERANGE;
             return -1;
         }
@@ -836,7 +836,7 @@ int pvr_fade_emit(const pvr_fade_t *fade, pvr_geometry_sink_t *sink,
                   float width, float height, float depth) {
     alignas(32) pvr_vertex_t vertices[4] = {0};
     if(!fade || !sink || fade->elapsed > fade->duration ||
-       !isfinite(width) || !isfinite(height) || !isfinite(depth) ||
+       !KOS_HOST_FINITE(width) || !KOS_HOST_FINITE(height) || !KOS_HOST_FINITE(depth) ||
        width <= 0 || height <= 0 || depth <= 0) {
         errno = EINVAL;
         return -1;

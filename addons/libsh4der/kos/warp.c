@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_warp.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <sh4zam/shz_scalar.h>
 #include <string.h>
 
@@ -17,30 +17,30 @@ int sh4der_kos_warp_grid_prepare(sh4der_kos_warp_grid_t *out, unsigned nx, unsig
 }
 static int admit(const sh4der_kos_image_t *image, const float rect[4], float z, const void *out) {
     if(!image || !image->surface || !rect || !out || ((uintptr_t)out&31u)) { errno=EINVAL;return -1; }
-    for(unsigned i=0;i<4;++i) if(!isfinite(rect[i])) { errno=EDOM;return -1; }
-    if(!isfinite(z) || z<=0 || rect[2]<=0 || rect[3]<=0 ||
-       !isfinite(rect[0]+rect[2]) || !isfinite(rect[1]+rect[3])) { errno=EDOM;return -1; }
+    for(unsigned i=0;i<4;++i) if(!KOS_HOST_FINITE(rect[i])) { errno=EDOM;return -1; }
+    if(!KOS_HOST_FINITE(z) || z<=0 || rect[2]<=0 || rect[3]<=0 ||
+       !KOS_HOST_FINITE(rect[0]+rect[2]) || !KOS_HOST_FINITE(rect[1]+rect[3])) { errno=EDOM;return -1; }
     return 0;
 }
 static int sources(const sh4der_warp_frame_t *f) {
     if(!f || f->n>SH4DER_WARP_SOURCES) { errno=EINVAL;return -1; }
     for(unsigned i=0;i<f->n;++i) {
         const sh4der_warp_src_t *s=&f->src[i];
-        if(s->kind>SH4DER_WARP_WOBBLE || !isfinite(s->age) || s->age<0 ||
-           !isfinite(s->strength) || s->strength<0 || s->strength>1) { errno=EDOM;return -1; }
+        if(s->kind>SH4DER_WARP_WOBBLE || !KOS_HOST_FINITE(s->age) || s->age<0 ||
+           !KOS_HOST_FINITE(s->strength) || s->strength<0 || s->strength>1) { errno=EDOM;return -1; }
         if(s->kind==SH4DER_WARP_RING) {
-            if(!isfinite(s->cx) || !isfinite(s->cy)) { errno=EDOM;return -1; }
+            if(!KOS_HOST_FINITE(s->cx) || !KOS_HOST_FINITE(s->cy)) { errno=EDOM;return -1; }
             float dx=shz_fabsf(s->cx)+320,dy=shz_fabsf(s->cy)+240;
-            if(!isfinite(dx*dx+dy*dy) || !isfinite(s->age*SH4DER_WARP_RING_SPEED)) { errno=ERANGE;return -1; }
+            if(!KOS_HOST_FINITE(dx*dx+dy*dy) || !KOS_HOST_FINITE(s->age*SH4DER_WARP_RING_SPEED)) { errno=ERANGE;return -1; }
         } else {
             float phase;
             if(s->kind==SH4DER_WARP_HAZE) {
-                if(!isfinite(s->x0) || !isfinite(s->y0) || !isfinite(s->x1) ||
-                   !isfinite(s->y1) || s->x1<=s->x0 || s->y1<=s->y0) { errno=EDOM;return -1; }
+                if(!KOS_HOST_FINITE(s->x0) || !KOS_HOST_FINITE(s->y0) || !KOS_HOST_FINITE(s->x1) ||
+                   !KOS_HOST_FINITE(s->y1) || s->x1<=s->x0 || s->y1<=s->y0) { errno=EDOM;return -1; }
                 phase=(240+SH4DER_WARP_HAZE_RISE*s->age)*(1.0f/SH4DER_WARP_HAZE_PERIOD);
             } else phase=240.0f/SH4DER_WARP_WOBBLE_PERIOD+s->age*(1.0f/SH4DER_WARP_WOBBLE_TURN);
             /* shz_fractf reaches signed int32 truncation; keep a wide margin. */
-            if(!isfinite(phase) || phase>1073741824.0f) { errno=ERANGE;return -1; }
+            if(!KOS_HOST_FINITE(phase) || phase>1073741824.0f) { errno=ERANGE;return -1; }
         }
     }
     return 0;
@@ -83,16 +83,16 @@ int sh4der_kos_warp_blur(const sh4der_kos_image_t *image,
     float z, float z_step, sh4der_kos_screen_packet_t *out, size_t capacity) {
     if(admit(image,rect,z,out)<0) return -1;
     if(!center || !copies || copies>SH4DER_WARP_BLUR_COPIES) { errno=EINVAL;return -1; }
-    if(!isfinite(center[0]) || !isfinite(center[1]) || center[0]<0 || center[0]>1 ||
-       center[1]<0 || center[1]>1 || !isfinite(strength) || strength<0 || strength>1 ||
-       !isfinite(z_step) || z_step<=0) { errno=EDOM;return -1; }
+    if(!KOS_HOST_FINITE(center[0]) || !KOS_HOST_FINITE(center[1]) || center[0]<0 || center[0]>1 ||
+       center[1]<0 || center[1]>1 || !KOS_HOST_FINITE(strength) || strength<0 || strength>1 ||
+       !KOS_HOST_FINITE(z_step) || z_step<=0) { errno=EDOM;return -1; }
     if(capacity<copies) { errno=ENOSPC;return -1; }
     sh4der_kos_screen_packet_t next[SH4DER_WARP_BLUR_COPIES];
     float last=0;
     for(unsigned i=0;i<copies;++i) {
         float scale=sh4der_warp_blur_scale(i,copies,strength), depth=z+i*z_step;
         float r[4]={rect[0]+rect[2]*center[0]*(1-scale),rect[1]+rect[3]*center[1]*(1-scale),rect[2]*scale,rect[3]*scale};
-        if(!isfinite(depth) || depth<=last) { errno=ERANGE;return -1; }
+        if(!KOS_HOST_FINITE(depth) || depth<=last) { errno=ERANGE;return -1; }
         last=depth;
         unsigned w=sh4der_warp_blur_weight(i,copies);
         if(sh4der_kos_image_quad(image,i?SH4DER_KOS_IMAGE_ADD:SH4DER_KOS_IMAGE_COPY,r,depth,

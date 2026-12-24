@@ -2,7 +2,7 @@
    Copyright (C) 2026 Joseph Black. */
 #include <sh4der_kos_visor.h>
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <string.h>
 int sh4der_kos_visor_prepare(sh4der_kos_visor_plan_t *out, int mode) {
     if(!out || ((uintptr_t)out&31u) || mode<SH4DER_VISOR_OFF || mode>=SH4DER_VISOR_MODES) {errno=EINVAL;return -1;}
@@ -30,7 +30,7 @@ int sh4der_kos_visor_packets(const sh4der_kos_visor_plan_t *p,
     float amount, uint32_t frame, const float rect[4], float z, float z_step,
     sh4der_kos_screen_packet_t *out, size_t capacity) {
     if(!p || !overlay || !out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
-    if(!isfinite(amount) || amount<0 || amount>1 || !isfinite(z_step) || z_step<=0) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(amount) || amount<0 || amount>1 || !KOS_HOST_FINITE(z_step) || z_step<=0) {errno=EDOM;return -1;}
     sh4der_kos_screen_packet_t next[SH4DER_KOS_VISOR_PACKETS];
     if(sh4der_kos_overlay_quad(overlay,SH4DER_KOS_OVERLAY_ALPHA,rect,z,0,&next[0])<0) return -1;
     if(amount==0) return 0;
@@ -65,9 +65,9 @@ int sh4der_kos_visor_packets(const sh4der_kos_visor_plan_t *p,
 int sh4der_kos_visor_vignette(const sh4der_kos_visor_plan_t *p,
     float amount, const float rect[4], float z, pvr_vertex_t *out, size_t capacity) {
     if(!p || !rect || !out || ((uintptr_t)out&31u)) {errno=EINVAL;return -1;}
-    if(!isfinite(amount) || amount<0 || amount>1 || !isfinite(z) || z<=0) {errno=EDOM;return -1;}
-    for(unsigned i=0;i<4;++i) if(!isfinite(rect[i])) {errno=EDOM;return -1;}
-    if(rect[2]<=0 || rect[3]<=0 || !isfinite(rect[0]+rect[2]) || !isfinite(rect[1]+rect[3])) {errno=EDOM;return -1;}
+    if(!KOS_HOST_FINITE(amount) || amount<0 || amount>1 || !KOS_HOST_FINITE(z) || z<=0) {errno=EDOM;return -1;}
+    for(unsigned i=0;i<4;++i) if(!KOS_HOST_FINITE(rect[i])) {errno=EDOM;return -1;}
+    if(rect[2]<=0 || rect[3]<=0 || !KOS_HOST_FINITE(rect[0]+rect[2]) || !KOS_HOST_FINITE(rect[1]+rect[3])) {errno=EDOM;return -1;}
     if(amount==0 || p->description.vignette==0) return 0;
     if(capacity<SH4DER_FOCUS_VERTS) {errno=ENOSPC;return -1;}
     float sx=rect[2]*(1.0f/640),sy=rect[3]*(1.0f/480);

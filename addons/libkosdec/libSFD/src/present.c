@@ -4,7 +4,7 @@
 #include "mpeg_internal.h"
 #include "plane_copy.h"
 #include "title_internal.h"
-#include <math.h>
+#include "../../../host_math.h"
 #include <stdalign.h>
 #include <string.h>
 
@@ -665,12 +665,12 @@ bool kosdec_sfd_present_enable_redraw(struct kosdec_sfd_present *p) {
 bool kosdec_sfd_present_set_display(struct kosdec_sfd_present *p,
     const struct kosdec_sfd_display *display) {
     if(!p || p->renderer.submit || p->render_state != RENDER_OPEN || !display ||
-       !isfinite(display->x) || !isfinite(display->y) ||
-       !isfinite(display->width) || !isfinite(display->height) ||
+       !KOS_HOST_FINITE(display->x) || !KOS_HOST_FINITE(display->y) ||
+       !KOS_HOST_FINITE(display->width) || !KOS_HOST_FINITE(display->height) ||
        (display->width <= 0 && display->width != -1) ||
        (display->height <= 0 && display->height != -1) ||
-       !isfinite(display->x + display->width) ||
-       !isfinite(display->y + display->height) ||
+       !KOS_HOST_FINITE(display->x + display->width) ||
+       !KOS_HOST_FINITE(display->y + display->height) ||
        !(display->depth >= 1 && display->depth <= 65536))
         return false;
     p->display = *display;
@@ -746,8 +746,8 @@ bool kosdec_sfd_present_set_surfaces(struct kosdec_sfd_present *p,
 bool kosdec_sfd_present_set_surface_point(struct kosdec_sfd_present *p, size_t index,
     const struct kosdec_sfd_surface_point *point) {
     if(!p || p->render_state != RENDER_OPEN || index >= p->surface_count || !point ||
-       !isfinite(point->x) || !isfinite(point->y) ||
-       !isfinite(point->image_x) || !isfinite(point->image_y) ||
+       !KOS_HOST_FINITE(point->x) || !KOS_HOST_FINITE(point->y) ||
+       !KOS_HOST_FINITE(point->image_x) || !KOS_HOST_FINITE(point->image_y) ||
        !(point->depth >= 1 && point->depth <= 65536))
         return false;
     p->surface_points[index] = *point;

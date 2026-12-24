@@ -8,7 +8,7 @@
 #include "pvr_frustum_internal.h"
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
@@ -50,10 +50,10 @@ static int ranges_overlap(const address_range_t *first,
 }
 
 static int finite_deformation(const pvr_deform_vertex_t *vertex) {
-    if(!vertex || !isfinite(vertex->position.x) ||
-       !isfinite(vertex->position.y) || !isfinite(vertex->position.z) ||
-       vertex->position.w != 1.0f || !isfinite(vertex->normal.x) ||
-       !isfinite(vertex->normal.y) || !isfinite(vertex->normal.z) ||
+    if(!vertex || !KOS_HOST_FINITE(vertex->position.x) ||
+       !KOS_HOST_FINITE(vertex->position.y) || !KOS_HOST_FINITE(vertex->position.z) ||
+       vertex->position.w != 1.0f || !KOS_HOST_FINITE(vertex->normal.x) ||
+       !KOS_HOST_FINITE(vertex->normal.y) || !KOS_HOST_FINITE(vertex->normal.z) ||
        vertex->normal.w != 0.0f) {
         errno = EILSEQ;
         return -1;
@@ -66,9 +66,9 @@ static int frustum_valid(const pvr_frustum_t *frustum) {
     size_t index;
 
     if(!frustum || ((uintptr_t)&frustum->object_to_screen & 7u) ||
-       !isfinite(frustum->left) || !isfinite(frustum->top) ||
-       !isfinite(frustum->right) || !isfinite(frustum->bottom) ||
-       !isfinite(frustum->w_near) || !isfinite(frustum->w_far) ||
+       !KOS_HOST_FINITE(frustum->left) || !KOS_HOST_FINITE(frustum->top) ||
+       !KOS_HOST_FINITE(frustum->right) || !KOS_HOST_FINITE(frustum->bottom) ||
+       !KOS_HOST_FINITE(frustum->w_near) || !KOS_HOST_FINITE(frustum->w_far) ||
        frustum->left >= frustum->right || frustum->top >= frustum->bottom ||
        frustum->w_near <= 0.0f || frustum->w_near >= frustum->w_far) {
         errno = EINVAL;
@@ -76,7 +76,7 @@ static int frustum_valid(const pvr_frustum_t *frustum) {
     }
     matrix = &frustum->object_to_screen[0][0];
     for(index = 0; index < 16u; ++index) {
-        if(!isfinite(matrix[index])) {
+        if(!KOS_HOST_FINITE(matrix[index])) {
             errno = EDOM;
             return -1;
         }
@@ -101,7 +101,7 @@ static int sink_valid(const pvr_geometry_sink_t *sink) {
 }
 
 int pvr_chunk_wire_profile_validate(const pvr_chunk_wire_profile_t *profile) {
-    if(!profile || !isfinite(profile->width) || profile->width <= 0.0f ||
+    if(!profile || !KOS_HOST_FINITE(profile->width) || profile->width <= 0.0f ||
        profile->topology < PVR_CHUNK_WIRE_MESH ||
        profile->topology > PVR_CHUNK_WIRE_PATH ||
        profile->color_mode < PVR_CHUNK_WIRE_COLOR_PROFILE ||
@@ -282,11 +282,11 @@ static int assemble_strip(
             }
         }
         workspace->vertices[index].flags = PVR_CMD_VERTEX;
-        if(!isfinite(workspace->vertices[index].x) ||
-           !isfinite(workspace->vertices[index].y) ||
-           !isfinite(workspace->vertices[index].z) ||
-           !isfinite(workspace->vertices[index].u) ||
-           !isfinite(workspace->vertices[index].v)) {
+        if(!KOS_HOST_FINITE(workspace->vertices[index].x) ||
+           !KOS_HOST_FINITE(workspace->vertices[index].y) ||
+           !KOS_HOST_FINITE(workspace->vertices[index].z) ||
+           !KOS_HOST_FINITE(workspace->vertices[index].u) ||
+           !KOS_HOST_FINITE(workspace->vertices[index].v)) {
             errno = EILSEQ;
             return -1;
         }

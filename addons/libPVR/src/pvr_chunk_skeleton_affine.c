@@ -7,7 +7,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -58,7 +58,7 @@ static int affine_finite(const matrix_t *matrix) {
         return 0;
     for(size_t c = 0; c < 4; ++c)
         for(size_t r = 0; r < 3; ++r)
-            if(!isfinite((*matrix)[c][r]))
+            if(!KOS_HOST_FINITE((*matrix)[c][r]))
                 return 0;
     return 1;
 }
@@ -111,7 +111,7 @@ int pvr_chunk_hierarchy_affine_prepare(const pvr_chunk_hierarchy_t *hierarchy,
 
 static int compact_finite(const shz_mat3x4_t *matrix) {
     for(size_t i = 0; i < 12; ++i)
-        if(!isfinite(matrix->elem[i]))
+        if(!KOS_HOST_FINITE(matrix->elem[i]))
             return 0;
     return 1;
 }
@@ -123,15 +123,15 @@ static int compose_affine(const anim_transform_t *source, uint32_t flags,
     shz_quat_t q = shz_quat_init(source->rotation.w, source->rotation.x,
                                 source->rotation.y, source->rotation.z);
     float norm;
-    if(!isfinite(source->translation.x) || !isfinite(source->translation.y) ||
-       !isfinite(source->translation.z) || !isfinite(source->scale.x) ||
-       !isfinite(source->scale.y) || !isfinite(source->scale.z) ||
-       !isfinite(q.w) || !isfinite(q.x) || !isfinite(q.y) || !isfinite(q.z)) {
+    if(!KOS_HOST_FINITE(source->translation.x) || !KOS_HOST_FINITE(source->translation.y) ||
+       !KOS_HOST_FINITE(source->translation.z) || !KOS_HOST_FINITE(source->scale.x) ||
+       !KOS_HOST_FINITE(source->scale.y) || !KOS_HOST_FINITE(source->scale.z) ||
+       !KOS_HOST_FINITE(q.w) || !KOS_HOST_FINITE(q.x) || !KOS_HOST_FINITE(q.y) || !KOS_HOST_FINITE(q.z)) {
         errno = EINVAL;
         return -1;
     }
     norm = shz_quat_magnitude_sqr(q);
-    if(!isfinite(norm) || norm <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(norm) || norm <= FLT_MIN) {
         errno = EINVAL;
         return -1;
     }

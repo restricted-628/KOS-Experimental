@@ -154,7 +154,7 @@ typedef int (*pvr_chunk_asset_decoder_t)(
 /** \brief Parse and structurally validate a bounded Chunk model asset.
 
     This checks framing, arithmetic, section separation, host-side header CRC,
-    codec fields, finite bounds, and natural stream sizes. It does not decode
+    codec fields, host-side finite bounds, and natural stream sizes. It does not decode
     compressed data or validate Chunk model records.
 
     \retval 0 Success.

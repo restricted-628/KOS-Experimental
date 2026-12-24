@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_model_table.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -105,8 +105,8 @@ static int record_is_valid(const uint8_t *bytes) {
     return record.vertex_ordinal != PVR_CHUNK_MODEL_SECTION_NONE &&
            record.polygon_ordinal != PVR_CHUNK_MODEL_SECTION_NONE &&
            !read_le32(bytes + RECORD_FLAGS_OFFSET) &&
-           isfinite(record.center[0]) && isfinite(record.center[1]) &&
-           isfinite(record.center[2]) && isfinite(record.radius) &&
+           KOS_HOST_FINITE(record.center[0]) && KOS_HOST_FINITE(record.center[1]) &&
+           KOS_HOST_FINITE(record.center[2]) && KOS_HOST_FINITE(record.radius) &&
            record.radius >= 0.0f;
 }
 

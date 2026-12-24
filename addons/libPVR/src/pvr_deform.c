@@ -9,7 +9,7 @@
 
 #include <errno.h>
 #include <float.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -23,7 +23,7 @@ _Static_assert(sizeof(pvr_skin_compact_joint_t) == 21u * sizeof(float),
                "compact joints must retain only 12 position and 9 normal floats");
 
 static int finite3(float x, float y, float z) {
-    return isfinite(x) && isfinite(y) && isfinite(z);
+    return KOS_HOST_FINITE(x) && KOS_HOST_FINITE(y) && KOS_HOST_FINITE(z);
 }
 
 static int range_size(size_t count, size_t stride, size_t element,
@@ -118,7 +118,7 @@ int pvr_deform_bounds_calculate(const pvr_deform_stream_t *vertices,
                        (double)minimum[component]) * 0.5;
         double midpoint = (double)minimum[component] + half;
 
-        if(!isfinite(half) || !isfinite(midpoint) ||
+        if(!KOS_HOST_FINITE(half) || !KOS_HOST_FINITE(midpoint) ||
            fabs(midpoint) > FLT_MAX) {
             errno = ERANGE;
             return -1;
@@ -128,7 +128,7 @@ int pvr_deform_bounds_calculate(const pvr_deform_stream_t *vertices,
     }
     /* Squared half-extents can exceed FLT_MAX for a valid float radius. */
     double radius = sqrt(radius_squared);
-    if(!isfinite(radius) || radius > FLT_MAX) {
+    if(!KOS_HOST_FINITE(radius) || radius > FLT_MAX) {
         errno = ERANGE;
         return -1;
     }
@@ -142,7 +142,7 @@ static int normalize(float *x, float *y, float *z) {
     float length_squared = *x * *x + *y * *y + *z * *z;
     float reciprocal;
 
-    if(!isfinite(length_squared) || length_squared <= FLT_MIN)
+    if(!KOS_HOST_FINITE(length_squared) || length_squared <= FLT_MIN)
         return -1;
     reciprocal = shz_inv_sqrtf_fsrra(length_squared);
     *x *= reciprocal;
@@ -233,7 +233,7 @@ int pvr_morph_apply(pvr_deform_vertex_t *output, size_t output_capacity,
            ((uintptr_t)target->deltas &
             (_Alignof(pvr_morph_delta_t) - 1u)) ||
            target->stride < sizeof(pvr_morph_delta_t) ||
-           (target->stride & 3u) || !isfinite(target->weight)) {
+           (target->stride & 3u) || !KOS_HOST_FINITE(target->weight)) {
             errno = EINVAL;
             return -1;
         }
@@ -303,7 +303,7 @@ static int matrix_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -316,7 +316,7 @@ static int normal_matrix_finite(const pvr_normal_matrix_t *matrix) {
 
     for(column = 0; column < 3; ++column) {
         for(row = 0; row < 3; ++row) {
-            if(!isfinite(matrix->column[column][row]))
+            if(!KOS_HOST_FINITE(matrix->column[column][row]))
                 return 0;
         }
     }
@@ -614,7 +614,7 @@ static int skin_apply(pvr_deform_vertex_t *output, size_t output_capacity,
         size_t slot;
 
         for(slot = 0; slot < 4; ++slot) {
-            if(!isfinite(influence->weight[slot]) ||
+            if(!KOS_HOST_FINITE(influence->weight[slot]) ||
                influence->weight[slot] < 0.0f ||
                (influence->weight[slot] > 0.0f &&
                 influence->joint[slot] >= joint_count)) {
@@ -623,7 +623,7 @@ static int skin_apply(pvr_deform_vertex_t *output, size_t output_capacity,
             }
             total += influence->weight[slot];
         }
-        if(!isfinite(total) || total <= FLT_MIN) {
+        if(!KOS_HOST_FINITE(total) || total <= FLT_MIN) {
             errno = EILSEQ;
             return -1;
         }
@@ -748,7 +748,7 @@ static int skin_apply_spans(pvr_deform_vertex_t *output,
             const pvr_skin_weight_t *weight = influences->weights +
                 span->first_weight + slot;
 
-            if(weight->reserved || !isfinite(weight->weight) ||
+            if(weight->reserved || !KOS_HOST_FINITE(weight->weight) ||
                weight->weight < 0.0f ||
                (weight->weight > 0.0f &&
                 weight->joint >= joint_count)) {
@@ -757,7 +757,7 @@ static int skin_apply_spans(pvr_deform_vertex_t *output,
             }
             total += weight->weight;
         }
-        if(!isfinite(total) || total <= FLT_MIN) {
+        if(!KOS_HOST_FINITE(total) || total <= FLT_MIN) {
             errno = EILSEQ;
             return -1;
         }
@@ -845,14 +845,14 @@ static int influence_total(const pvr_skin_influences_t *influence,
     float total = 0.0f;
     for(size_t slot = 0; slot < 4; ++slot) {
         float weight = influence->weight[slot];
-        if(!isfinite(weight) || weight < 0.0f ||
+        if(!KOS_HOST_FINITE(weight) || weight < 0.0f ||
            (weight > 0.0f && influence->joint[slot] >= joint_count)) {
             errno = EILSEQ;
             return -1;
         }
         total += weight;
     }
-    if(!isfinite(total) || total <= FLT_MIN) {
+    if(!KOS_HOST_FINITE(total) || total <= FLT_MIN) {
         errno = EILSEQ;
         return -1;
     }
@@ -1095,7 +1095,7 @@ static int skin_spans_scan(const pvr_skin_span_stream_t *influences,
         }
         for(size_t s = 0; s < span->weight_count; ++s) {
             const pvr_skin_weight_t *weight = influences->weights + span->first_weight + s;
-            if(weight->reserved || !isfinite(weight->weight) || weight->weight < 0 ||
+            if(weight->reserved || !KOS_HOST_FINITE(weight->weight) || weight->weight < 0 ||
                (weight->weight > 0 && weight->joint >= joint_count)) {
                 errno = EILSEQ;
                 return -1;
@@ -1104,7 +1104,7 @@ static int skin_spans_scan(const pvr_skin_span_stream_t *influences,
             if(weight->weight > 0)
                 ++active;
         }
-        if(!isfinite(total) || total <= FLT_MIN) {
+        if(!KOS_HOST_FINITE(total) || total <= FLT_MIN) {
             errno = EILSEQ;
             return -1;
         }

@@ -8,7 +8,7 @@
 #include <dc/sh4zam.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -22,7 +22,7 @@ static int matrix_finite(const matrix_t *matrix) {
 
     for(column = 0; column < 4; ++column) {
         for(row = 0; row < 4; ++row) {
-            if(!isfinite((*matrix)[column][row]))
+            if(!KOS_HOST_FINITE((*matrix)[column][row]))
                 return 0;
         }
     }
@@ -39,8 +39,8 @@ static int model_view_present(const pvr_chunk_model_view_t *view) {
     model = &view->model;
     return model->vertex_words && model->vertex_word_count &&
            model->polygon_words && model->polygon_word_count &&
-           isfinite(model->center[0]) && isfinite(model->center[1]) &&
-           isfinite(model->center[2]) && isfinite(model->radius) &&
+           KOS_HOST_FINITE(model->center[0]) && KOS_HOST_FINITE(model->center[1]) &&
+           KOS_HOST_FINITE(model->center[2]) && KOS_HOST_FINITE(model->radius) &&
            model->radius >= 0.0f;
 }
 

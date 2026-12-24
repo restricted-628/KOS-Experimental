@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_asset.h>
 
 #include <errno.h>
-#include <math.h>
+#include "../../host_math.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -224,8 +224,8 @@ static int open_chunk(const void *data, size_t size,
     parsed.center[1] = read_le_float(bytes + 20);
     parsed.center[2] = read_le_float(bytes + 24);
     parsed.radius = read_le_float(bytes + 28);
-    if(PVR_ASSET_INVALID(!isfinite(parsed.center[0]) || !isfinite(parsed.center[1]) ||
-       !isfinite(parsed.center[2]) || !isfinite(parsed.radius) ||
+    if(PVR_ASSET_INVALID(!KOS_HOST_FINITE(parsed.center[0]) || !KOS_HOST_FINITE(parsed.center[1]) ||
+       !KOS_HOST_FINITE(parsed.center[2]) || !KOS_HOST_FINITE(parsed.radius) ||
        parsed.radius < 0.0f)) {
         errno = EILSEQ;
         return -1;
