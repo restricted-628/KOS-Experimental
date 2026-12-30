@@ -76,8 +76,8 @@ int ovl_package_header_profile(const uint8_t h[OVL_HEADER_BYTES], uint32_t base,
 static bool table_valid(const ovl_package_t *p, uint32_t start, uint32_t count) {
     if(!count) return !KOS_ASSET_CHECKS || !start;
     if(start > p->slot_bytes || count > (p->slot_bytes - start) / 4) return false;
-    if(!KOS_ASSET_CHECKS) return true;
     if(start & 3) return false;
+    if(!KOS_ASSET_CHECKS) return true;
     for(uint32_t i = 0; i < p->count; ++i) {
         const ovl_segment_t *s = &p->segments[i];
         uint32_t offset = start - s->memory_offset;

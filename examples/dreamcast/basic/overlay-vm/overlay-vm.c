@@ -78,15 +78,15 @@ static void sample_context(const char *where) {
    temporary page is seeded: no overlay-owned page bypasses ordinary refill.
    This permits unchanged runtimes that activate general translation at LDTLB
    to distinguish that mode from SQ-only operation before testing the consumer. */
-static void preflight(void) {
+static void preflight(uintptr_t scratch) {
     uint32_t *backing = aligned_alloc(4096, 4096);
     CHECK(backing);
     backing[0] = MEMBER_COOKIE;
     dcache_purge_range((uintptr_t)backing, 4096);
-    CHECK(!mmu_page_map_ex(context, MEMBER_BASE >> 12,
+    CHECK(!mmu_page_map_ex(context, scratch >> 12,
           ((uintptr_t)backing & MEM_AREA_CACHE_MASK) >> 12, 1,
           MMU_KERNEL_RDWR, MMU_CACHE_BACK, false, true));
-    unsigned vpn = MEMBER_BASE >> 12;
+    unsigned vpn = scratch >> 12;
     const mmupage_t *page = &context->sub[vpn / MMU_SUB_PAGES]->page[vpn % MMU_SUB_PAGES];
     volatile uint32_t *const ptel = (void *)0xff000004u;
     irq_mask_t old = irq_disable();
@@ -98,8 +98,8 @@ static void preflight(void) {
     *mmucr = control; *pteh = h; *ptel = l;
     __asm__ volatile("nop; nop; nop; nop; nop; nop; nop; nop");
     irq_restore(old);
-    CHECK(*(volatile uint32_t *)MEMBER_BASE == MEMBER_COOKIE);
-    CHECK(!mmu_page_unmap_ex(context, MEMBER_BASE >> 12, 1));
+    CHECK(*(volatile uint32_t *)scratch == MEMBER_COOKIE);
+    CHECK(!mmu_page_unmap_ex(context, scratch >> 12, 1));
     free(backing);
 }
 
@@ -296,7 +296,7 @@ int main(int argc, char **argv) {
     CHECK(context && mmu_enabled());
     irq_mask_t old = irq_disable();
     mmu_use_table(context); mmu_switch_context(context); irq_restore(old);
-    preflight();
+    preflight(MEMBER_BASE);
     CHECK(!fs_iso9660_set_backend(FS_ISO9660_BACKEND_DIRECT));
     int direct = fs_iso9660_get_backend() == FS_ISO9660_BACKEND_DIRECT;
     CHECK(direct);
@@ -332,7 +332,12 @@ int main(int argc, char **argv) {
         if(changed) ++remapped;
         printf("OVL3 PHYSICAL id=%u changed=%u first=%08lx\n", expected_id,
                changed, (unsigned long)physical[0] * 4096);
-        if(iteration == 0) admission_negatives();
+        if(iteration == 0) {
+            admission_negatives();
+            /* Exercise a fresh translation after toggling AT. Use a page
+               outside the live slot so none of its entries are preloaded. */
+            preflight(MEMBER_BASE - 4096);
+        }
         exercise(iteration + 1);
     }
     ovl_load_result_t result;

@@ -211,9 +211,12 @@ static void notify(ovl_slot_t *slot, bool loaded) {
 static bool copy_hooks(const ovl_package_t *p, uint32_t *out, const void *base,
                        uint32_t offset, uint32_t count) {
     if(!count) return true;
-    memcpy(out, (const uint8_t *)base + offset, 4 * count);
+    /* Capture each aligned entry once from the newly published mapping.
+       Keep the load and validation together, including across page faults. */
+    const volatile uint32_t *table = (const volatile uint32_t *)((const uint8_t *)base + offset);
     for(uint32_t i = 0; i < count; ++i) {
-        uint32_t address = out[i];
+        uint32_t address = table[i];
+        out[i] = address;
         uint32_t relative = address - p->base;
         if(relative >= p->slot_bytes || (address & 1)) return false;
         /* The packer checked executable coverage. */

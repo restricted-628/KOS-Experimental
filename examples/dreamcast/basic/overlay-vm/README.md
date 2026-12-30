@@ -25,7 +25,10 @@ the providers. Build metadata retains compiler/commands and artifact hashes.
   occupy separate instruction pages; four pages of initialized data and BSS
   spanning three pages are checked on every invocation. B also checks its
   startup hook before executing the payload. Packages exceed the
-  loader's 32 KiB staging size. No overlay page is manually preloaded into a TLB.
+  loader's 32 KiB staging size. After testing admission with
+  address translation disabled, the fixture checks a fresh mapping on a
+  scratch page outside the slot. No live overlay page is manually preloaded
+  into a TLB.
 - Direct-disc A/B/A execution, fresh BSS and physical-backing changes. Temporary
   allocations force an A-to-B backing change; final A permits physical reuse.
 - Actual selected-table, hardware-ASID and MMU-control samples across carrier
