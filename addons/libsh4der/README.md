@@ -1,7 +1,7 @@
 # SH4DER-PVR for KOS Experimental
 
 Pinned dependency: [JiltedValkyrie/SH4DER-PVR](https://github.com/JiltedValkyrie/SH4DER-PVR)
-at `a2059d3c10d140e437074b901d3bfafc24b81bf2`. Initialize these dependencies
+at `9403c44ee53d43bff3bb327c16c003d0794a5200`. Initialize these dependencies
 from the KOS root:
 
 ```sh
@@ -11,7 +11,7 @@ git -C addons/libsh4der/upstream submodule update --init -- third_party/kosmaths
 
 The addon and its consumers use KOS's SH4ZAM pin. The public upstream colour,
 look, PSM raster, SQ sender and view-cull headers also use KOSMOS Maths at
-`e119f73691e4b59d9bdec7110d7090ff1862ab1c`. Use the flat header names
+`b15ee4f12188a045b479989ad570935d84dd1fe0`. Use the flat header names
 (for example, `<ksma_colour.h>`); older `<kosmaths/...>` includes still work.
 
 Use `<ksma_mesh.h>` to validate and adopt indexed records or bake them in

@@ -5,9 +5,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SUBMODULE = "addons/libsh4der/upstream"
-PIN = "a2059d3c10d140e437074b901d3bfafc24b81bf2"
+PIN = "9403c44ee53d43bff3bb327c16c003d0794a5200"
 MATHS_PATH = "third_party/kosmaths"
-MATHS_PIN = "e119f73691e4b59d9bdec7110d7090ff1862ab1c"
+MATHS_PIN = "b15ee4f12188a045b479989ad570935d84dd1fe0"
 URL = "https://github.com/JiltedValkyrie/SH4DER-PVR.git"
 
 
@@ -35,15 +35,18 @@ def verify():
     if git(maths, "rev-parse", "HEAD") != MATHS_PIN or git(maths, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("KOSMOS Maths checkout is not the clean reviewed pin")
     links = [("sh4der", "include"), ("sh4dow_dc.h", "include/sh4dow_dc.h")]
-    for header in ("ksma_cdefs.h", "ksma_colour.h", "ksma_exp.h",
-                   "ksma_fill.h", "ksma_light2_pass.h", "ksma_mesh.h",
+    for header in ("ksma_block2d.h", "ksma_cdefs.h", "ksma_colour.h",
+                   "ksma_decal_proj.h", "ksma_envmap.h", "ksma_exp.h",
+                   "ksma_fill.h", "ksma_fog_linear.h", "ksma_idct8x8.h",
+                   "ksma_light2_pass.h", "ksma_light_zone.h", "ksma_mesh.h",
                    "ksma_mesh_lit.h", "ksma_mesh_lit2.h", "ksma_mesh_ram.h",
-                   "ksma_mesh_ram_lit.h", "ksma_planes.h",
-                   "ksma_project.h", "ksma_ray_cylinder.h", "ksma_seam.h",
+                   "ksma_mesh_ram_lit.h", "ksma_overbright.h", "ksma_planes.h",
+                   "ksma_pointlight.h", "ksma_proj_uv.h", "ksma_project.h",
+                   "ksma_ray_cylinder.h", "ksma_refract_uv.h", "ksma_seam.h",
                    "ksma_seam_pair.h", "ksma_shadow.h", "ksma_skin.h",
                    "ksma_sqsend.h", "ksma_strips.h", "ksma_ta_bytes.h",
                    "ksma_tri_row.h", "ksma_twiddle.h", "ksma_vertex.h",
-                   "ksma_xform.h"):
+                   "ksma_xform.h", "ksma_xmtrx.h"):
         links.append((header, f"{MATHS_PATH}/include/{header}"))
         links.append((f"kosmaths/{header}", f"{MATHS_PATH}/include/{header}"))
     for name, target in links:

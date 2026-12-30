@@ -2,7 +2,11 @@
 
 [HACC](https://github.com/JiltedValkyrie/HACC) is a header-only library for
 layering blend operations on the Dreamcast's main and secondary accumulation
-buffers. The SDK pins `74cc6c2ce21a7b83929e268ff4949656a60585a1`.
+buffers. The SDK pins `57dc1d7af0643deb7128762dd53569fa49ceaa70`.
+
+Use `<hacc/effects/post/bloom.h>` in place of the retained or wide bloom
+headers. Screen bloom samples the previous RGB565 frame. Budget a separate
+16 KiB target if depth of field is also enabled.
 Use the fork's SH4DER, KOSMOS Maths and SH4ZAM dependencies. From the SDK root
 initialize the headers before building the SDK and your game.
 
@@ -92,6 +96,6 @@ Build [the target test](../../tests/hacc-pvr-test/main.c) with
 The test checks scene ownership, render tickets, clip submission and DMA.
 Inspect secondary-accumulator shading on a console before judging fidelity.
 
-Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/74cc6c2ce21a7b83929e268ff4949656a60585a1/LICENSE)
-and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/74cc6c2ce21a7b83929e268ff4949656a60585a1/THIRD_PARTY_NOTICES.md)
+Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/57dc1d7af0643deb7128762dd53569fa49ceaa70/LICENSE)
+and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/57dc1d7af0643deb7128762dd53569fa49ceaa70/THIRD_PARTY_NOTICES.md)
 with the relevant code and assets.

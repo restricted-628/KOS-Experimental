@@ -46,9 +46,13 @@ int main(void) {
 
     /* Exercise the effect headers with KOS contexts and caller-owned VRAM. */
     hacc_ps2_post_plan_t post;
-    hacc_ps2_post_plan(HACC_PS2_POST_FLAG_BLOOM | HACC_PS2_POST_FLAG_DOF,
-                       HACC_PS2_POST_BLOOM_VRAM_BYTES, 0, &post);
-    CHECK(post.dof_shares_bloom_rtt && !post.sync_waits_midframe);
+    const uint32_t requested = HACC_PS2_POST_FLAG_BLOOM | HACC_PS2_POST_FLAG_DOF;
+    hacc_ps2_post_plan(requested, 0, 0, &post);
+    CHECK(post.active_flags == HACC_PS2_POST_FLAG_BLOOM);
+    CHECK(post.bloom_front_buffer && !post.vram_bytes && !post.sync_waits_midframe);
+    hacc_ps2_post_plan(requested, 16384, 0, &post);
+    CHECK(post.active_flags == requested && post.vram_bytes == 16384);
+    CHECK(post.bloom_front_buffer && !post.sync_waits_midframe);
     hacc_searchlight_cfg_t beam = {
         .origin = shz_vec3_init(0, 4, 0), .pitch_rad = -0.75f,
         .half_angle_rad = 0.2f, .range_m = 12
