@@ -129,11 +129,7 @@ int ovl_acquire(ovl_slot_t *slot, ovl_token_t *token, ovl_view_t *view) {
     return code ? error(code) : 0;
 }
 
-int ovl_release(ovl_slot_t *slot, ovl_token_t *token) {
-    if(eligible() < 0) return -1;
-    if(!slot || !token || aliases(&slot->options, token, sizeof(*token)))
-        return error(EINVAL);
-    if(mutex_lock(&slot->mutex) < 0) return -1;
+static int unlink_token(ovl_slot_t *slot, ovl_token_t *token) {
     int code = 0;
     ovl_token_t **link = &slot->tokens;
     while(*link && *link != token) link = &(*link)->_next;
@@ -145,8 +141,44 @@ int ovl_release(ovl_slot_t *slot, ovl_token_t *token) {
         *link = token->_next;
         *token = (ovl_token_t){0};
     }
+    return code;
+}
+
+int ovl_release(ovl_slot_t *slot, ovl_token_t *token) {
+    if(eligible() < 0) return -1;
+    if(!slot || !token || aliases(&slot->options, token, sizeof(*token)))
+        return error(EINVAL);
+    if(mutex_lock(&slot->mutex) < 0) return -1;
+    int code = unlink_token(slot, token);
     mutex_unlock(&slot->mutex);
     return code ? error(code) : 0;
+}
+
+int ovl_call(ovl_slot_t *slot, const ovl_expected_t *expected,
+             void *context, int *returned) {
+    ovl_token_t token = {0};
+    ovl_view_t view;
+    if(!slot || !expected || !returned ||
+       aliases(&slot->options, expected, sizeof(*expected)) ||
+       aliases(&slot->options, returned, sizeof(*returned)) ||
+       (context && aliases(&slot->options, context, 1)))
+        return error(EINVAL);
+    if(ovl_acquire(slot, &token, &view) < 0)
+        return -1;
+    bool match = view.identity.member_id == expected->member_id &&
+                 view.identity.package_bytes == expected->package_bytes;
+    int value = match ? view.entry(context) : 0;
+
+    /* The private token excludes replacement. Retire it before its stack
+       storage expires, including on a catalog mismatch. */
+    finish_lock(slot);
+    int code = unlink_token(slot, &token);
+    mutex_unlock(&slot->mutex);
+    assert(!code);
+    if(code || !match)
+        return error(code ? code : EINVAL);
+    *returned = value;
+    return 0;
 }
 
 static int claim(ovl_slot_t *slot, bool load) {

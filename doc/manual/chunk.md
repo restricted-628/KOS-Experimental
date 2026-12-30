@@ -4,6 +4,11 @@
 
 A Chunk model separates the geometry stream from material bindings, animation and draw policy. The word *compact* still describes specific storage choices such as a skinning palette or VQ codebook.
 
+Start with the [lit model](../../examples/dreamcast/drop-in/chunk-model/)
+and [drawer defaults](../../addons/libPVR/README.md#first-model) for a static
+model or hierarchy. The drawer uses the active list and caller-owned scratch.
+It does not open a scene, read files or allocate textures.
+
 ## Packaging contract
 
 Rebuild the converter, libPVR and its consumers together. Regenerate `.chk`

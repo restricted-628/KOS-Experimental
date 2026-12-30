@@ -14,6 +14,15 @@ Compare [mode policy](../../examples/dreamcast/video/mode-policy), [framebuffer 
 
 ## Submit a frame
 
+For a single direct scene use [the frame example](../../examples/dreamcast/drop-in/pvr-frame/main.c).
+After `pvr_init_defaults()`, set the opaque and/or translucent callbacks in
+`pvr_frame_draw_t` and call `pvr_frame_submit(&frame, &ticket)`. For punch-through,
+enable that list at initialization. Return zero from each callback or stop at
+a complete primitive boundary. Both success (0) and a stopped frame (1) have a
+ticket. A driver error (-1) does not prove that resources are free.
+
+For DMA, render targets, modifiers or multiple passes, control the scene explicitly:
+
 1. Initialize the PVR for the lists and buffers your program uses. Wait with `pvr_wait_ready()` before beginning another frame.
 2. Begin a scene with `pvr_scene_begin()` or select an explicit render target with `pvr_scene_begin_rtt()`. Check errors before touching the target.
 3. For direct submission, open the intended list with `pvr_list_begin()`, submit compatible headers and vertices and close it with `pvr_list_finish()`. `pvr_list_current()` observes the open list. It cannot select one.

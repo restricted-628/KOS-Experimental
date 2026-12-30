@@ -117,6 +117,19 @@ int ovl_load_memory(ovl_slot_t *slot, const void *image, size_t bytes,
 int ovl_acquire(ovl_slot_t *slot, ovl_token_t *token, ovl_view_t *view);
 int ovl_release(ovl_slot_t *slot, ovl_token_t *token);
 
+/** Call the current member synchronously under a private acquisition.
+ * Pass the same immutable catalog entry used for loading. A different
+ * member or package length fails with EINVAL before entry. On success,
+ * return zero and store the member's own result (including negative values)
+ * in returned. On failure return -1 and leave returned untouched.
+ * Context and output storage must be resident and outside the slot.
+ * The entry must return normally in the original thread and VM context.
+ * Do not retain member pointers or schedule deferred work with this call;
+ * use ovl_acquire() and ovl_release() for work that outlives the call.
+ */
+int ovl_call(ovl_slot_t *slot, const ovl_expected_t *expected,
+             void *context, int *returned);
+
 /** EBUSY while any token/operation remains. Retry VM failure-held retirement;
  * failure retains ownership and refuses loading/destruction until retry succeeds.
  * No repeated unloaded notification on retry. A retired EMPTY slot is a no-op.

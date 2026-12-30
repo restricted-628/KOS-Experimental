@@ -1505,6 +1505,33 @@ int pvr_scene_finish(void);
 */
 int pvr_scene_finish_tracked(pvr_render_ticket_t *ticket);
 
+/** One synchronous draw callback per requested polygon list. Return zero
+    on success or nonzero to stop drawing at a complete primitive boundary.
+    Do not open or close lists, change passes or start transfers here. */
+typedef int (*pvr_frame_draw_fn)(void *data);
+
+/** Direct, single-pass frame. Omit callbacks for unused lists. */
+typedef struct pvr_frame_draw {
+    pvr_frame_draw_fn opaque;
+    pvr_frame_draw_fn punch_through;
+    pvr_frame_draw_fn translucent;
+    void *data;
+} pvr_frame_draw_t;
+
+/** \brief Wait for registration, draw the requested lists and submit once.
+    \ingroup pvr_scene_mgmt
+
+    Use after pvr_init_defaults() or single-pass direct initialization.
+    The requested lists must be enabled. The caller owns the scene producer.
+    This does not wait for render completion. For either nonnegative return,
+    retain sampled textures through COMPLETE on the returned ticket.
+
+    \retval 0 Submitted all callbacks.
+    \retval 1 A callback stopped drawing. The prefix was submitted with a ticket.
+    \retval -1 Driver error. No output ticket; do not assume retirement.
+*/
+int pvr_frame_submit(const pvr_frame_draw_t *frame, pvr_render_ticket_t *ticket);
+
 /** \brief Query the latest stage reached by one render ticket.
     \ingroup pvr_scene_mgmt
 

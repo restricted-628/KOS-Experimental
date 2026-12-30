@@ -769,6 +769,11 @@ pvr_chunk_scene_asset_load
 pvr_chunk_scene_asset_load_layers
 pvr_chunk_scene_asset_load_layers_uv
 pvr_chunk_render_state_list
+pvr_chunk_drawer_init
+pvr_chunk_drawer_camera
+pvr_chunk_draw_model
+pvr_chunk_draw_prepared
+pvr_chunk_draw_object
 pvr_chunk_model_emit
 pvr_chunk_uv_source_query
 pvr_chunk_uv_source_init
@@ -1064,6 +1069,7 @@ pvr_user_clip_compile
 pvr_user_clip_submit
 pvr_scene_finish
 pvr_scene_finish_tracked
+pvr_frame_submit
 pvr_render_ticket_get_stage
 pvr_render_ticket_wait
 pvr_wait_ready

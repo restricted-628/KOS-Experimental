@@ -27,7 +27,7 @@ The GCC environment uses GNU17 for C and the Dreamcast floating-point ABI select
 
 ## Working with examples
 
-For a game feature, build the [drop-in examples](../../examples/dreamcast/drop-in/README.md) with `gmake -C examples drop-in`. Each program needs only its own `main.c` and `Makefile` plus the built SDK. Choose [a settings panel](../../examples/dreamcast/drop-in/settings/main.c), [local players](../../examples/dreamcast/drop-in/local-players/main.c), [a menu sound](../../examples/dreamcast/drop-in/menu-sound/main.c) or [a save payload](../../examples/dreamcast/drop-in/save-payload/main.c).
+For a game feature, build the [drop-in examples](../../examples/dreamcast/drop-in/README.md) with `gmake -C examples drop-in`. Copy the source and Makefile for a frame, a lit model, an overlay, settings, local players, sound or a save. Include the model's OBJ or the overlay's member source where applicable.
 
 ### Starter programs
 

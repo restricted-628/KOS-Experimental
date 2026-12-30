@@ -7,6 +7,19 @@ It is deliberately not included in default addon discovery. Build explicitly
 with `make -C addons/libOVL` in the selected KOS environment, then link
 `-lOVL`. Public declarations are in `<kos/overlay.h>`.
 
+## First overlay
+
+Build the [one-ELF example](../../examples/dreamcast/drop-in/overlay/)
+with `gmake -C examples/dreamcast/drop-in/overlay` from the SDK root.
+The makefile builds the optional archive if absent. The host tool reserves
+one 8 KiB P1 slot after the resident, before the heap. The package bytes
+also live in RAM; use separate files when saving memory is the goal.
+
+Load once. Each `ovl_call(slot, expected, context, &result)` checks the
+member identity and holds a token until the entry returns. A negative
+entry result is still a successful call. Keep shared state in the resident.
+For work that outlives the call, use explicit acquire and release instead.
+
 ## Packaging contract
 
 Build each member with `dco_pack.py` or `project.py` and each bank with

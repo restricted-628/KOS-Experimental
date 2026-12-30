@@ -18,7 +18,7 @@ SH4ZAM. Put any extra libraries **after** the objects that call them.
 | Mix sound effects | [libSND](libSND/README.md) | `-lSND` | [Menu click](../examples/dreamcast/drop-in/menu-sound/) also uses `-lMP` → [sound packs and stems](../examples/dreamcast/sound/sound-project/) |
 | Compress save data | [libLZ4](libLZ4/README.md) | `-lLZ4` | [VMU package round trip](../examples/dreamcast/drop-in/save-payload/) |
 | Transform geometry | [libsh4zam](libsh4zam/README.md) | Standard | [First frame](../examples/dreamcast/basic/first-frame/) |
-| Draw sprites or models | [libPVR](libPVR/README.md) | Standard | [Sprite cells](../examples/dreamcast/pvr/sprite_cells/) · [Compressed Chunk asset](../examples/dreamcast/pvr/chunk_asset/) adds `-lLZ4` |
+| Draw sprites or models | [libPVR](libPVR/README.md) | Standard | [Lit model](../examples/dreamcast/drop-in/chunk-model/) · [Sprite cells](../examples/dreamcast/pvr/sprite_cells/) · [Compressed Chunk asset](../examples/dreamcast/pvr/chunk_asset/) adds `-lLZ4` |
 | Apply CPU effects | [libsh4der](libsh4der/README.md) | `-lsh4der` | [Chunk effects](../examples/dreamcast/pvr/sh4der_chunk/) |
 
 ## Storage, compatibility and profiling
@@ -38,7 +38,7 @@ SH4ZAM. Put any extra libraries **after** the objects that call them.
 
 | Component | How to use it |
 | --- | --- |
-| [libOVL](libOVL/README.md) | Build `addons/libOVL` and link `-lOVL`. Start with a [resident and one slot](../examples/dreamcast/basic/overlay/) before adding [resource banks](../examples/dreamcast/pvr/overlay_banks/). |
+| [libOVL](libOVL/README.md) | [One ELF](../examples/dreamcast/drop-in/overlay/) builds and links `-lOVL` for you. For separate files see [resident and one slot](../examples/dreamcast/basic/overlay/) and [resource banks](../examples/dreamcast/pvr/overlay_banks/). |
 | [KOSdec](libkosdec/README.md) | [Choose the archive reader, codec or player](../doc/manual/media.md). Build the individual components you use. |
 | [libVQ](libVQ/README.md) | Cook textures on the host by default. The [optional SH-4 encoder](libVQ/README.md#dreamcast-encoder) is a separate archive for runtime content. |
 | [HACC](libhacc/README.md) | Header-only. Apply [hacc.mk](libhacc/hacc.mk) to the objects that compile blend programs. See the [target diagnostic](../tests/hacc-pvr-test/). |

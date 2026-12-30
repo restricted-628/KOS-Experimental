@@ -8,7 +8,11 @@ The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples 
 
 ## Drop-in examples
 
-[Copy a feature](drop-in/README.md) into an empty directory, or build all four with `gmake -C examples drop-in`. Each program uses only the built SDK.
+[Copy a feature](drop-in/README.md) into an empty directory, or build them together with `gmake -C examples drop-in`.
+
+- [Driver frame](drop-in/pvr-frame/) — Draw one triangle and wait for its presentation ticket.
+- [Lit model](drop-in/chunk-model/) — Convert an OBJ, open it once and rotate it with the default camera and light.
+- [Code overlay](drop-in/overlay/) — Build, load and call an embedded member in one executable.
 
 - [Display settings](drop-in/settings/) — Adjust a KUI slider with the D-pad and retire its atlas after drawing.
 - [Local players](drop-in/local-players/) — Join, toggle ready and reconnect by controller port.

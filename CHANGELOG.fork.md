@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-28 — Default draw and overlay paths
+
+- [Submit one direct frame](examples/dreamcast/drop-in/pvr-frame/) with a
+  render ticket. [Draw a Chunk model](examples/dreamcast/drop-in/chunk-model/)
+  or static hierarchy with a caller-owned camera, light and scratch defaults.
+- [Build an embedded overlay](examples/dreamcast/drop-in/overlay/) with a
+  checked P1 slot and call its loaded entry synchronously with `ovl_call`.
+  All three examples join `gmake -C examples drop-in`.
+
 ## 2026-12-28 — Standalone game examples and SDK guide
 
 - Build [four small programs](examples/dreamcast/drop-in/README.md) with

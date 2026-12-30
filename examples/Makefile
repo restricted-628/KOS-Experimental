@@ -29,7 +29,8 @@ STARTER := $(addprefix $(ROOT)/,hello basic/first-frame \
            basic/threading/fiber-service-queue cdrom/backend-defaults \
            maple/controller-snapshot pvr/render_ticket pvr/chunk_asset \
            sound/stream-status)
-DROP_IN := $(addprefix $(ROOT)/drop-in/,local-players settings save-payload menu-sound)
+DROP_IN := $(addprefix $(ROOT)/drop-in/,local-players settings save-payload menu-sound \
+           overlay pvr-frame chunk-model)
 
 # Native comparisons and their SDK counterparts. Keep this set independent
 # of the optional GL, media, language and game framework ports.

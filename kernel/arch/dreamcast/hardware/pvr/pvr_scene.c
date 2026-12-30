@@ -1826,6 +1826,55 @@ int pvr_scene_finish_tracked(pvr_render_ticket_t *ticket) {
     return pvr_scene_finish_internal(ticket);
 }
 
+int pvr_frame_submit(const pvr_frame_draw_t *frame, pvr_render_ticket_t *ticket) {
+    static const pvr_list_t lists[] = {
+        PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY
+    };
+
+    if(!frame || !ticket) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(!pvr_state.valid || pvr_state.scene_active) {
+        errno = pvr_state.valid ? EBUSY : ENODEV;
+        return -1;
+    }
+    if(pvr_state.multipass || pvr_state.dma_mode) {
+        errno = ENOTSUP;
+        return -1;
+    }
+
+    const pvr_frame_draw_fn draw[] = {
+        frame->opaque, frame->punch_through, frame->translucent
+    };
+    for(unsigned i = 0; i < 3; ++i) {
+        if(draw[i] && !(pvr_state.lists_enabled & BIT(lists[i]))) {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    if(pvr_wait_ready() < 0 || begin_scene() < 0)
+        return -1;
+
+    int stopped = 0, saved = 0;
+    for(unsigned i = 0; i < 3 && !stopped; ++i) {
+        if(!draw[i])
+            continue;
+        if(pvr_list_begin(lists[i]) < 0)
+            return -1;
+        stopped = draw[i](frame->data) != 0;
+        if(stopped)
+            saved = errno;
+        if(pvr_list_finish() < 0)
+            return -1;
+    }
+    if(pvr_scene_finish_tracked(ticket) < 0)
+        return -1;
+    if(stopped)
+        errno = saved;
+    return stopped;
+}
+
 int pvr_wait_ready(void) {
     int flags, t = 0;
 

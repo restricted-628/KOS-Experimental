@@ -404,6 +404,14 @@ static void runtime_tests(void) {
     load_ok(slot, 1);
     assert(reads == (int)image_bytes && ram[4] == 0xa5 && !ram[4100]);
 
+    /* Host cannot execute SH code. A mismatched call must never enter it
+       or leave its private token linked into the live slot. */
+    ovl_expected_t wrong_member = trusted;
+    ++wrong_member.member_id;
+    int returned = 42;
+    assert(ovl_call(slot, &wrong_member, NULL, &returned) < 0 && errno == EINVAL);
+    assert(returned == 42 && !slot->tokens);
+
     /* Address-registered residency rejects copies, wrong slots and double use. */
     ovl_token_t a = {0}, b = {0}, copied;
     ovl_view_t view;

@@ -7,6 +7,9 @@ processes, put `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);` at file scope in
 one source file. If the game already declares a startup mask, add `INIT_MMU`
 to that mask. Fixed P1 overlays work without it.
 
+Try the [single-executable overlay](../../examples/dreamcast/drop-in/overlay/)
+for a P1 slot, a resident score and a counter that lasts for one member load.
+
 | Workload | Interface | What must remain live |
 | --- | --- | --- |
 | Manage page tables directly | [MMU](../../kernel/arch/dreamcast/include/dc/mmu.h) | Mapping context and backing pages |

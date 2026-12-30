@@ -1,4 +1,21 @@
-# Overlay load-plan tool
+# Overlay build tools
+
+For the [single-slot example](../../examples/dreamcast/drop-in/overlay/),
+build libOVL and run this in the example directory with the KOS environment loaded:
+
+```sh
+gmake -C "$KOS_BASE/addons/libOVL"
+python3 -B "$KOS_BASE/utils/kos-overlay/embedded.py" --resident main.c --output game.elf bonus.c
+```
+
+`embedded.py` expects the standard resident linker script and one freestanding
+C file per member with an `int overlay_entry(void *)` entry. The filename stem
+names the member. The resident includes generated `dco_project.h` and `images.h`.
+The tool probes resident size, relinks at an aligned address and verifies the
+reserved slot before writing the ELF. Override the 8192-byte slot with
+`--slot-bytes`. Use `project.py` for separate packages or multiple slots.
+
+## Inspect a member
 
 Build-time components of the fork's overlay work; **not a runtime loader**.
 It describes one already-linked ELF32 little-endian SH executable member within

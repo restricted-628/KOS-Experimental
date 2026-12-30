@@ -4,6 +4,28 @@ Use `<libpvr.h>` for the high-level graphics API or include individual
 headers such as `<dc/pvr_chunk_model.h>` and `<dc/pvr_geometry.h>`.
 The Dreamcast `<kos.h>` umbrella includes both the driver and libPVR.
 
+## First model
+
+The [rotating gem](../../examples/dreamcast/drop-in/chunk-model/) starts
+with an OBJ. Open the converted model once with `pvr_chunk_model_open`.
+Initialize a static `pvr_chunk_drawer_t` with `pvr_chunk_drawer_init` and
+your target dimensions. Inside the opaque callback, call
+`pvr_chunk_draw_model(&drawer, &model, &world)`. Pass NULL for identity.
+
+The camera faces the origin from (0, 0, 4), +Y up, with a 60° vertical
+field of view. Normals get a white key light and 25% ambient fill.
+Without normals, the drawer keeps the model colors. To customize:
+
+- Replace the camera with `pvr_chunk_drawer_camera` or set `drawer.lighting`.
+- Assign admitted textures to `drawer.textures`. Draw in each required list;
+  only matching strips emit. Keep textures live through render completion.
+- Use `pvr_chunk_draw_prepared` for a reused vertex plan or
+  `pvr_chunk_draw_object` for a static hierarchy. Supply a larger aligned
+  workspace for strips longer than 64 vertices.
+
+See the [drawer API](../include/dc/pvr_chunk_draw.h) and the
+[scene example](../../examples/dreamcast/pvr/chunk_scene/) for animated assets.
+
 ## HACC and PVRX
 
 Use the [HACC build flags](../libhacc/README.md) for HACC translation units.
