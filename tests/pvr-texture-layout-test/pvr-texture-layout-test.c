@@ -209,6 +209,16 @@ static void test_yuv_input_layouts(void) {
                                           &byte_size) == 0);
     assert(byte_size == 2097152);
 
+    assert(pvr_txr_surface_init(&surface, 320, 256,
+                                PVR_TXR_SURFACE_YUV422,
+                                PVR_TXR_SURFACE_STRIDE, false) == 0);
+    assert(pvr_txr_surface_yuv_input_size(&surface, PVR_TXR_YUV420,
+                                          &byte_size) == 0);
+    assert(byte_size == 320 * 256 * 3 / 2);
+    assert(pvr_txr_surface_yuv_input_size(&surface, PVR_TXR_YUV422,
+                                          &byte_size) == 0);
+    assert(byte_size == 320 * 256 * 2);
+
     assert(pvr_txr_surface_init(&surface, 16, 16,
                                 PVR_TXR_SURFACE_YUV422,
                                 PVR_TXR_SURFACE_TWIDDLED, false) == 0);
@@ -243,6 +253,50 @@ static void test_yuv_input_layouts(void) {
     assert(pvr_txr_surface_yuv_input_size(&surface, PVR_TXR_YUV420,
                                           NULL) == -1);
     assert(errno == EINVAL);
+}
+
+static void test_stride_yuv_rows(void) {
+    static const struct {
+        unsigned width, height;
+        size_t storage, input;
+    } movies[] = {
+        {320, 240, 153600, 115200},
+        {480, 336, 322560, 241920},
+        {640, 448, 573440, 430080},
+        {640, 480, 614400, 460800},
+    };
+    pvr_txr_surface_t surface;
+    size_t size;
+
+    for(size_t i = 0; i < sizeof(movies) / sizeof(movies[0]); ++i) {
+        assert(pvr_txr_surface_init(&surface, movies[i].width, movies[i].height,
+                                    PVR_TXR_SURFACE_YUV422,
+                                    PVR_TXR_SURFACE_STRIDE, false) == 0);
+        assert(surface.byte_size == movies[i].storage);
+        expect_level(&surface, 0, movies[i].width, movies[i].height, 0,
+                     movies[i].storage);
+        assert(pvr_txr_surface_yuv_input_size(&surface, PVR_TXR_YUV420, &size) == 0);
+        assert(size == movies[i].input);
+        assert(pvr_txr_surface_yuv_input_size(&surface, PVR_TXR_YUV422, &size) == 0);
+        assert(size == movies[i].storage);
+    }
+
+    static const unsigned invalid[][2] = {
+        {640, 0}, {640, 449}, {640, 456}, {640, 1040}, {624, 448}, {1024, 448}
+    };
+    for(size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        errno = 0;
+        assert(pvr_txr_surface_init(&surface, invalid[i][0], invalid[i][1],
+                                    PVR_TXR_SURFACE_YUV422,
+                                    PVR_TXR_SURFACE_STRIDE, false) == -1);
+        assert(errno == EINVAL);
+    }
+    assert(pvr_txr_surface_init(&surface, 640, 448, PVR_TXR_SURFACE_RGB565,
+                                PVR_TXR_SURFACE_STRIDE, false) == -1);
+    assert(pvr_txr_surface_init(&surface, 512, 448, PVR_TXR_SURFACE_YUV422,
+                                PVR_TXR_SURFACE_LINEAR, false) == -1);
+    assert(pvr_txr_surface_init(&surface, 448, 448, PVR_TXR_SURFACE_YUV422,
+                                PVR_TXR_SURFACE_STRIDE, true) == -1);
 }
 
 static void test_rejections(void) {
@@ -322,6 +376,7 @@ int main(void) {
     test_vq_layouts();
     test_indexed_vq();
     test_yuv_input_layouts();
+    test_stride_yuv_rows();
     test_rejections();
     puts("pvr texture layout tests passed");
     return 0;

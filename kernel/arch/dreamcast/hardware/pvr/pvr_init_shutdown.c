@@ -447,6 +447,7 @@ int pvr_shutdown(void) {
         }
         multipass = pvr_state.multipass;
         pvr_state.valid = 0;
+        pvr_clear_present_gate(&pvr_state);
         pvr_flush_reset_scene();
     }
 

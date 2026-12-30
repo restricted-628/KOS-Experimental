@@ -376,6 +376,15 @@ int pvr_txr_surface_yuv_upload_async(const pvr_txr_surface_t *surface,
                                      pvr_txr_yuv_format_t format,
                                      const void *src, size_t byte_size,
                                      pvr_txr_request_t **request) {
+    return pvr_txr_surface_yuv_upload_rows_async(surface, format,
+        surface ? surface->height : 0, src, byte_size, request);
+}
+
+int pvr_txr_surface_yuv_upload_rows_async(const pvr_txr_surface_t *surface,
+                                          pvr_txr_yuv_format_t format,
+                                          unsigned height, const void *src,
+                                          size_t byte_size,
+                                          pvr_txr_request_t **request) {
     size_t expected_size;
 
     if(request)
@@ -391,12 +400,13 @@ int pvr_txr_surface_yuv_upload_async(const pvr_txr_surface_t *surface,
                                          &expected_size) < 0)
         return -1;
 
-    if(byte_size != expected_size) {
+    if(!height || height > surface->height || (height & 15u)
+       || byte_size != expected_size / surface->height * height) {
         errno = EINVAL;
         return -1;
     }
 
-    unsigned cols = surface->width / 16u, rows = surface->height / 16u;
+    unsigned cols = surface->width / 16u, rows = height / 16u;
     return start_request(surface->vram, src, byte_size, cols * rows,
                          ((uint32_t)format << 24) | ((rows - 1u) << 8) |
                          (cols - 1u), request);

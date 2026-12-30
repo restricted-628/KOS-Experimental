@@ -211,6 +211,29 @@ int main(void) {
     drain();
     CHECK(!snd_observation_step_sample(&r, deadline, &pending, &issued, &o));
     CHECK(!pending && packets == sent && o.host_challenge_started_ms == issued);
+    /* Retire two stereo receipts in the same visit. Each repeated wait
+       must reuse its own command, even when collected in reverse order. */
+    snd_channel_receipt_t other = callers[1].receipt;
+    CHECK(!snd_channel_observed_poll(&other, 100, &o));
+    deadline = timer_ms_gettime64() + 100;
+    paused = true;
+    uint32_t left = 0;
+    CHECK(snd_observation_step_consume(&r, deadline, &left) == 1);
+    CHECK(snd_observation_step_consume(&other, deadline, &pending) == 1);
+    CHECK(left && left != pending && slots[0].ack_pending);
+    sent = packets;
+    uint32_t ack = pending;
+    CHECK(ack && snd_observation_step_consume(&other, deadline, &pending) == 1);
+    CHECK(snd_observation_step_consume(&r, deadline, &left) == 1);
+    CHECK(pending == ack && packets == sent && slots[1].ack_pending);
+    paused = false;
+    drain();
+    CHECK(!snd_observation_step_consume(&other, deadline, &pending));
+    CHECK(!pending && packets == sent && !slots[1].token);
+    CHECK(slots[0].token == r.token && slots[0].ack_pending);
+    CHECK(!snd_observation_step_consume(&r, deadline, &left));
+    CHECK(!left && !slots[0].token && packets == sent);
+    CHECK(!submit(0, &r) && !snd_channel_observed_poll(&r, 100, &o));
     /* ACK may execute after timeout. Retry must obtain a fresh idempotent ACK. */
     paused = true;
     CHECK(snd_channel_observed_consume(&r, 5) == -1 && errno == ETIMEDOUT && slots[0].token == r.token);

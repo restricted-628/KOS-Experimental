@@ -60,6 +60,9 @@ int snd_observation_poll_until(const snd_channel_receipt_t *receipt,
 int snd_observation_step_sample(const snd_channel_receipt_t *receipt,
     uint64_t deadline, uint32_t *cookie, uint64_t *started,
     snd_channel_observation_t *observation);
+/* Same ownership and retry rules for a consume acknowledgement. */
+int snd_observation_step_consume(const snd_channel_receipt_t *receipt,
+    uint64_t deadline, uint32_t *cookie);
 int snd_observation_consume_until(const snd_channel_receipt_t *receipt,
     uint64_t deadline);
 int snd_observation_completion_until(unsigned channel, uint32_t expected_session,

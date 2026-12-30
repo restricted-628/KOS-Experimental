@@ -2725,8 +2725,9 @@ typedef struct retained_batch {
 
 typedef struct retained_split {
     retained_cursor_t next[2];
-    uint64_t deadline, issued;
-    uint32_t cookie;
+    uint64_t deadline, issued[2];
+    uint32_t cookie[2], ack_cookie[2];
+    bool paired;
     unsigned side;
     enum { SAMPLE_CURSOR, BEFORE_UPLOAD, AFTER_UPLOAD } phase;
     retained_batch_t batch;
@@ -2943,16 +2944,31 @@ static int retained_sample_progress(snd_retained_pcm_t *pcm, retained_cursor_t *
     retained_split_t *split) {
     bool updating = phase == RETAINED_SAMPLE_CONTROL_NEW;
     retained_control_t *control = &pcm->controls[pcm->active_control];
+    /* The exclusive owner can have one challenge outstanding per channel.
+       Queue both before yielding. A partial submit must retain the first
+       cookie and the original deadline across a control retry. */
+    if(split && pcm->channels == 2 && !split->side && !split->cookie[1]) {
+        for(unsigned i = 0; i < 2; ++i) {
+            if(split->cookie[i])
+                continue;
+            snd_channel_observation_t unused;
+            if(snd_observation_step_sample(&pcm->receipt[i], deadline,
+                    &split->cookie[i], &split->issued[i], &unused) < 0)
+                return -1;
+        }
+        split->paired = true;
+        return 1;
+    }
+
     for(unsigned i = split ? split->side : 0; i < pcm->channels; ++i) {
         snd_channel_observation_t obs;
         const retained_cursor_t *prev = &pcm->cursor[i];
 
         if(split) {
             int result = snd_observation_step_sample(&pcm->receipt[i], deadline,
-                &split->cookie, &split->issued, &obs);
+                &split->cookie[i], &split->issued[i], &obs);
             if(result)
                 return result;
-            split->side = i + 1;
         }
         else if(snd_observation_poll_until(&pcm->receipt[i], deadline, &obs) < 0)
             return -1;
@@ -2998,15 +3014,32 @@ static int retained_sample_progress(snd_retained_pcm_t *pcm, retained_cursor_t *
             errno = EOVERFLOW;
             return -1;
         }
+        if(i) {
+            bool paired = split && split->paired;
+            if(obs.host_challenge_started_ms < (paired ? next[0].before_ms : next[0].after_ms) ||
+               obs.host_observed_ms < next[0].after_ms) {
+                errno = EPROTO;
+                return -1;
+            }
+            /* The ARM refreshes live positions between commands. Overlapping
+               observations can straddle that refresh. Never credit a reverse
+               pair. Reissue just the right challenge once, strictly after
+               the left read, if the overlap can account for the difference. */
+            if(paired && prev->frames + delta < next[0].frames &&
+               obs.host_challenge_started_ms <= next[0].after_ms &&
+               next[0].frames - (prev->frames + delta) <=
+                   retained_movement(pcm, next[0].after_ms - obs.host_challenge_started_ms)) {
+                split->paired = false;
+                return 1;
+            }
+        }
         next[i] = (retained_cursor_t){ prev->frames + delta,
             obs.host_challenge_started_ms, obs.host_observed_ms };
+        if(split)
+            split->side = i + 1;
     }
 
     uint64_t latest = next[pcm->channels - 1].after_ms;
-    if(pcm->channels == 2 && next[1].before_ms < next[0].after_ms) {
-        errno = EPROTO;
-        return -1;
-    }
     for(unsigned i = 0; i < pcm->channels; ++i) {
         uint64_t possible = retained_movement(pcm, latest - next[i].before_ms);
         /* It must still be possible to prove the entire interval was backed
@@ -3033,9 +3066,8 @@ static int retained_sample_progress(snd_retained_pcm_t *pcm, retained_cursor_t *
     *output = next[0].frames;
     if(pcm->channels == 2) {
         /* Synchronized key-on and equal fixed pitch define one timeline.
-           The right challenge starts after the left observation ends.
-           Elapsed time can advance the later cursor, never move it back.
-           There is no qualified reverse tolerance for this profile. */
+           Both channels must have reached the credited left position.
+           Check the skew against the full observation window. */
         uint64_t left = next[0].frames;
         uint64_t right = next[1].frames;
         if(right < left ||
@@ -3217,7 +3249,8 @@ static int retained_write(snd_retained_pcm_t *pcm, bool running) {
     return 0;
 }
 
-static int retained_consume(snd_retained_pcm_t *pcm, unsigned i, uint64_t deadline) {
+static int retained_consume_progress(snd_retained_pcm_t *pcm, unsigned i, uint64_t deadline,
+                                     retained_split_t *split) {
     if(!pcm->receipt[i].token)
         return 0;
     if(!pcm->receipt_polled[i]) {
@@ -3226,11 +3259,17 @@ static int retained_consume(snd_retained_pcm_t *pcm, unsigned i, uint64_t deadli
             return -1;
         pcm->receipt_polled[i] = true;
     }
-    if(snd_observation_consume_until(&pcm->receipt[i], deadline) < 0)
-        return -1;
+    int rc = split ? snd_observation_step_consume(&pcm->receipt[i], deadline, &split->ack_cookie[i]) :
+        snd_observation_consume_until(&pcm->receipt[i], deadline);
+    if(rc)
+        return rc;
     pcm->receipt[i] = (snd_channel_receipt_t){0};
     pcm->receipt_polled[i] = false;
     return 0;
+}
+
+static int retained_consume(snd_retained_pcm_t *pcm, unsigned i, uint64_t deadline) {
+    return retained_consume_progress(pcm, i, deadline, NULL);
 }
 
 static int retained_confirm_key_off(snd_retained_pcm_t *pcm, unsigned i,
@@ -3531,39 +3570,75 @@ static int retained_control_submit(snd_retained_pcm_t *pcm, unsigned i,
 
 /* The lease serializes PAN, TL and refill. Advance with the same tokens after a
    timeout. The old cursor stays intact until all active anchors qualify. */
-static int retained_control_step(snd_retained_pcm_t *pcm, strchan_t *stream) {
+static int retained_control_step(snd_retained_pcm_t *pcm, strchan_t *stream,
+                                 retained_split_t *split) {
     retained_control_t *control = &pcm->controls[pcm->active_control];
     uint64_t now = timer_ms_gettime64();
     uint64_t deadline = now + RETAINED_CONTROL_STEP_MS;
+    if(split) {
+        if(!split->deadline)
+            split->deadline = now + RETAINED_OBSERVE_MS;
+        /* Preserve the shorter per-call I/O budget as well as the
+           overall bound on a cooperative transaction. */
+        if(deadline > split->deadline)
+            deadline = split->deadline;
+    }
     while(deadline > now && !retained_control_room(pcm, deadline))
         --deadline;
-    if(deadline == now) {
+    if(deadline <= now) {
         errno = ETIMEDOUT;
         goto failed;
     }
 
-    retained_cursor_t next[2];
+    retained_cursor_t local[2];
+    retained_cursor_t *next = split ? split->next : local;
+    int rc;
     uint64_t output;
     if(!pcm->control_rotating) {
-        if(retained_sample_until(pcm, next, &output, deadline, RETAINED_SAMPLE_CONTROL_OLD) < 0)
+        rc = retained_sample_progress(pcm, next, &output, deadline, RETAINED_SAMPLE_CONTROL_OLD, split);
+        if(rc < 0)
             goto failed;
+        if(rc)
+            return 0;
+        if(split)
+            split->side = 0;
         retained_credit(pcm, next, output);
         pcm->control_rotating = true;
     }
 
+    /* Retire both old receipts in parallel on the cooperative path.
+       Each channel keeps its own pending cookie. Submit no replacement
+       until both acknowledgements arrive, even across a partial retry. */
+    if(split && !control->admitted) {
+        bool pending = false;
+        for(unsigned i = 0; i < pcm->channels; ++i) {
+            rc = retained_consume_progress(pcm, i, deadline, split);
+            if(rc < 0)
+                goto failed;
+            pending |= rc > 0;
+        }
+        if(pending)
+            return 0;
+    }
     for(unsigned i = 0; i < pcm->channels; ++i) {
         unsigned bit = 1u << i;
         if(control->admitted & bit)
             continue;
-        if(retained_consume(pcm, i, deadline) < 0 ||
-           retained_control_submit(pcm, i, (unsigned)stream->ch[i],
+        if(!split && retained_consume(pcm, i, deadline) < 0)
+            goto failed;
+        if(retained_control_submit(pcm, i, (unsigned)stream->ch[i],
                                    control->requested[i], deadline) < 0)
             goto failed;
         control->admitted |= bit;
         control->unknown |= bit;
     }
-    if(retained_sample_until(pcm, next, &output, deadline, RETAINED_SAMPLE_CONTROL_NEW) < 0)
+    rc = retained_sample_progress(pcm, next, &output, deadline, RETAINED_SAMPLE_CONTROL_NEW, split);
+    if(rc < 0)
         goto failed;
+    if(rc)
+        return 0;
+    if(split)
+        split->side = 0;
 
     retained_credit(pcm, next, output);
     control->state = SND_RETAINED_GAIN_APPLIED;
@@ -3572,7 +3647,8 @@ static int retained_control_step(snd_retained_pcm_t *pcm, strchan_t *stream) {
 
 failed:
     control->error = errno ? errno : EIO;
-    if((errno == EAGAIN || errno == ETIMEDOUT || errno == EBUSY) &&
+    if((!split || timer_ms_gettime64() < split->deadline) &&
+       (errno == EAGAIN || errno == ETIMEDOUT || errno == EBUSY) &&
        retained_control_room(pcm, timer_ms_gettime64() + 1))
         return 0;
 
@@ -3593,6 +3669,19 @@ int snd_retained_pcm_enable_split_refill(snd_retained_pcm_t *pcm) {
    storage; stop can consume its receipt in queue order, even mid-sample. */
 static int retained_step_locked(snd_retained_pcm_t *pcm) {
     retained_split_t *split = pcm->split;
+    /* A control rotates both channel receipts. Finish it before reusing
+       the same split cursor and cookie for a half-ring refill. */
+    if(retained_control_pending(pcm)) {
+        int rc = retained_control_step(pcm, &streams[pcm->handle], split);
+        if(rc <= 0)
+            return rc < 0 ? -1 : 1;
+        split->deadline = 0;
+        if(pcm->written - pcm->output > pcm->ring / 2 - 2)
+            return 0;
+        if(retained_stage(pcm, &split->batch) < 0)
+            return -1;
+        split->phase = BEFORE_UPLOAD;
+    }
     for(;;) {
         uint64_t output;
         if(!split->deadline)
@@ -3636,8 +3725,6 @@ int snd_retained_pcm_step_split_refill(snd_retained_pcm_t *pcm) {
         errno = pcm->first_error;
         return -1;
     }
-    if(retained_control_pending(pcm))
-        return snd_retained_pcm_poll(pcm);
     if(mutex_lock(&stream_state_mutex) < 0)
         return -1;
     int rc = retained_step_locked(pcm);
@@ -3662,7 +3749,7 @@ int snd_retained_pcm_poll(snd_retained_pcm_t *pcm) {
         return -1;
     int result;
     if(retained_control_pending(pcm)) {
-        result = retained_control_step(pcm, &streams[pcm->handle]);
+        result = retained_control_step(pcm, &streams[pcm->handle], NULL);
         if(result <= 0)
             goto done;
     }

@@ -43,6 +43,10 @@ static snd_retained_pcm_t *open_case_with_channels(enum fill_mode next_mode, uns
     snd_retained_pcm_t *pcm = NULL;
     memset(streams, 0, sizeof(streams));
     retire_callback = true;
+    ack_submissions[0] = ack_submissions[1] = 0;
+    delay_ack = busy_ack = fail_ack = -1;
+    split_requests[0] = split_requests[1] = 0;
+    delay_sample = busy_submit = -1;
     stream_sem = 1;
     held_stop_channel = timeout_ack_channel = -1;
     stop_submissions[0] = stop_submissions[1] = 0;
@@ -740,9 +744,53 @@ static void test_retained_memory(void) {
     puts("RETAINED MEMORY HOST PASS: tail, rewind, paired commit, error, lease");
 }
 
+static void test_split_control(void) {
+    /* Interrupt paired sampling, either consume acknowledgement,
+       replacement sampling, or the resulting half-ring refill. */
+    for(unsigned stop = 1; stop <= 6; ++stop) {
+        snd_retained_pcm_t *pcm = open_case(TWO_SOURCES);
+        assert(!snd_retained_pcm_enable_split_refill(pcm));
+        assert(!snd_retained_pcm_start(pcm));
+        gain_features |= AICA_DRIVER_FEATURE_OBSERVATION;
+        uint64_t id;
+        assert(!snd_retained_pcm_pan_begin(pcm, 31, 15, &id));
+        now += 13;
+        position[0] = position[1] = 520;
+        for(unsigned i = 1; i <= stop; ++i) {
+            int rc = snd_retained_pcm_step_split_refill(pcm);
+            assert(rc == (i < 6));
+            if(rc)
+                assert(snd_retained_pcm_poll(pcm) < 0 && errno == EBUSY);
+            snd_retained_pan_status_t status;
+            assert(!snd_retained_pcm_pan_status(pcm, id, &status));
+            assert(status.state == (i < 4 ? SND_RETAINED_PAN_PENDING : SND_RETAINED_PAN_APPLIED));
+            assert(query(pcm, 1).valid == (i >= 4));
+            assert(pan_submissions[0] == (i >= 3) && pan_submissions[1] == (i >= 3));
+            assert(calls == (i < 4 ? 2u : 3u));
+            assert(pcm->written == (i < 6 ? 1024u : 1536u));
+        }
+        stop_case(pcm);
+    }
+
+    snd_retained_pcm_t *pcm = open_case(SILENCE);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    uint64_t id;
+    assert(!snd_retained_pcm_gain_begin(pcm, 16, 17, &id));
+    for(unsigned i = 1; i <= 4; ++i)
+        assert(snd_retained_pcm_step_split_refill(pcm) == (i < 4));
+    assert(gain_tl[0] == 16 && gain_tl[1] == 17);
+    assert(!snd_retained_pcm_gain_begin(pcm, 20, 21, &id));
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    now += RETAINED_OBSERVE_MS;
+    assert(snd_retained_pcm_step_split_refill(pcm) < 0 && errno == ETIMEDOUT);
+    assert(pcm->first_error == ETIMEDOUT);
+    stop_case(pcm);
+}
+
 static void test_split(void) {
-    /* Interrupt each of the six sample legs, including after the upload. */
-    for(unsigned stop = 1; stop <= 7; ++stop) {
+    /* Interrupt each paired sample, including after the upload. */
+    for(unsigned stop = 1; stop <= 4; ++stop) {
         snd_retained_pcm_t *pcm = open_case(TWO_SOURCES);
         assert(!snd_retained_pcm_enable_split_refill(pcm));
         assert(!snd_retained_pcm_start(pcm));
@@ -750,10 +798,10 @@ static void test_split(void) {
         position[0] = position[1] = 520;
         for(unsigned i = 1; i <= stop; ++i) {
             int rc = snd_retained_pcm_step_split_refill(pcm);
-            assert(rc == (i < 7));
-            assert(calls == (i < 3 ? 2u : 3u));
-            assert(dmas == (i < 5 ? 4u : 6u));
-            assert(pcm->written == (i < 7 ? 1024u : 1536u));
+            assert(rc == (i < 4));
+            assert(calls == (i < 2 ? 2u : 3u));
+            assert(dmas == (i < 3 ? 4u : 6u));
+            assert(pcm->written == (i < 4 ? 1024u : 1536u));
             if(rc)
                 assert(snd_retained_pcm_poll(pcm) < 0 && errno == EBUSY);
         }
@@ -769,7 +817,191 @@ static void test_split(void) {
     stop_case(pcm);
 }
 
+static snd_retained_pcm_t *start_split_pair(void) {
+    snd_retained_pcm_t *pcm = open_case(TWO_SOURCES);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    now += 5;
+    position[0] = position[1] = 180;
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(split_requests[0] == 1 && split_requests[1] == 1);
+    assert(!pcm->output && !query(pcm, 1).source_frames);
+    return pcm;
+}
+
+static void test_split_pair(void) {
+    for(int side = 0; side < 2; ++side) {
+        snd_retained_pcm_t *pcm = start_split_pair();
+        delay_sample = side;
+        assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+        assert(!pcm->output && !query(pcm, 1).source_frames);
+        assert(!snd_retained_pcm_step_split_refill(pcm));
+        assert(split_requests[0] == 1 && split_requests[1] == 1);
+        assert(pcm->output == 180 && query(pcm, 1).source_frames == 100);
+        stop_case(pcm);
+
+        pcm = start_split_pair();
+        delay_sample = side;
+        assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+        stop_case(pcm);
+    }
+
+    /* Overlapping samples can straddle a live refresh. Require a new
+       right observation before permitting any progress on either side. */
+    for(int recover = 0; recover < 2; ++recover) {
+        snd_retained_pcm_t *pcm = start_split_pair();
+        uint64_t deadline = pcm->split->deadline;
+        ++now;
+        position[1] = 160;
+        assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+        assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+        assert(split_requests[0] == 1 && split_requests[1] == 2);
+        assert(!pcm->output && pcm->split->deadline == deadline);
+        if(recover) {
+            position[1] = 220;
+            assert(!snd_retained_pcm_step_split_refill(pcm));
+            assert(pcm->output == 180);
+        }
+        else {
+            assert(snd_retained_pcm_step_split_refill(pcm) < 0 && errno == EPROTO);
+            assert(!pcm->output && !query(pcm, 1).valid);
+        }
+        stop_case(pcm);
+    }
+
+    /* Bad attribution and skew outside the overlap bound remain fatal. */
+    for(int i = 0; i < 3; ++i) {
+        snd_retained_pcm_t *pcm = start_split_pair();
+        if(i == 0)
+            bad_channel = 1;
+        else
+            position[i - 1] = 0;
+        assert(snd_retained_pcm_step_split_refill(pcm) < 0 && errno == EPROTO);
+        assert(!pcm->output && !query(pcm, 1).valid);
+        stop_case(pcm);
+    }
+
+    /* Retry a partial control submission without duplicating the left
+       request or extending its deadline. */
+    snd_retained_pcm_t *pcm = open_case(SILENCE);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    uint64_t id;
+    assert(!snd_retained_pcm_gain_begin(pcm, 16, 17, &id));
+    busy_submit = 1;
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(split_requests[0] == 1 && !split_requests[1]);
+    uint64_t deadline = pcm->split->deadline;
+    ++now;
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(split_requests[0] == 1 && split_requests[1] == 1);
+    assert(pcm->split->deadline == deadline);
+    for(unsigned i = 0; i < 3; ++i)
+        assert(snd_retained_pcm_step_split_refill(pcm) == (i < 2));
+    assert(gain_tl[0] == 16 && gain_tl[1] == 17);
+    stop_case(pcm);
+
+    pcm = open_case_with_channels(SILENCE, 1);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(!snd_retained_pcm_step_split_refill(pcm));
+    assert(split_requests[0] == 1 && !split_requests[1]);
+    stop_case(pcm);
+    puts("RETAINED PAIRED SAMPLE PASS delayed replies, skew, retry, stop and mono");
+}
+
+/* Reach the first stereo consume turn with an unchanged output clock. */
+static snd_retained_pcm_t *begin_split_gain(bool partial) {
+    snd_retained_pcm_t *pcm = open_case(SILENCE);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    uint64_t id;
+    assert(!snd_retained_pcm_gain_begin(pcm, 16, 17, &id));
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    if(partial)
+        busy_ack = 1;
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(ack_submissions[0] == 1 && ack_submissions[1] == !partial);
+    assert(!gain_submissions[0] && !gain_submissions[1]);
+    assert(!query(pcm, 0).valid);
+    return pcm;
+}
+
+static void test_split_ack(void) {
+    for(int side = 0; side < 2; ++side) {
+        for(int stop = 0; stop < 2; ++stop) {
+            snd_retained_pcm_t *pcm = begin_split_gain(false);
+            uint64_t deadline = pcm->split->deadline;
+            delay_ack = side;
+            assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+            assert(!gain_submissions[0] && !gain_submissions[1]);
+            assert(!query(pcm, 0).valid);
+            assert(pcm->receipt[side].token && !pcm->receipt[1 - side].token);
+            if(!stop) {
+                ++now;
+                assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+                assert(pcm->split->deadline == deadline);
+                assert(ack_submissions[0] == 1 && ack_submissions[1] == 1);
+                assert(gain_submissions[0] == 1 && gain_submissions[1] == 1);
+                assert(!query(pcm, 0).valid);
+                assert(!snd_retained_pcm_step_split_refill(pcm));
+                assert(query(pcm, 0).valid);
+            }
+            stop_case(pcm);
+        }
+
+        snd_retained_pcm_t *pcm = begin_split_gain(false);
+        fail_ack = side;
+        assert(snd_retained_pcm_step_split_refill(pcm) < 0 && errno == EPROTO);
+        assert(!gain_submissions[0] && !gain_submissions[1]);
+        assert(!query(pcm, 0).valid);
+        stop_case(pcm);
+    }
+
+    /* A busy right submission must not duplicate the left consume. */
+    snd_retained_pcm_t *pcm = begin_split_gain(true);
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(!gain_submissions[0] && !gain_submissions[1]);
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(!snd_retained_pcm_step_split_refill(pcm));
+    assert(ack_submissions[0] == 1 && ack_submissions[1] == 1);
+    stop_case(pcm);
+
+    /* Retry only the missing replacement when the first was admitted. */
+    pcm = begin_split_gain(false);
+    gain_submit_error = EAGAIN;
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(gain_submissions[0] == 1 && !gain_submissions[1]);
+    assert(snd_retained_pcm_step_split_refill(pcm) == 1);
+    assert(!snd_retained_pcm_step_split_refill(pcm));
+    assert(ack_submissions[0] == 1 && ack_submissions[1] == 1);
+    assert(gain_submissions[0] == 1 && gain_submissions[1] == 1);
+    stop_case(pcm);
+
+    pcm = begin_split_gain(false);
+    now += RETAINED_OBSERVE_MS;
+    assert(snd_retained_pcm_step_split_refill(pcm) < 0 && errno == ETIMEDOUT);
+    assert(!gain_submissions[0] && !gain_submissions[1]);
+    stop_case(pcm);
+
+    pcm = open_case_with_channels(SILENCE, 1);
+    assert(!snd_retained_pcm_enable_split_refill(pcm));
+    assert(!snd_retained_pcm_start(pcm));
+    uint64_t id;
+    assert(!snd_retained_pcm_gain_begin(pcm, 16, 17, &id));
+    for(unsigned i = 1; i <= 4; ++i)
+        assert(snd_retained_pcm_step_split_refill(pcm) == (i < 4));
+    assert(mono_gain_status(pcm, id).state == SND_RETAINED_GAIN_APPLIED);
+    assert(ack_submissions[0] == 1 && !ack_submissions[1]);
+    stop_case(pcm);
+    puts("RETAINED PAIRED ACK PASS asymmetric delay, errors, partial retries, stop, timeout and mono");
+}
+
 int main(void) {
+    test_split_ack();
+    test_split_pair();
+    test_split_control();
     test_split();
     test_retained_memory();
     test_retained_pan();

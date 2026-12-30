@@ -251,6 +251,32 @@ int pvr_scene_set_filter(bool dither, uint8_t outer, uint8_t center);
     One is the default. Zero presents at render completion and can tear. */
 int pvr_set_present_interval(unsigned interval);
 
+/** \brief Test whether a completed scene may flip on this VBlank.
+
+    Called with interrupts masked after the minimum interval has elapsed.
+    Return false to keep the current framebuffer for another field. The
+    callback must be bounded and must not block, allocate, or modify PVR
+    state. The first argument is the field count since the previous flip.
+*/
+typedef bool (*pvr_present_gate_t)(unsigned fields, void *context);
+
+/** \brief Attach a one-shot display condition to an open framebuffer scene.
+
+    Call from the render owner after scene begin and before submitting lists.
+    Only one gate may be outstanding. The callback and context must remain
+    live until DISPLAYED, explicit removal, or shutdown. COMPLETE only
+    retires texture reads. A false result delays subsequent framebuffer
+    rendering, so the condition must advance independently of the renderer.
+
+    Pass NULL for the callback to remove the outstanding condition, even
+    after submission. This permits the next eligible flip. A ticket wait
+    timeout alone does not remove the condition. Strip rendering, immediate
+    presentation, deferred regions and texture targets cannot use a gate.
+
+    \return Zero on success, or -1 with errno set on error.
+*/
+int pvr_scene_set_present_gate(pvr_present_gate_t callback, void *context);
+
 /** \brief Wait for VBlanks in thread context. The optional service function
     runs between polls with interrupts enabled. A zero timeout waits forever. */
 int pvr_wait_vblanks(unsigned count, unsigned timeout_ms,

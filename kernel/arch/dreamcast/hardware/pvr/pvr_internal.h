@@ -319,7 +319,18 @@ typedef struct {
     uint32_t rtt_pack_mask;
     bool pal_expanded;
     bool strip_ignore_first, strip_halted, strip_retry;
+
+    // One optional VBlank condition, scoped to a single render identity.
+    pvr_present_gate_t present_gate;
+    void *present_context;
+    pvr_render_id_t gated_render_id;
 } pvr_state_t;
+
+static inline void pvr_clear_present_gate(volatile pvr_state_t *state) {
+    state->present_gate = NULL;
+    state->present_context = NULL;
+    state->gated_render_id = PVR_RENDER_ID_INVALID;
+}
 
 /* There will be exactly one of these in KOS (in pvr_globals.c) */
 extern volatile pvr_state_t pvr_state;

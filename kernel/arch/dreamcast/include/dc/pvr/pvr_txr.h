@@ -349,6 +349,11 @@ typedef struct pvr_txr_residency {
 
     Width and height must be powers of two from 8 through 1024, except that an
     X32-stride surface accepts widths from 32 through 992 in multiples of 32.
+    Non-mipmapped X32-stride YUV422 surfaces also accept heights from 16
+    through 1024 in multiples of 16. These dimensions describe VRAM storage.
+    Supply power-of-two dimensions to the polygon context and restrict the
+    sampling footprint to the backed rows and columns.
+
     Mipmapped surfaces must be square. Palette formats are twiddled and cannot
     be combined with linear or X32-stride storage. This generic constructor
     uses the full 2048-byte VQ codebook. Use pvr_txr_surface_init_vq() for
@@ -774,8 +779,13 @@ int pvr_txr_surface_upload_codebook_async(const pvr_txr_surface_t *surface,
 
 /** \brief Validate a YUV surface and calculate its encoded source size.
 
-    The destination must be a non-mipmapped, linear YUV422 surface whose width
-    and height are multiples of 16 from 16 through 1024. Input consists of
+    Use a non-mipmapped linear or X32-stride YUV422 surface with dimensions
+    divisible by 16. For stride surfaces, set the shared sampling stride with
+    pvr_txr_set_stride() before drawing. Conversion uses the surface width
+    and does not change the shared register. For example, a 640x448 surface
+    needs 560 KiB of VRAM. Use stride 640 and a 1024x512 polygon texture
+    with point sampling and UVs from (0, 0) to (0.625, 0.875).
+    Input consists of
     complete 16x16 macroblocks in row-major order. Each YUV420 macroblock is
     U64, V64, then Y256 bytes; each YUV422 macroblock is U64, V64, Y128,
     U64, V64, then Y128 bytes.
@@ -799,6 +809,19 @@ int pvr_txr_surface_yuv_upload_async(const pvr_txr_surface_t *surface,
                                      pvr_txr_yuv_format_t format,
                                      const void *src, size_t byte_size,
                                      pvr_txr_request_t **request);
+
+/** \brief Upload the top \a height pixel rows of a YUV surface.
+
+    Same lifetime and input order as pvr_txr_surface_yuv_upload_async().
+    Supply a positive multiple of 16 up to the surface height. Input covers
+    exactly surface->width * height pixels. Lower rows remain untouched.
+    Keep texture coordinates and filtering inside the initialized region.
+*/
+int pvr_txr_surface_yuv_upload_rows_async(const pvr_txr_surface_t *surface,
+                                          pvr_txr_yuv_format_t format,
+                                          unsigned height, const void *src,
+                                          size_t byte_size,
+                                          pvr_txr_request_t **request);
 
 /** \brief Convert a grid of independent 16x16 macroblocks in one request.
     Each grid dimension is 1..64. Destination is a 32-byte aligned allocation

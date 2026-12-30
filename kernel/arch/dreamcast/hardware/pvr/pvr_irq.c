@@ -247,9 +247,18 @@ void pvr_vblank_handler(uint32_t code, void *data) {
         pvr_state.strip_halted = false;
         PVR_SET(PVR_ISP_START, PVR_ISP_START_GO);
     }
-    if(pvr_state.render_completed &&
-       pvr_state.vbl_count - pvr_state.last_flip >= pvr_state.pending_interval)
-        present_frame();
+    if(pvr_state.render_completed) {
+        unsigned fields = pvr_state.vbl_count - pvr_state.last_flip;
+        if(fields >= pvr_state.pending_interval) {
+            pvr_present_gate_t gate = pvr_state.present_gate;
+            if(!gate || pvr_state.gated_render_id != pvr_state.pending_display_render_id)
+                present_frame();
+            else if(gate(fields, pvr_state.present_context)) {
+                pvr_clear_present_gate(&pvr_state);
+                present_frame();
+            }
+        }
+    }
 
     // We may have a pending render, that couldn't be done as the previous
     // render wasn't flipped yet; do it now.

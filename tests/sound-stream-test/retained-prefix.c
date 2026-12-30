@@ -287,6 +287,34 @@ static int snd_observation_consume_until(const snd_channel_receipt_t *receipt,
         key_off_tl_acks |= 1u << receipt->channel;
     return 0;
 }
+static unsigned ack_submissions[2];
+static int delay_ack = -1, busy_ack = -1, fail_ack = -1;
+static int snd_observation_step_consume(const snd_channel_receipt_t *r,
+    uint64_t deadline, uint32_t *pending) {
+    if(!*pending) {
+        if(busy_ack == (int)r->channel) {
+            busy_ack = -1;
+            errno = EBUSY;
+            return -1;
+        }
+        ++ack_submissions[r->channel];
+        *pending = r->token;
+        return 1;
+    }
+    assert(*pending == r->token);
+    if(delay_ack == (int)r->channel) {
+        delay_ack = -1;
+        return 1;
+    }
+    if(fail_ack == (int)r->channel) {
+        errno = EPROTO;
+        return -1;
+    }
+    *pending = 0;
+    return snd_observation_consume_until(r, deadline);
+}
+static unsigned split_requests[2];
+static int delay_sample = -1, busy_submit = -1;
 static int snd_observation_step_sample(const snd_channel_receipt_t *r,
     uint64_t deadline, uint32_t *pending, uint64_t *issued, snd_channel_observation_t *o) {
     if(now >= deadline) {
@@ -294,11 +322,21 @@ static int snd_observation_step_sample(const snd_channel_receipt_t *r,
         return -1;
     }
     if(!*pending) {
+        if((int)r->channel == busy_submit) {
+            busy_submit = -1;
+            errno = EBUSY;
+            return -1;
+        }
+        ++split_requests[r->channel];
         *pending = r->token;
         *issued = now;
         return 1;
     }
     assert(*pending == r->token);
+    if((int)r->channel == delay_sample) {
+        delay_sample = -1;
+        return 1;
+    }
     *pending = 0;
     int rc = snd_observation_poll_until(r, deadline, o);
     if(!rc)

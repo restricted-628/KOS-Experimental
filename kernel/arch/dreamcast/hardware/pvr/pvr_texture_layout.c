@@ -107,8 +107,13 @@ static int surface_init(pvr_txr_surface_t *surface, uint32_t width,
     }
 
     if(layout == PVR_TXR_SURFACE_STRIDE) {
+        /* The converter writes whole macroblock rows. The polygon's
+           power-of-two sampling extent is independent of these rows. */
+        bool yuv_rows = format == PVR_TXR_SURFACE_YUV422 && !mipmapped
+                     && height >= 16 && height <= 1024 && !(height & 15u);
+
         if(width < 32 || width > 992 || (width & 31u)
-           || !power_of_two_texture_dimension(height)) {
+           || (!yuv_rows && !power_of_two_texture_dimension(height))) {
             errno = EINVAL;
             return -1;
         }
@@ -381,7 +386,8 @@ int pvr_txr_surface_yuv_input_size(const pvr_txr_surface_t *surface,
     }
 
     if(surface->format != PVR_TXR_SURFACE_YUV422
-       || surface->layout != PVR_TXR_SURFACE_LINEAR
+       || (surface->layout != PVR_TXR_SURFACE_LINEAR
+           && surface->layout != PVR_TXR_SURFACE_STRIDE)
        || surface->mipmapped) {
         errno = ENOTSUP;
         return -1;

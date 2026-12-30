@@ -914,10 +914,38 @@ static int output_editable(void) {
     return 0;
 }
 
+int pvr_scene_set_present_gate(pvr_present_gate_t callback, void *context) {
+    if(irq_inside_int()) {
+        errno = EPERM;
+        return -1;
+    }
+    irq_disable_scoped();
+    if(!callback) {
+        pvr_clear_present_gate(&pvr_state);
+        return 0;
+    }
+    if(output_editable() < 0)
+        return -1;
+    if(pvr_state.strip_lines || pvr_state.next_to_texture ||
+       !pvr_state.next_interval || pvr_state.next_output.defer_flip) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    if(pvr_state.present_gate) {
+        errno = EBUSY;
+        return -1;
+    }
+    pvr_state.gated_render_id = pvr_state.scene_render_id;
+    pvr_state.present_context = context;
+    pvr_state.present_gate = callback;
+    return 0;
+}
+
 int pvr_scene_set_region(const pvr_user_clip_t *tiles, bool defer_flip) {
     if(output_editable() < 0)
         return -1;
-    if(pvr_state.strip_lines || (defer_flip && pvr_state.next_to_texture)) {
+    if(pvr_state.strip_lines || (defer_flip && (pvr_state.next_to_texture ||
+       pvr_state.gated_render_id == pvr_state.scene_render_id))) {
         errno = ENOTSUP;
         return -1;
     }
