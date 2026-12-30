@@ -9,11 +9,16 @@ adapter and integration documentation; separate KOS helpers live under
 ## Source ownership and initialization
 
 `upstream/` is a Git submodule pinned to
-`3bfab77fd046441617439cea1a6c39ede366e1a6`, from
+`afbf4efba7bbceeda4df91126a8566aff4ea8706`, from
 `https://github.com/gyrovorbis/sh4zam.git`. Upstream history, author notices,
 and license are retained; no local source patches are applied. Updating
 the dependency remains a separate reviewed change, not an automatic checkout
 of a moving branch.
+
+This revision fixes dropped stores in optimized SH-4 builds of the forward
+and reverse 4x4 matrix operations on 4-byte-aligned buffers. Both inline
+assembly inputs now describe all 16 floats. Rebuild the SDK and any application
+objects that use these inline functions.
 
 Use `shz_sin_u16`, `shz_cos_u16` or `shz_tan_u16` for one result from a
 16-bit angle. One turn wraps at 65536. Use `shz_sincosu16` when you need
