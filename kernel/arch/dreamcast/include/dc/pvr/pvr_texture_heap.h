@@ -88,13 +88,15 @@ int pvr_texture_heap_pin(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,
     is uncertain and no ticket exists, keep the pin. */
 int pvr_texture_heap_track(pvr_texture_heap_t *heap, pvr_texture_handle_t handle,
                            const pvr_render_ticket_t *ticket);
-/** Drop an unsubmitted pin only after discarding all commands that use it. */
+/** Drop a pin without an attached heap ticket. Discard unsubmitted commands
+    first. An external owner such as pvr_bank must also have observed COMPLETE
+    for every submitted scene sharing the pin. */
 int pvr_texture_heap_discard(pvr_texture_heap_t *heap, pvr_texture_handle_t handle);
 /** Poll the previously attached render ticket or upload request. EAGAIN or
     unknown custody retains the pin. A terminal failed upload stays unreadable. */
 int pvr_texture_heap_retire(pvr_texture_heap_t *heap, pvr_texture_handle_t handle);
 /** Move at most one unpinned movable texture into a lower, disjoint free span.
-    Returns 1 and publishes the handle pair after verifying the copied words,
+    Returns 1 and publishes the handle pair after the synchronous copy,
     0 when no such move exists, or -1 on error with old bindings intact.
     No overlapping moves, asynchronous copies, or implicit header rewriting.
     Loop during a caller-chosen maintenance interval to compact further. */

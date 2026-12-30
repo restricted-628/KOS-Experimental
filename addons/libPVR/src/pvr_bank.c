@@ -72,7 +72,7 @@ static int reserve(void *ctx, const ovl_bank_catalog_t *catalog,
     if(!empty)
         return fail(ENOSPC);
     pvr_texture_handle_t h;
-    if(pvr_texture_heap_alloc(owner->heap, &layout->prototype, false, &h) < 0)
+    if(pvr_texture_heap_alloc(owner->heap, &layout->prototype, layout->fixed, &h) < 0)
         return -1;
     pvr_texture_write_t write;
     if(pvr_texture_heap_begin_write(owner->heap, h, &write) < 0) {
@@ -157,43 +157,56 @@ int pvr_bank_compact_step(pvr_bank_t *owner) {
     return fail(ESTALE); /* Foreign allocation in a dedicated heap. */
 }
 
-static int palette(pvr_bank_scene_t *scene, const pvr_bank_layout_t *layout,
+static int palette(pvr_bank_t *owner, pvr_bank_texture_t *record,
                    const ovl_bank_token_t *token) {
+    const pvr_bank_layout_t *layout = record->layout;
     unsigned n = colors(layout);
     if(!n) return 0;
     unsigned first = n * layout->palette;
-    pvr_bank_t *owner = scene->owner;
-    for(size_t i = 0; i < scene->count; ++i) {
-        const pvr_bank_layout_t *other = scene->pins[i]->layout;
-        if(other->palette_id == layout->palette_id && other->palette == layout->palette &&
-           colors(other) == n) return 0;
-    }
-    for(size_t i = 0; i < owner->count; ++i) {
-        pvr_bank_texture_t *r = &owner->records[i];
-        if(!r->pinned) continue;
-        unsigned width = colors(r->layout);
-        unsigned start = width * r->layout->palette;
-        if(width && start < first + n && first < start + width)
-            return fail(EBUSY);
-    }
     ovl_bank_view_t view;
     if(ovl_bank_get(token, layout->palette_id, &view) < 0)
         return -1;
-    if(view.asset->kind != OVL_BANK_PALETTE || view.asset->bytes != n * 4)
+    if(view.asset->kind != OVL_BANK_PALETTE || view.asset->bytes != n * 4 || !view.data)
         return fail(EINVAL);
-    return pvr_set_pal_entries(first, view.data, n);
+    /* IDs are local to each bank. Same ID in a different bank need not
+       mean the same colors. Never rewrite a palette still being sampled. */
+    for(size_t i = 0; i < owner->count; ++i) {
+        const pvr_bank_texture_t *r = &owner->records[i];
+        if(!r->pinned || !r->palette_data) continue;
+        unsigned width = colors(r->layout);
+        unsigned start = width * r->layout->palette;
+        if(start >= first + n || first >= start + width) continue;
+        if(start != first || width != n || r->palette_data != view.data)
+            return fail(EBUSY);
+        record->palette_data = view.data;
+        return 0;
+    }
+    if(pvr_set_pal_entries(first, view.data, n) < 0)
+        return -1;
+    record->palette_data = view.data;
+    return 0;
 }
 
 static int unpin(pvr_bank_scene_t *scene, bool submitted) {
-    if(!scene || !scene->owner || scene->submitted != submitted)
+    if(!scene || scene->self != scene || !scene->owner || scene->submitted != submitted)
         return fail(EINVAL);
+    if(submitted) {
+        pvr_render_stage_t stage;
+        if(pvr_render_ticket_get_stage(&scene->ticket, &stage) < 0)
+            return -1;
+        if(stage < PVR_RENDER_STAGE_COMPLETE)
+            return fail(EAGAIN);
+    }
     while(scene->count) {
         pvr_bank_texture_t *r = scene->pins[scene->count - 1];
-        if(submitted && !r->tracked) return fail(EBUSY);
-        if((submitted ? pvr_texture_heap_retire(scene->owner->heap, r->handle)
-                      : pvr_texture_heap_discard(scene->owner->heap, r->handle)) < 0)
-            return -1;
-        r->pinned = r->tracked = false;
+        if(r->pinned == 1) {
+            /* All consumers of this physical pin have retired or discarded. */
+            if(pvr_texture_heap_discard(scene->owner->heap, r->handle) < 0)
+                return -1;
+            r->surface = NULL;
+            r->palette_data = NULL;
+        }
+        --r->pinned;
         --scene->count;
     }
     *scene = (pvr_bank_scene_t){0};
@@ -209,17 +222,17 @@ int pvr_bank_scene_retire(pvr_bank_scene_t *scene) {
 }
 
 int pvr_bank_scene_track(pvr_bank_scene_t *scene, const pvr_render_ticket_t *ticket) {
-    if(!scene || !scene->owner || !ticket || !ticket->id ||
-       (scene->submitted && scene->ticket.id != ticket->id))
+    if(!scene || scene->self != scene || !scene->owner || !ticket || !ticket->id)
         return fail(EINVAL);
-    scene->submitted = true;
-    scene->ticket = *ticket;
-    for(size_t i = 0; i < scene->count; ++i) {
-        pvr_bank_texture_t *r = scene->pins[i];
-        if(!r->tracked && pvr_texture_heap_track(scene->owner->heap, r->handle, ticket) < 0)
-            return -1;
-        r->tracked = true;
+    if(scene->submitted) {
+        const pvr_render_ticket_t *t = &scene->ticket;
+        return t->id == ticket->id && t->target == ticket->target &&
+               t->width == ticket->width && t->height == ticket->height &&
+               t->stride == ticket->stride && t->to_texture == ticket->to_texture ?
+               0 : fail(EINVAL);
     }
+    scene->ticket = *ticket;
+    scene->submitted = true;
     return 0;
 }
 
@@ -229,23 +242,30 @@ int pvr_bank_scene_begin(pvr_bank_scene_t *scene, pvr_bank_t *owner,
     if(!scene || scene->owner || !owner || !owner->records || !pins || !bindings ||
        !ids || !count || count > owner->count)
         return fail(EINVAL);
-    *scene = (pvr_bank_scene_t){.owner = owner, .pins = pins};
+    *scene = (pvr_bank_scene_t){.self = scene, .owner = owner, .pins = pins};
     for(size_t i = 0; i < count; ++i) {
         ovl_bank_view_t view;
         if(ovl_bank_get(token, ids[i], &view) < 0) goto rollback;
-        pvr_bank_texture_t *r = NULL;
-        for(size_t j = 0; j < owner->count; ++j)
-            if(view.resource == &owner->records[j]) r = &owner->records[j];
-        if(!r || !r->ready || r->id != ids[i]) {
+        /* The resident cookie points directly into this registry. */
+        pvr_bank_texture_t *r = view.resource;
+        uintptr_t offset = (uintptr_t)r - (uintptr_t)owner->records;
+        if(offset >= owner->count * sizeof(*r) || offset % sizeof(*r) ||
+           !r->ready || r->id != ids[i]) {
             errno = ESTALE;
             goto rollback;
         }
-        if(palette(scene, r->layout, token) < 0) goto rollback;
-        const pvr_txr_surface_t *surface;
-        if(pvr_texture_heap_pin(owner->heap, r->handle, &surface) < 0) goto rollback;
-        r->pinned = true;
+        if(r->pinned == SIZE_MAX) {
+            errno = EOVERFLOW;
+            goto rollback;
+        }
+        if(palette(owner, r, token) < 0) goto rollback;
+        if(!r->pinned && pvr_texture_heap_pin(owner->heap, r->handle, &r->surface) < 0) {
+            r->palette_data = NULL;
+            goto rollback;
+        }
+        ++r->pinned;
         pins[scene->count++] = r;
-        bindings[i] = (pvr_chunk_texture_binding_t){ids[i], r->layout->palette, surface};
+        bindings[i] = (pvr_chunk_texture_binding_t){ids[i], r->layout->palette, r->surface};
     }
     pvr_chunk_texture_table_t table = {bindings, count};
     if(pvr_chunk_texture_table_open(&table, &scene->table) == 0) return 0;

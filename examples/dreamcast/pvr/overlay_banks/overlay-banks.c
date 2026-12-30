@@ -38,6 +38,34 @@ static void borrow(void *owner) {
     CHECK(!ovl_bank_release(&token));
 }
 
+/* Hold the first scene across a second submission. Retire in reverse order. */
+static void overlap(void) {
+    ovl_bank_token_t token[2] = {0};
+    pvr_bank_scene_t scene[2] = {0};
+    pvr_bank_texture_t *pins[2][2];
+    pvr_chunk_texture_binding_t bindings[2][2];
+    const uint16_t ids[] = {7, 8};
+    for(unsigned i = 0; i < 2; ++i) {
+        CHECK(!ovl_bank_acquire(&group, &token[i]));
+        CHECK(!pvr_bank_scene_begin(&scene[i], &registry, &token[i], ids, 2,
+                                    pins[i], bindings[i]));
+        CHECK(pins[i][0]->pinned == i + 1 && pins[i][1]->pinned == i + 1);
+        pvr_render_ticket_t ticket;
+        CHECK(!pvr_frame_submit(&(pvr_frame_draw_t){0}, &ticket));
+        CHECK(!pvr_bank_scene_track(&scene[i], &ticket));
+        CHECK(!pvr_bank_scene_track(&scene[i], &ticket));
+    }
+    CHECK(scene[0].ticket.id != scene[1].ticket.id && pins[0][0] == pins[1][0]);
+    CHECK(pvr_bank_scene_track(&scene[0], &scene[1].ticket) < 0 && errno == EINVAL);
+    pvr_bank_scene_t copy = scene[1];
+    CHECK(pvr_bank_scene_retire(&copy) < 0 && errno == EINVAL);
+    CHECK(!pvr_render_ticket_wait(&scene[1].ticket, PVR_RENDER_STAGE_COMPLETE, 2000));
+    CHECK(!pvr_bank_scene_retire(&scene[1]) && !ovl_bank_release(&token[1]));
+    CHECK(pins[0][0]->pinned == 1 && slots[pins[0][0]->handle.slot].pinned);
+    CHECK(!pvr_bank_scene_retire(&scene[0]) && !ovl_bank_release(&token[0]));
+    CHECK(!pins[0][0]->pinned && !slots[pins[0][0]->handle.slot].pinned);
+}
+
 static void draw(unsigned expected) {
     ovl_bank_token_t token = {0};
     ovl_bank_view_t recipe, bytes;
@@ -115,7 +143,14 @@ static void check_palettes(void) {
     CHECK(pvr_bank_scene_begin(&scene, &registry, &token, ids, 2, pins, bindings) < 0 &&
           errno == EBUSY && !scene.owner);
     CHECK(!pvr_bank_scene_begin(&scene, &registry, &token, ids, 1, pins, bindings));
-    CHECK(!pvr_bank_scene_discard(&scene));
+    pvr_bank_scene_t other = {0};
+    pvr_bank_texture_t *second[2];
+    pvr_chunk_texture_binding_t extra[2];
+    CHECK(pvr_bank_scene_begin(&other, &registry, &token, ids, 2, second, extra) < 0 &&
+          errno == EBUSY && pins[0]->pinned == 1);
+    CHECK(!pvr_bank_scene_begin(&other, &registry, &token, ids, 1, second, extra));
+    CHECK(pins[0]->pinned == 2 && !pvr_bank_scene_discard(&other));
+    CHECK(pins[0]->pinned == 1 && !pvr_bank_scene_discard(&scene));
     CHECK(!pvr_bank_scene_begin(&scene, &registry, &token, ids + 1, 1, pins, bindings));
     CHECK(!pvr_bank_scene_discard(&scene));
     CHECK(!ovl_bank_release(&token));
@@ -130,6 +165,7 @@ static void run(bool staged) {
     ovl_bank_t *first = NULL, *test = NULL;
     CHECK(!ovl_bank_prepare(&first, "/cd/a.bin", &bank_a, &opts));
     CHECK(!ovl_bank_activate(&group, first));
+    overlap();
     CHECK(!ovl_bank_prepare_async(&test, "/cd/b.bin", &bank_b, &opts));
     ovl_bank_t *overflow = NULL;
     CHECK(ovl_bank_prepare_async(&overflow, "/cd/b.bin", &bank_b, &opts) < 0 &&

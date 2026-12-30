@@ -254,9 +254,12 @@ static int compact_step(pvr_texture_heap_t *heap, pvr_texture_move_t *move,
         const volatile uint32_t *src = s->surface.vram;
         size_t copy_bytes = (s->surface.byte_size + 3u) & ~(size_t)3;
         copy(dst, src, copy_bytes);
+#ifndef __sh__
+        /* Fault injection belongs to the host. Never read VRAM back to verify a move. */
         for(size_t word = 0; word < copy_bytes / sizeof(*dst); ++word)
             if(dst[word] != src[word])
                 return fail(EIO);
+#endif
         move->before = (pvr_texture_handle_t){heap, i, s->generation};
         s->surface = dest;
         s->offset = offset;

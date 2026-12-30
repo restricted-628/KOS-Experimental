@@ -15,6 +15,7 @@ typedef struct pvr_bank_layout {
     uint8_t palette;
     uint32_t palette_id;         /* Required for indexed surfaces. */
     bool linear_source;          /* Convert tightly packed linear pixels to single-level twiddled. */
+    bool fixed;                /**< Keep the same VRAM range until final release. */
 } pvr_bank_layout_t;
 
 typedef struct pvr_bank_texture {
@@ -23,8 +24,11 @@ typedef struct pvr_bank_texture {
     pvr_texture_write_t write;
     const void *texture_key;
     uint32_t id, encoded;
-    size_t references;
-    bool compressed, ready, pinned, tracked;
+    size_t references;          /**< Resident bank references. */
+    size_t pinned;              /**< Independent live scene holds. */
+    const pvr_txr_surface_t *surface;
+    const void *palette_data;
+    bool compressed, ready;
 } pvr_bank_texture_t;
 
 /** Caller-owned registry. Initialize with a dedicated empty heap, immutable
@@ -43,9 +47,13 @@ ovl_bank_target_t pvr_bank_target(pvr_bank_t *owner);
 int pvr_bank_compact_step(pvr_bank_t *owner);
 
 /** Caller supplies parallel arrays with at least count elements. Keep this
-    object, arrays and bank token live until discard or successful retirement.
+    object, arrays and bank token live and stationary until discard or successful
+    retirement. Each simultaneous scene needs separate storage and a token.
+    Multiple scenes may sample the same texture. They share a physical heap
+    pin, never a ticket. Use a single owner thread for all bank operations.
     Do not retain the table, addresses or compiled headers between scenes. */
 typedef struct pvr_bank_scene {
+    struct pvr_bank_scene *self;
     pvr_bank_t *owner;
     pvr_bank_texture_t **pins;
     pvr_chunk_texture_table_view_t table;
@@ -56,7 +64,8 @@ typedef struct pvr_bank_scene {
 
 /** Resolve sorted texture IDs and pin the entire set or unwind. Use a
     zeroed scene. Indexed textures require exclusive palette bank ownership
-    by this registry and global ARGB8888 palette mode. */
+    by this registry and global ARGB8888 palette mode. A live palette range
+    can only be reused with the same resident palette data and range. */
 int pvr_bank_scene_begin(pvr_bank_scene_t *scene, pvr_bank_t *owner,
                          const ovl_bank_token_t *token, const uint16_t *ids, size_t count,
                          pvr_bank_texture_t **pins, pvr_chunk_texture_binding_t *bindings);
@@ -65,7 +74,7 @@ int pvr_bank_scene_discard(pvr_bank_scene_t *scene);
 /** Attach the exact successful finish ticket. On failure retain and retry
     with the same ticket. Never discard uncertain submissions. */
 int pvr_bank_scene_track(pvr_bank_scene_t *scene, const pvr_render_ticket_t *ticket);
-/** Retry until all ticket users retire. */
+/** EAGAIN retains every hold until this scene reaches COMPLETE. */
 int pvr_bank_scene_retire(pvr_bank_scene_t *scene);
 
 __END_DECLS
