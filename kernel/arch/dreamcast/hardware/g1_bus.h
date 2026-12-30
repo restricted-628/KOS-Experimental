@@ -34,6 +34,14 @@
 #define G1_ATA_STATUS_REG       0xA05F709Cu     /* Read, acknowledges IRQ */
 #define G1_ATA_COMMAND_REG      0xA05F709Cu     /* Write */
 
+/* NAOMI shares 0xA05F7018 with the optical communication board. On
+   Dreamcast, polling alternate status avoids acknowledging drive IRQs. */
+#ifdef __NAOMI__
+#define G1_ATA_POLL_STATUS      G1_ATA_STATUS_REG
+#else
+#define G1_ATA_POLL_STATUS      G1_ATA_ALTSTATUS
+#endif
+
 /* Holly PIO and DMA control registers. */
 #define G1_ATA_DMA_ADDRESS      0xA05F7404u     /* Read/Write */
 #define G1_ATA_DMA_LENGTH       0xA05F7408u     /* Read/Write */

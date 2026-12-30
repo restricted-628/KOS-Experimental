@@ -23,6 +23,7 @@ gmon.out
 html/
 /doc/reference/
 /ports/
+/sysroot/
 /examples/errors.txt
 /examples/error_count.txt
 .kos-trace-enabled

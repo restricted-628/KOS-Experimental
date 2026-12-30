@@ -24,10 +24,17 @@ g1-bus-test.o: g1-bus-test.c g1-bus-test-shim.h
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS)
 
-test: $(TARGET)
+$(TARGET)-naomi: g1-bus-test.c $(ROOT)/kernel/arch/dreamcast/hardware/g1_bus.c \
+                 g1-bus-test-shim.h $(ROOT)/kernel/arch/dreamcast/hardware/g1_bus.h
+	$(CC) $(CFLAGS) $(INCLUDES) -D__NAOMI__ -include g1-bus-test-shim.h $(filter %.c,$^) -o $@
+
+$(OBJS): $(ROOT)/kernel/arch/dreamcast/hardware/g1_bus.h
+
+test: $(TARGET) $(TARGET)-naomi
 	./$(TARGET)
 	./$(TARGET) --irq-restore-failure
+	./$(TARGET)-naomi
 
 clean:
-	$(RM) $(TARGET) $(OBJS)
-	$(RM) -r $(TARGET).dSYM
+	$(RM) $(TARGET) $(TARGET)-naomi $(OBJS)
+	$(RM) -r $(TARGET).dSYM $(TARGET)-naomi.dSYM

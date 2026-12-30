@@ -2,7 +2,7 @@
 
    hardware/g1ata.c
    Copyright (C) 2013, 2014, 2015 Lawrence Sebald
-   Copyright (C) 2015, 2023, 2024, 2025 Ruslan Rostovtsev
+   Copyright (C) 2015, 2023, 2024, 2025, 2026 Ruslan Rostovtsev
    Copyright (C) 2026 Joseph Black
 */
 
@@ -292,7 +292,7 @@ static int ata_finish(void) {
 static inline int g1_ata_wait_drq(void) {
     const uint64_t deadline = timer_ms_gettime64() + ATA_COMPLETION_MS;
     do {
-        uint8_t val = IN8(G1_ATA_ALTSTATUS);
+        uint8_t val = IN8(G1_ATA_POLL_STATUS);
         if(!(val & G1_ATA_SR_BSY)) {
             if(ata_result(val) < 0)
                 return -1;
@@ -402,7 +402,7 @@ int g1_ata_read_chs(uint16_t c, uint8_t h, uint8_t s, size_t count,
             if(g1_ata_wait_drq()) {
                 dbglog(DBG_KDEBUG, "g1_ata_read_chs: error reading CHS "
                        "%d, %d, %d of device: %02x\n", (int)c, (int)h, (int)s,
-                       IN8(G1_ATA_ALTSTATUS));
+                       IN8(G1_ATA_POLL_STATUS));
                 errno = EIO;
                 rv = -1;
                 goto out;
@@ -576,7 +576,7 @@ int g1_ata_read_lba(uint64_t sector, size_t count, void *buf) {
             /* Wait for data */
             if(g1_ata_wait_drq()) {
                 dbglog(DBG_KDEBUG, "g1_ata_read_lba: error reading sector %d "
-                       "of device: %02x\n", (int)sector, IN8(G1_ATA_ALTSTATUS));
+                       "of device: %02x\n", (int)sector, IN8(G1_ATA_POLL_STATUS));
                 errno = EIO;
                 rv = -1;
                 goto out;

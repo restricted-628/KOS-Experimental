@@ -54,7 +54,13 @@ static size_t taskfile_index(uintptr_t address) {
 
 uint8_t g1_test_in8(uintptr_t address) {
     ++taskfile_accesses;
+#ifdef __NAOMI__
+    CHECK(address != G1_ATA_ALTSTATUS);
+    if(address == G1_ATA_STATUS_REG)
+#else
+    CHECK(address != G1_ATA_STATUS_REG);
     if(address == G1_ATA_ALTSTATUS)
+#endif
         return taskfile[0];
     if(address >= G1_ATA_ERROR && address <= G1_ATA_STATUS_REG)
         return taskfile[taskfile_index(address)];

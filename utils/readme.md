@@ -20,7 +20,6 @@ gmake -C utils/pvr-model-convert
 | PVR or DcTx texture files | [pvm.py](pvrtex/pvm.py) | PVM archives for the [texture loader](../doc/manual/textures.md) |
 | Height maps | [dcbumpgen](dcbumpgen/) | PVR bump maps |
 | TrueType, OpenType or X11 fonts | [font2txf](font2txf/README.md), [gentexfont](gentexfont/) | TXF texture fonts |
-| Blender geometry | [Blender exporter](blender/) | C source |
 | ARM services, DSP presets and sound assets | [AICA constructor](../doc/manual/audio.md#construct-an-audio-project) | Verified firmware bundles, DSP images and previews, multi-unit maps, sound packs and cue IDs |
 | WAV or ADPCM audio | [wav2adpcm](wav2adpcm/) | Converted audio samples |
 | Instruments and music | [Bank tools](aica-bank-tool/README.md), [sequence tools](aica-sequence-tool/README.md) | Resources for the AICA music system |
@@ -42,10 +41,9 @@ The inspector consumes the two raw streams. Use the [Chunk guide](../doc/manual/
 | Build the cross compiler | [kos-chain](kos-chain/README.md) |
 | Configure and link code | [CMake](cmake/), [compiler wrappers](build_wrappers/), [linker scripts](ldscripts/), [symbol exports](genexports/) |
 | Embed a file or directory | [bin2c](bin2c/), [bin2o](bin2o/), [genromfs](genromfs/) |
-| Convert an ELF | [elf2bin](elf2bin/), [bincnv](bincnv/) |
+| Convert an ELF | [elf2bin](elf2bin/) |
 | Prepare overlays | [kos-overlay](kos-overlay/README.md) |
 | Prepare Dreamcast boot files | [scramble](scramble/), [makeip](makeip/) |
-| Upload to a running loader | [ipload](ipload/) |
 | Prepare or transfer a NAOMI image | [naomibintool](naomibintool/), [naominetboot](naominetboot/) |
 | Update source version strings | [version](version/) |
 

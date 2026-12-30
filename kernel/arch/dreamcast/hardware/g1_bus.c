@@ -416,7 +416,7 @@ int g1_bus_wait_status(uint8_t set_bits, uint8_t clear_bits,
     uint8_t status;
 
     for(;;) {
-        status = G1_BUS_IN8(G1_ATA_ALTSTATUS);
+        status = G1_BUS_IN8(G1_ATA_POLL_STATUS);
         if((status & set_bits) == set_bits && !(status & clear_bits)) {
             if(result)
                 *result = status;
@@ -446,7 +446,7 @@ uint8_t g1_bus_select_device(uint8_t device) {
     if(((device ^ selected_device) & G1_ATA_DEVICE_SLAVE_BIT)) {
         if(irq_inside_int()) {
             if(g1_bus_dma_in_progress()
-                    || (G1_BUS_IN8(G1_ATA_ALTSTATUS)
+                    || (G1_BUS_IN8(G1_ATA_POLL_STATUS)
                         & (G1_ATA_SR_DRQ | G1_ATA_SR_BSY)))
                 return 0x0f;
         }
