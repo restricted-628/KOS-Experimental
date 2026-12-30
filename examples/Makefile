@@ -29,6 +29,7 @@ STARTER := $(addprefix $(ROOT)/,hello basic/first-frame \
            basic/threading/fiber-service-queue cdrom/backend-defaults \
            maple/controller-snapshot pvr/render_ticket pvr/chunk_asset \
            sound/stream-status)
+DROP_IN := $(addprefix $(ROOT)/drop-in/,local-players settings save-payload menu-sound)
 
 # Native comparisons and their SDK counterparts. Keep this set independent
 # of the optional GL, media, language and game framework ports.
@@ -44,7 +45,11 @@ ifneq ($(filter-out $(SDK),$(SHOWCASE)),)
 $(error Unknown or external showcase example: $(filter-out $(SDK),$(SHOWCASE)))
 endif
 
-.PHONY: all sdk ports starter showcase flycast list clean dist $(DIRS)
+ifneq ($(filter-out $(SDK),$(DROP_IN)),)
+$(error Unknown or external drop-in example: $(filter-out $(SDK),$(DROP_IN)))
+endif
+
+.PHONY: all sdk ports starter drop-in showcase flycast list clean dist $(DIRS)
 
 # The ordinary example build needs no ports. Explicit all includes them.
 .DEFAULT_GOAL := sdk
@@ -52,6 +57,7 @@ all: sdk ports
 sdk: $(SDK)
 ports: $(PORTS)
 starter: $(STARTER)
+drop-in: $(DROP_IN)
 showcase: $(SHOWCASE)
 
 # Explicit alternatives leave the hardware executables intact.

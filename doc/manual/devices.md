@@ -38,6 +38,8 @@ This wrapper returns one for a sample, zero for no controller and minus one for 
 
 ## Read and replace a save
 
+Try the [in-memory save example](../../examples/dreamcast/drop-in/save-payload/main.c) first. It checks an LZ4 payload after packaging and reports the block count before any device access.
+
 1. Identify the memory card and query `vmufs_get_volume_info()`. Budget enough free blocks for an entire replacement. With `VMUFS_OVERWRITE` the old chain remains allocated while the new one is written. A same-size update can fail for lack of space.
 2. Build a [VMU package](../../kernel/arch/dreamcast/include/dc/vmu_pkg.h) with `vmu_pkg_build()` and pass the resulting bytes and length to [VMUFS](../../kernel/arch/dreamcast/include/dc/vmufs.h). A package describes the file contents. The directory entry, allocation chains and bank selection belong to VMUFS.
 3. For an asynchronous operation, retain request inputs, outputs and callback data. `vmufs_request_wait()` observes terminal storage status. `vmufs_request_wait_callback()` also covers callback delivery. Calling the latter on the callback dispatcher fails with `EDEADLK`. Call `vmufs_request_destroy()` only after the callback returns.

@@ -27,6 +27,10 @@ The GCC environment uses GNU17 for C and the Dreamcast floating-point ABI select
 
 ## Working with examples
 
+For a game feature, build the [drop-in examples](../../examples/dreamcast/drop-in/README.md) with `gmake -C examples drop-in`. Each program needs only its own `main.c` and `Makefile` plus the built SDK. Choose [a settings panel](../../examples/dreamcast/drop-in/settings/main.c), [local players](../../examples/dreamcast/drop-in/local-players/main.c), [a menu sound](../../examples/dreamcast/drop-in/menu-sound/main.c) or [a save payload](../../examples/dreamcast/drop-in/save-payload/main.c).
+
+### Starter programs
+
 Once Hello prints the requested startup mask, build eight small programs from the repository root. Each directory produces a separate executable. Load one at a time. The build does not run them.
 
 ```sh

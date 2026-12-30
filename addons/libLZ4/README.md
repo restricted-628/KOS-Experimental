@@ -1,5 +1,7 @@
 # libLZ4
 
+[Copy the compressed VMU save example](../../examples/dreamcast/drop-in/save-payload/main.c) · [Build and run](../../examples/dreamcast/drop-in/README.md)
+
 KallistiOS builds LZ4 as the optional static archive
 `addons/lib/dreamcast/libLZ4.a`. From the KOS root, initialize the pinned source
 before building the addon or its host tools:

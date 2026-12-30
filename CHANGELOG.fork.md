@@ -8,6 +8,15 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-28 — Standalone game examples and SDK guide
+
+- Build [four small programs](examples/dreamcast/drop-in/README.md) with
+  `gmake -C examples drop-in`: local players, display settings, menu audio
+  and an in-memory compressed save. The [add-on catalog](addons/readme.md)
+  lists link flags and separates installed libraries from source dependencies.
+- Retire the copied ISO9660 and ROM disk readers in the old standalone tests.
+  The [ISO9660 suite](tests/iso9660-lock-test/README.md) tests the live driver.
+
 ## 2026-12-28 — KOS and add-on updates
 
 - Merge KallistiOS through `8829b836d` for timer conversion, the racing

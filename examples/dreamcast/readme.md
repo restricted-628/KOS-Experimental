@@ -6,6 +6,15 @@ The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples 
 
 [Getting started](#getting-started) · [Storage and hardware](#storage-and-hardware) · [Multiplayer](#multiplayer) · [Input and accessories](#input-and-accessories) · [Graphics and math](#graphics-and-math) · [Audio](#audio) · [Network](#network) · [Optional ports](#optional-ports)
 
+## Drop-in examples
+
+[Copy a feature](drop-in/README.md) into an empty directory, or build all four with `gmake -C examples drop-in`. Each program uses only the built SDK.
+
+- [Display settings](drop-in/settings/) — Adjust a KUI slider with the D-pad and retire its atlas after drawing.
+- [Local players](drop-in/local-players/) — Join, toggle ready and reconnect by controller port.
+- [Menu sound](drop-in/menu-sound/) — Play a generated click through a libSND stereo mixer.
+- [Compressed save](drop-in/save-payload/) — Package, verify and size a VMU save in RAM without writing a card.
+
 ## Native showcase
 
 Build these comparisons with `gmake -C examples showcase`. Each program runs independently. Use `gmake -C examples flycast` for the PVR-only DMA and CPU-packed 4:2:2 alternatives. The [manual](../../doc/manual/system.md#measuring-the-showcase) explains the counters and the two YUV builds.

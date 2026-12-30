@@ -112,6 +112,7 @@ def main():
             parser.error('Run gmake docs first')
         pages = [index, HTML / 'troubleshooting.html', HTML / 'licensing.html',
                  HTML / 'addons_catalog.html', HTML / 'example_catalog.html',
+                 HTML / 'drop_in_examples.html',
                  HTML / 'utility_catalog.html', HTML / 'sdk_tests.html']
         pages.extend(HTML / f'manual_{chapter.stem}.html' for chapter in chapters)
         for pattern in ('lib*/README.md', 'libkosdec/lib*/README.md'):

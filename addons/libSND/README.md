@@ -1,5 +1,7 @@
 # libSND
 
+[Copy the menu click example](../../examples/dreamcast/drop-in/menu-sound/main.c) · [Build and run](../../examples/dreamcast/drop-in/README.md)
+
 Build with `gmake -C addons/libSND` in a configured Dreamcast SDK. Link `-lSND` after the application objects. The standard Dreamcast add-on build also includes it.
 
 | Header under `dc/sound` | Use |

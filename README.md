@@ -2,7 +2,7 @@
 
 Dreamcast SDK based on [KallistiOS](https://github.com/KallistiOS/KallistiOS). This repository is an independent fork.
 
-**[Programmer’s manual](doc/README.md)** · [First build](doc/manual/system.md) · [Starter examples](doc/manual/system.md#working-with-examples) · [Catalog](examples/dreamcast/readme.md) · [Host tools](utils/readme.md) · [Fork differences](FORK.md) · [Change history](CHANGELOG.fork.md)
+**[Programmer’s manual](doc/README.md)** · [First build](doc/manual/system.md) · [Starter examples](doc/manual/system.md#working-with-examples) · [Drop-in examples](examples/dreamcast/drop-in/README.md) · [Catalog](examples/dreamcast/readme.md) · [Host tools](utils/readme.md) · [Fork differences](FORK.md) · [Change history](CHANGELOG.fork.md)
 
 The integrated build uses direct optical I/O and leaves the MMU off by default. Add `INIT_MMU` to the startup flags for virtual memory. The PVR driver and higher-level libPVR addon are separate. Use the manual for this checkout when selecting APIs and build flags.
 

@@ -1,5 +1,7 @@
 # libMP for Dreamcast multiplayer
 
+[Copy the two-player lobby example](../../examples/dreamcast/drop-in/local-players/main.c) · [Build and run](../../examples/dreamcast/drop-in/README.md)
+
 [Public API](../include/kos/multiplayer.h) · [Beacon Run source](../../examples/dreamcast/multiplayer/beacon.c) · [Controller snapshots](../../doc/manual/devices.md) · [Network setup](../../doc/manual/network.md)
 
 Use **libMP** to give a game up to four stable player slots. Players can

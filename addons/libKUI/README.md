@@ -1,5 +1,7 @@
 # libKUI — KallistiOS UI
 
+[Copy the settings panel example](../../examples/dreamcast/drop-in/settings/main.c) · [Build and run](../../examples/dreamcast/drop-in/README.md)
+
 Use KUI for in-game tools, menus and live parameter editing. The
 application owns every window, control and value. The UI records their order,
 focus and pointer capture. It has no worker or private frame loop.

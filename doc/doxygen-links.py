@@ -20,6 +20,7 @@ def pages():
     yield Path("doc/LICENSE.md"), "licensing"
     yield Path("addons/readme.md"), "addons_catalog"
     yield Path("examples/dreamcast/readme.md"), "example_catalog"
+    yield Path("examples/dreamcast/drop-in/README.md"), "drop_in_examples"
     yield Path("utils/readme.md"), "utility_catalog"
     yield Path("tests/README.md"), "sdk_tests"
     for pattern in ("lib*/README.md", "libkosdec/lib*/README.md"):

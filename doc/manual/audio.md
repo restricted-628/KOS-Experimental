@@ -18,6 +18,8 @@ Use a sound effect for a short reusable sample, a stream for a rolling buffer an
 
 ## Stream lifecycle
 
+The [menu sound example](../../examples/dreamcast/drop-in/menu-sound/main.c) shows the complete loop with one stream and four software voices. The refill callback reads resident samples only.
+
 Up to 16 stream handles share the available PCM channels and sound RAM. For example, 16 stereo handles with 8 KiB per channel use 32 channels and 256 KiB of sound RAM. The handle limit is independent of the CPU time available for each refill. The [status example](../../examples/dreamcast/sound/stream-status) exercises this configuration at 8 kHz, checks exhaustion and releases the handles before starting a larger stream.
 
 Initialize the stream subsystem, allocate a handle and install a source that can supply the requested format. Validate the configuration before `snd_stream_start_ex()`. With application polling, call `snd_stream_poll_ex()` often enough to maintain the ring. A return of zero includes calls where no refill was necessary. Inspect `snd_stream_get_status()` before blaming the decoder for a silent stream.
