@@ -13,7 +13,7 @@ From the configured SDK root, build once and select a case. The default SDK buil
 "$KOS_MAKE" check-games CASES="settings save-payload"
 ```
 
-Omit `CASES` for all ten programs. Each starts in a new folder with just its declared sources. The runner checks that the result is a little-endian SH executable and prints its size. The host verifies the PVM against its texture and extracts and compares the AFS and ACX inputs. A successful link does not verify gameplay. The last line for each program tells you what to try when you run it.
+Omit `CASES` for all programs. Each starts in a new folder with just its declared sources. The runner checks that the result is a little-endian SH executable and prints its size. The host verifies the PVM against its texture and extracts and compares the AFS and ACX inputs. A successful link does not verify gameplay. The last line for each program tells you what to try when you run it.
 
 Keep a working copy by choosing a new directory. The command refuses existing destinations. Use a path without spaces for the SDK and project.
 
@@ -27,6 +27,43 @@ Change `start.txt` and run `"$KOS_MAKE"` there. The project packs the two string
 For a direct texture transfer, copy the `pvm-disc` project the same way. Run `"$KOS_MAKE" disc` in that folder with `mkdcdisc` on your path, or set `MKDCDISC` to its full path. Boot `pvm-disc.cdi` so the optical drive contains `tiles.pvm`. The standalone ELF needs that file at the root of a mounted disc.
 
 For a voice bank, copy `voice-bank`. The example decodes a silent clip and reports its unpadded sample count. To use your own unencrypted mono AHX type 0x10 version 6 clip, clean the project and build with `"$KOS_MAKE" VOICE=myclip.ahx`. The clip remains yours when you clean.
+
+## Choose where game work runs
+
+The [bank and service example](../../examples/dreamcast/pvr/overlay_banks/)
+runs a complete frame loop with direct disc reads. Start with the ordinary
+game thread. Add cooperative jobs when you have bounded work that can run
+between frames. Include [game_services.h](../../include/kos/game_services.h)
+and declare only the presets you use in static storage.
+
+| Work | Owner and handoff | Preset stack |
+| --- | --- | --- |
+| Controller input and game rules | Snapshot Maple on the owner. Send values or a retained snapshot to simulation. | `game_simulation_t` 8 KiB |
+| Animation and visibility | Prepare the next pose in a free buffer. Publish it to the renderer when complete. | `game_animation_t` 16 KiB |
+| Streaming and media | Plan requests or decode bounded slices. Send asset IDs to the owner. | `game_stream_t` 16 KiB |
+| GD-ROM | The direct SPI driver owns commands and DMA. The game thread can run [a disc task](../../include/kos/game_disc.h) that awaits those requests. | `game_disc_task_t` 8 KiB |
+| PVR and resource banks | The game thread owns libOVL, texture allocation, scene submission and ticket retirement. | Game thread |
+| Audio | Prepare commands on a fiber. Keep blocking stream callbacks and DMA on [the sound polling thread](../../kernel/arch/dreamcast/include/dc/sound/stream_service.h) or a dedicated audio owner. | `game_audio_t` 8 KiB |
+| Saves | Serialize a stable snapshot incrementally. Hand off VMU I/O to the storage owner. | `game_save_t` 8 KiB |
+| Networking | Process queued packets and game state. Leave blocking sockets and protocol timers with their network owners. | `game_network_t` 8 KiB |
+
+All six mailbox presets share one game-owned [service executor](../../include/kos/fiber_service.h).
+Register them together before starting it. Each handler processes one copied
+pair of words and yields. A pointer in a message remains borrowed. Keep its
+storage live until the consumer is done. On `EAGAIN` retain required work
+and retry later. For expendable input snapshots you can keep only the newest.
+Avoid blocking waits on this thread. Use the math-context executor option if
+a handler must preserve XMTRX across a cooperative switch. The listed sizes
+are starting budgets. Keep large workspaces outside the stack and measure
+your own handlers before shipping.
+
+Direct disc tasks use the attached application thread. Call `fiber_attach`
+once and create a `fiber_disc_t`. Use `game_disc_start` and poll from the
+main fiber. A poll returning 1 means the task returned. Check the transfer
+status inside the task before consuming bytes. During shutdown stop producers,
+request disc shutdown, keep pumping until each task returns and destroy its
+adapter. Join the service executor before reusing any of its stacks. Keep
+bank storage mounted until frame-loop close succeeds.
 
 ## Start a C application
 

@@ -6,7 +6,25 @@ the shared image, a raw LZ4 material recipe and a Chunk model. Only the
 model and recipe need persistent main RAM. Each activation uses a fresh
 material table and the current VRAM handles.
 
-## Build and run
+## Run the managed loop
+
+Copy this directory into a game project or build it in place. With a configured
+SDK and `mkdcdisc` on your path, run these commands from the SDK root.
+
+```sh
+"$KOS_MAKE" sdk KOS_COMPONENTS=OVL
+"$KOS_MAKE" -C examples/dreamcast/pvr/overlay_banks disc
+```
+
+Boot `bank-frames.cdi`. [bank-frames.c](bank-frames.c) reads a one-sector
+timing cue using a direct disc fiber. Simulation asks the stream planner
+for the next scene. Both services share a single executor. The main thread
+uses the [libPVR loop](../../../../addons/libPVR/README.md) to stream the two
+banks, draw the panels and retire each frame. The yellow panel's fixed VRAM
+address stays constant across eight swaps. Look for `FRAMES PASS` on serial.
+See [thread and stack budgets](../../../../doc/manual/projects.md#choose-where-game-work-runs).
+
+## Exercise manual scene control
 
 In a configured KOS shell, build the kernel and native addons including
 libLZ4 and libPVR. From the SDK root run the following commands with GNU
@@ -30,6 +48,8 @@ build for timing, since waiting for presentation adds a frame boundary.
 
 ## What to check
 
+- Two overlapping scenes hold both textures. Retiring the second ticket first
+  leaves the first scene pinned. A copied scene cannot release the original.
 - The indexed fixture converts linear PAL4 through the staged path. A
   conflicting palette binding must fail and release its earlier pin.
 - Exhaustion and cancellation leave A usable. A suspended

@@ -1,11 +1,12 @@
 """Generate two original Chunk panels and sector-aligned resource banks."""
 from pathlib import Path
+import os
 import struct
 import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "utils/kos-overlay"))
+sys.path.insert(0, str(Path(os.environ["KOS_BASE"]) / "utils/kos-overlay"))
 from bank import build, verify_files
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -56,3 +57,6 @@ with tempfile.TemporaryDirectory() as tmp:
     Path("indexed.bin").write_bytes(output["indexed.bin"])
     Path("assets.h").write_bytes(b"".join(headers))
     verify_files(Path("."), {"indexed.bin": output["indexed.bin"], "assets.h": b"".join(headers)})
+
+# Duration in frames for the scene service, stored as one direct DMA sector.
+Path("timing.bin").write_bytes(bytes([4]) + bytes(2047))

@@ -8,8 +8,8 @@ endif
 CONVERT = $(KOS_BASE)/utils/pvr-model-convert/pvr-model-convert
 HOST_CC ?= cc
 .PHONY: all clean
-BANKS = a.bin b.bin indexed.bin
-all: $(TARGET) $(BANKS)
+BANKS = a.bin b.bin indexed.bin timing.bin
+all: $(TARGET) bank-frames.elf $(BANKS)
 include $(KOS_BASE)/Makefile.rules
 
 $(CONVERT): $(CONVERT).c $(KOS_BASE)/addons/include/dc/pvr_chunk_model_table.h
@@ -22,9 +22,17 @@ assets.h $(BANKS) &: cook.py $(CONVERT) $(KOS_BASE)/utils/kos-overlay/bank.py \
 
 overlay-banks-check.o: overlay-banks.c assets.h
 	kos-cc $(CFLAGS) $(CPPFLAGS) -DBANK_CHECK_PIXELS -c $< -o $@
-overlay-banks.o: assets.h
+overlay-banks.o bank-frames.o: assets.h
+bank-frames.elf: bank-frames.o $(KOS_BASE)/addons/lib/dreamcast/libOVL.a $(KOS_BASE)/addons/lib/dreamcast/libPVR.a
+	kos-cc -o $@ $< -lPVR -lOVL -lLZ4
+
+MKDCDISC ?= mkdcdisc
+.PHONY: disc
+disc: bank-frames.elf a.bin b.bin timing.bin
+	$(MKDCDISC) -N -e $< -f a.bin -f b.bin -f timing.bin -o bank-frames.cdi
+
 $(TARGET): $(OBJS) $(KOS_BASE)/addons/lib/dreamcast/libOVL.a $(KOS_BASE)/addons/lib/dreamcast/libPVR.a
 	kos-cc -o $@ $(OBJS) -lPVR -lOVL -lLZ4
 
 clean:
-	-rm -f overlay-banks.elf overlay-banks-check.elf overlay-banks.o overlay-banks-check.o assets.h $(BANKS)
+	-rm -f bank-frames.elf bank-frames.o bank-frames.cdi overlay-banks.elf overlay-banks-check.elf overlay-banks.o overlay-banks-check.o assets.h $(BANKS)

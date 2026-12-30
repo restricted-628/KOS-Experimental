@@ -49,5 +49,6 @@
 #include <dc/pvr_material_types.h>
 #include <dc/pvr_skin_prepared.h>
 #include <dc/pvr_texture_archive.h>
+#include <dc/pvr_bank_frames.h>
 
 #endif

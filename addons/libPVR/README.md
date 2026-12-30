@@ -50,14 +50,44 @@ uses one scene producer and KOS-owned event handlers and transfers.
 
 ## Movable bank textures
 
-Include `<dc/pvr_bank.h>` explicitly and link `-lPVR -lOVL`. Give
-`pvr_bank_target` a dedicated movable heap, zeroed records and immutable
+For a direct single-pass game, include `<dc/pvr_bank_frames.h>` and link
+`-lPVR -lOVL`. See the [complete disc example](../../examples/dreamcast/pvr/overlay_banks/bank-frames.c).
+Call `pvr_bank_frames_open` with layouts, a VRAM budget, a live texture count
+and per-bank loading options. Budget for the current and incoming generation
+together. Setup allocates three sets of scene storage. Submitting a frame
+does not allocate another set. The loop initializes PVR with defaults and
+ARGB8888 palettes unless you set `borrow_driver`.
+
+Schedule the first bank with `pvr_bank_frames_load`. Pass an update callback
+to `pvr_bank_frames_run`, or call `pvr_bank_frames_tick` from your own loop.
+The callback selects the current recipe and draw functions. It can request
+a replacement while the old bank stays visible. An occupied loading slot
+returns `EBUSY`. Retry on a later update. The owner polls transfers, activates
+ready banks between frames and releases the old generation after its last
+ticket completes. Enable `compact` to try one relocation per tick after a
+generation drains. Fixed and held textures stay put.
+
+Stop by returning zero from update. Call `pvr_bank_frames_close` even on
+errors. Yield and retry on `EAGAIN`. A stopped draw submits a valid prefix,
+reports `ECANCELED` and retires normally. If the driver loses a ticket after
+drawing, the loop retains its allocations and reports `EIO` on close.
+Keep the driver and resources alive in that case.
+
+For manual scene control include `<dc/pvr_bank.h>`. Give
+`pvr_bank_target` a dedicated heap, zeroed records and immutable
 layout prototypes. Identical IDs, layout and content can share a published
 record across generations. Keep the registry alive through final retirement.
 Linear input for single-level twiddled layouts uses `linear_source`. Native
 encoded VQ goes to the physical storage address. The driver computes its
 sampling address separately. Indexed layouts require a declared ARGB8888
 palette dependency and exclusive ownership of the corresponding entries.
+
+Set `layout.fixed = true` for a stable VRAM allocation. Releasing the last
+bank reference still frees it. Every overlapping scene needs its own token,
+scene, bindings and pins. A shared texture stays physically pinned until
+every scene retires or discards its own hold. Overlapping palette entries
+must refer to the same resident colors and range. The managed loop waits
+on a palette conflict before retrying the bind.
 
 Begin a scene with sorted texture IDs and a live bank token. Bind its table
 to Chunk materials for that scene. After a successful tracked finish, pass
