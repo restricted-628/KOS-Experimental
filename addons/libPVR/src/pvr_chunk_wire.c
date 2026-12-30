@@ -5,6 +5,7 @@
 */
 
 #include <dc/pvr_chunk_wire.h>
+#include "pvr_chunk_cache_internal.h"
 #include "pvr_frustum_internal.h"
 
 #include <errno.h>
@@ -112,36 +113,20 @@ int pvr_chunk_wire_profile_validate(const pvr_chunk_wire_profile_t *profile) {
     return 0;
 }
 
-static int mesh_edge_count(size_t vertex_count, size_t *edges) {
-    if(vertex_count < 3u) {
+static int wire_capacity(
+    const pvr_chunk_model_cache_t *cache, size_t *vertices) {
+    /* Each strip contributes 2*(n-2)+1 edges. Sum once from immutable
+       totals, without walking every strip before each memory draw. */
+    if(cache->strip_count > cache->vertex_count / 3u) {
         errno = EILSEQ;
         return -1;
     }
-    if(vertex_count - 2u > (SIZE_MAX - 1u) / 2u) {
+    size_t triangles = cache->vertex_count - 2u * cache->strip_count;
+    if(triangles > (SIZE_MAX - cache->strip_count) / 2u) {
         errno = ERANGE;
         return -1;
     }
-    *edges = (vertex_count - 2u) * 2u + 1u;
-    return 0;
-}
-
-static int wire_capacity(
-    const pvr_chunk_model_cache_t *cache, size_t *vertices) {
-    size_t total_edges = 0;
-    size_t strip_index;
-
-    for(strip_index = 0; strip_index < cache->strip_count; ++strip_index) {
-        size_t edges;
-
-        if(mesh_edge_count(cache->strips[strip_index].vertex_count,
-                           &edges) < 0)
-            return -1;
-        if(edges > SIZE_MAX - total_edges) {
-            errno = ERANGE;
-            return -1;
-        }
-        total_edges += edges;
-    }
+    size_t total_edges = 2u * triangles + cache->strip_count;
     if(total_edges > SIZE_MAX / PVR_GEOMETRY_LINE_VERTICES) {
         errno = ERANGE;
         return -1;
@@ -157,7 +142,7 @@ int pvr_chunk_model_cache_wire_capacity(
         return -1;
     }
     *vertices = 0;
-    if(pvr_chunk_model_cache_validate(cache) < 0)
+    if(chunk_cache_check(cache) < 0)
         return -1;
     return wire_capacity(cache, vertices);
 }
@@ -177,7 +162,7 @@ static int preflight(const pvr_chunk_model_cache_t *cache,
 
     if(clip_policy < PVR_CHUNK_CLIP_SPLIT ||
        clip_policy > PVR_CHUNK_CLIP_ASSUME_VISIBLE ||
-       (!admitted && pvr_chunk_model_cache_validate(cache) < 0) ||
+       (!admitted && chunk_cache_check(cache) < 0) ||
        frustum_valid(frustum) < 0 ||
        pvr_chunk_wire_profile_validate(default_profile) < 0 ||
        sink_valid(sink) < 0 || !workspace ||
@@ -431,6 +416,10 @@ static int cache_emit_wire(
 
     for(strip_index = 0; strip_index < cache->strip_count; ++strip_index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + strip_index;
+        if(!KOS_ASSET_CHECKS && !admitted &&
+           chunk_strip_bounds(strip, cache->vertex_count, cache->maximum_strip_vertices) < 0)
+            goto fail;
+
         pvr_chunk_wire_profile_t profile = *default_profile;
         size_t edge_count;
         size_t edge;

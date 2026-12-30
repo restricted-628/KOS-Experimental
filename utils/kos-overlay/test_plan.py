@@ -57,6 +57,15 @@ class PlanTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.plan(image(**changes))
 
+    def test_code_only_sh_link(self):
+        code = (1, 0x100, BASE, BASE, 4, 4, 5, 128)
+        empty = (1, 0x74, 0, 0, 0, 0, 6, 128)
+        self.assertEqual(self.plan(image([code, empty]))["segments"],
+                         self.plan(image([code]))["segments"])
+        for sizes in ((1, 0), (0, 4), (4, 4)):
+            with self.assertRaises(ValueError):
+                self.plan(image([code, (*empty[:4], *sizes, *empty[6:])]))
+
     def test_bad_segments(self):
         good = [1, 0x100, BASE, 0, 4, 8, 5, 4]
         for field, value in ((0, 2), (0, 3), (0, 7), (0, 0x70000000),

@@ -5,6 +5,7 @@
 */
 
 #include <dc/pvr_chunk_toon.h>
+#include "pvr_chunk_cache_internal.h"
 
 #include "pvr_geometry_internal.h"
 
@@ -526,7 +527,7 @@ static int cache_emit_toon(
     if(clip_policy < PVR_CHUNK_CLIP_SPLIT ||
        clip_policy > PVR_CHUNK_CLIP_ASSUME_VISIBLE ||
        transforms_valid(normal_matrix, frustum) < 0 ||
-       (!admitted && pvr_chunk_model_cache_validate(cache) < 0) ||
+       (!admitted && chunk_cache_check(cache) < 0) ||
        sink_valid(sink) < 0 ||
        workspace_valid(cache, normal_matrix, frustum, sink, workspace,
                        clip_policy) < 0 ||
@@ -536,6 +537,10 @@ static int cache_emit_toon(
 
     for(strip_index = 0; strip_index < cache->strip_count; ++strip_index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + strip_index;
+        if(!KOS_ASSET_CHECKS && !admitted &&
+           chunk_strip_bounds(strip, cache->vertex_count, cache->maximum_strip_vertices) < 0)
+            goto fail;
+
         pvr_chunk_toon_profile_t profile = *default_profile;
         const pvr_deform_vertex_t *deformations = admitted && !resolve_vertex ?
             cache->deform_vertices + strip->first_vertex : workspace->deformations;
@@ -1265,7 +1270,7 @@ static int two_volume_cache_emit_toon(
     if(clip_policy < PVR_CHUNK_CLIP_SPLIT ||
        clip_policy > PVR_CHUNK_CLIP_ASSUME_VISIBLE ||
        transforms_valid(normal_matrix, frustum) < 0 ||
-       (!admitted && pvr_chunk_model_two_volume_cache_validate(cache) < 0) ||
+       (!admitted && chunk_two_volume_cache_check(cache) < 0) ||
        two_volume_toon_sink_valid(cache, sink) < 0 ||
        pvr_chunk_toon_profile_validate(profile) < 0 ||
        pvr_toon_triangle_capacity(profile->threshold_count,
@@ -1283,6 +1288,10 @@ static int two_volume_cache_emit_toon(
 
     for(strip_index = 0; strip_index < cache->strip_count; ++strip_index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + strip_index;
+        if(!KOS_ASSET_CHECKS && !admitted &&
+           chunk_strip_bounds(strip, cache->vertex_count, cache->maximum_strip_vertices) < 0)
+            goto two_fail;
+
         pvr_normal_stream_t normal_stream;
         const pvr_deform_vertex_t *deformations = admitted && !resolve_vertex ?
             cache->deform_vertices + strip->first_vertex : workspace->deformations;
@@ -1641,7 +1650,7 @@ static int cache_emit_outline(
         *result = progress;
     if(clip_policy < PVR_CHUNK_CLIP_SPLIT ||
        clip_policy > PVR_CHUNK_CLIP_ASSUME_VISIBLE ||
-       (!admitted && pvr_chunk_model_cache_validate(cache) < 0) ||
+       (!admitted && chunk_cache_check(cache) < 0) ||
        frustum_valid(frustum) < 0 || sink_valid(sink) < 0 ||
        pvr_chunk_outline_profile_validate(default_profile) < 0 ||
        outline_workspace_valid(cache, frustum, default_profile, sink,
@@ -1651,6 +1660,10 @@ static int cache_emit_outline(
 
     for(strip_index = 0; strip_index < cache->strip_count; ++strip_index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + strip_index;
+        if(!KOS_ASSET_CHECKS && !admitted &&
+           chunk_strip_bounds(strip, cache->vertex_count, cache->maximum_strip_vertices) < 0)
+            goto fail;
+
         pvr_chunk_outline_profile_t profile = *default_profile;
         const pvr_deform_vertex_t *deformations = admitted && !resolve_vertex ?
             cache->deform_vertices + strip->first_vertex : workspace->deformations;

@@ -11,6 +11,7 @@ The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples 
 [Copy a feature](drop-in/README.md) into an empty directory, or build them together with `gmake -C examples drop-in`.
 
 - [Driver frame](drop-in/pvr-frame/) — Draw one triangle and wait for its presentation ticket.
+- [Graphics stack](drop-in/graphics/) — Combine a code overlay, HACC render texture, SH4DER and SH4ZAM in one PVR frame.
 - [Lit model](drop-in/chunk-model/) — Convert an OBJ, open it once and rotate it with the default camera and light.
 - [Code overlay](drop-in/overlay/) — Build, load and call an embedded member in one executable.
 - [Asset archive](drop-in/asset-pack/) — Pack two menu strings, embed them and read each entry by ID.

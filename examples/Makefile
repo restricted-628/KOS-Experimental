@@ -30,7 +30,7 @@ STARTER := $(addprefix $(ROOT)/,hello basic/first-frame \
            maple/controller-snapshot pvr/render_ticket pvr/chunk_asset \
            sound/stream-status)
 DROP_IN := $(addprefix $(ROOT)/drop-in/,local-players settings save-payload menu-sound \
-           overlay pvr-frame chunk-model asset-pack pvm-disc voice-bank)
+           overlay pvr-frame chunk-model graphics asset-pack pvm-disc voice-bank)
 
 # Native comparisons and their SDK counterparts. Keep this set independent
 # of the optional GL, media, language and game framework ports.

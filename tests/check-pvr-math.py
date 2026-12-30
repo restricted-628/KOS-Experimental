@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check direct libm dependencies in built Dreamcast graphics archives."""
+"""Check math imports and unwanted asset verification in SH-4 graphics objects."""
 
 from pathlib import Path
 import subprocess
@@ -23,18 +23,33 @@ def output(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def runtime_checks(member, symbol):
+    # Include local definitions as well as imports. Procedural noise in
+    # SH4DER is unrelated to packaged asset verification.
+    name = symbol.lstrip("_").split(".", 1)[0].lower()
+    if name.startswith(("crc32", "payload_crc", "xxh32", "xxh64", "xxh3_", "sha256", "md5")):
+        return True
+    return member in {"pvr_chunk_wire.o", "pvr_chunk_toon.o"} and name in {
+        "pvr_chunk_model_cache_validate", "pvr_chunk_model_two_volume_cache_validate"
+    }
+
+
 def audit(archive, expected, math_symbols):
     members = set(output("sh-elf-ar", "t", archive).splitlines())
     missing = expected - members
     if missing:
         raise SystemExit(f"{archive.name}: missing {sorted(missing)}")
     errors = []
-    for line in output("sh-elf-nm", "-A", "-u", archive).splitlines():
-        prefix, kind, symbol = line.rsplit(None, 2)
-        member = prefix.rstrip(":").rsplit(":", 1)[-1]
-        if member not in expected or kind != "U" or symbol not in math_symbols:
+    for line in output("sh-elf-nm", "-A", archive).splitlines():
+        fields = line.rsplit(None, 2)
+        if len(fields) != 3:
             continue
-        if symbol not in ALLOWED.get(member, set()):
+        prefix, kind, symbol = fields
+        member = prefix.split(":")[-2]
+        if member not in expected:
+            continue
+        if runtime_checks(member, symbol) or (
+                kind == "U" and symbol in math_symbols and symbol not in ALLOWED.get(member, set())):
             errors.append(f"{member}: unexpected {symbol}")
     if errors:
         raise SystemExit("\n".join(errors))
@@ -66,6 +81,12 @@ def main():
     adapters = ROOT / "addons/libsh4der/kos"
     audit(ROOT / "addons/lib/dreamcast/libsh4der.a",
           {src.stem + ".o" for src in adapters.glob("*.c")}, symbols)
+
+    for name in ("libsh4zam.a", "libOVL.a"):
+        archive = high.parent / name
+        if name == "libOVL.a" and not archive.exists():
+            continue  # Optional component.
+        audit(archive, set(output("sh-elf-ar", "t", archive).splitlines()), set())
 
 
 if __name__ == "__main__":

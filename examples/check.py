@@ -13,6 +13,7 @@ PROJECTS = ROOT / "examples/dreamcast/drop-in"
 # Each case lists its source inputs and the behavior to try on launch.
 CASES = {
     "pvr-frame": ((), "Look for a shaded triangle for three seconds."),
+    "graphics": (("palette.c",), "Look for a gold bar moving over a blue panel."),
     "chunk-model": (("gem.obj",), "Watch a lit gem rotate for ten seconds."),
     "local-players": ((), "Join on two pads and reconnect the first player."),
     "settings": ((), "Change the blue level with Left and Right."),

@@ -4,6 +4,20 @@ Use `<libpvr.h>` for the high-level graphics API or include individual
 headers such as `<dc/pvr_chunk_model.h>` and `<dc/pvr_geometry.h>`.
 The Dreamcast `<kos.h>` umbrella includes both the driver and libPVR.
 
+## Combining effects and overlays
+
+The [graphics example](../../examples/dreamcast/drop-in/graphics/) builds one
+ELF. Its libOVL member copies the palette into resident memory and unloads.
+The HACC pass uses libPVR's PVRX adapter. The resident samples the result
+and draws a SH4DER quad animated by SH4ZAM. A display ticket protects the
+texture. No CPU readback is needed.
+
+Build and verify packaged data on the host. Keep prepared caches and their
+storage immutable. Ordinary wire, toon and outline draws on SH-4 check the
+layout and bound strips as they draw. They skip the full record walk.
+For changing geometry, rebuild the cache before drawing again. Use the
+explicit cache validation functions for diagnostics.
+
 ## First model
 
 The [rotating gem](../../examples/dreamcast/drop-in/chunk-model/) starts

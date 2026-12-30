@@ -59,14 +59,16 @@ def load_plan(image, slot_base, slot_size, page_size=4096):
                 "truncated load segment")
         require(alignment in (0, 1) or power_of_two(alignment),
                 "invalid segment alignment")
+        require(permissions & ~7 == 0, "unsupported segment permission flags")
+        # SH ld emits an addressless RW PT_LOAD for a code-only member.
+        # No file bytes or BSS means there is no mapping to place in the slot.
+        if not memsz:
+            continue
         require(alignment <= 1 or address % alignment == offset % alignment,
                 "incongruent segment file/address alignment")
-        require(permissions & ~7 == 0, "unsupported segment permission flags")
         require(slot_base <= address <= slot_base + slot_size and
                 memsz <= slot_base + slot_size - address,
                 "segment outside execution slot")
-        if not memsz:
-            continue
         relative = address - slot_base
         require(not segments or relative >= segments[-1]["memory_offset"] +
                 segments[-1]["memory_size"], "unordered or overlapping load segments")

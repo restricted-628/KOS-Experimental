@@ -5,7 +5,7 @@
 */
 
 #include "pvr_asset_internal.h"
-#include <dc/pvr_chunk_cache.h>
+#include "pvr_chunk_cache_internal.h"
 
 #include <errno.h>
 #include "../../host_math.h"
@@ -607,16 +607,13 @@ int pvr_chunk_cached_strip_classify(
                                      &strip->maximum, result);
 }
 
-static int cache_valid(const pvr_chunk_model_cache_t *cache) {
+int pvr_chunk_cache_layout_valid(const pvr_chunk_model_cache_t *cache) {
     pvr_chunk_cache_requirements_t layout = { 0 };
     uintptr_t storage_start;
     uintptr_t storage_end;
     uintptr_t range_start;
     uintptr_t range_end;
     size_t bytes;
-    size_t vertex_cursor = 0;
-    size_t maximum = 0;
-    size_t index;
 
     if(!cache || cache->version != PVR_CHUNK_CACHE_VERSION ||
        (cache->storage_bytes &&
@@ -678,6 +675,16 @@ static int cache_valid(const pvr_chunk_model_cache_t *cache) {
 
 #undef REQUIRE_STORED
 
+    return 0;
+}
+
+static int cache_valid(const pvr_chunk_model_cache_t *cache) {
+    size_t vertex_cursor = 0;
+    size_t maximum = 0;
+    size_t index;
+
+    if(pvr_chunk_cache_layout_valid(cache) < 0)
+        return -1;
     for(index = 0; index < cache->strip_count; ++index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + index;
 
@@ -1332,14 +1339,11 @@ int pvr_chunk_model_two_volume_cache_build(
     return 0;
 }
 
-static int two_volume_cache_valid(
+int pvr_chunk_two_volume_cache_layout_valid(
     const pvr_chunk_two_volume_cache_t *cache) {
     pvr_chunk_two_volume_cache_requirements_t layout = { 0 };
     uintptr_t storage_start;
     uintptr_t storage_end;
-    size_t vertex_cursor = 0;
-    size_t maximum = 0;
-    size_t index;
 
     if(!cache || cache->version != PVR_CHUNK_CACHE_VERSION ||
        !cache->storage || ((uintptr_t)cache->storage & 31u) ||
@@ -1371,6 +1375,17 @@ static int two_volume_cache_valid(
         return -1;
     }
 
+    return 0;
+}
+
+static int two_volume_cache_valid(
+    const pvr_chunk_two_volume_cache_t *cache) {
+    size_t vertex_cursor = 0;
+    size_t maximum = 0;
+    size_t index;
+
+    if(pvr_chunk_two_volume_cache_layout_valid(cache) < 0)
+        return -1;
     for(index = 0; index < cache->strip_count; ++index) {
         const pvr_chunk_cached_strip_t *strip = cache->strips + index;
         pvr_geometry_vertex_format_t format =
