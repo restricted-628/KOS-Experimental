@@ -911,6 +911,7 @@ WARN_LOGFILE           =
 INPUT                  = $(KOS_BASE)/include \
                          $(KOS_BASE)/kernel/arch/$(KOS_ARCH)/include \
                          $(KOS_BASE)/addons/include \
+                         $(KOS_BASE)/addons/libkosh/include \
                          $(KOS_BASE)/addons/libkosdec/libACX/include \
                          $(KOS_BASE)/addons/libkosdec/libADX/include \
                          $(KOS_BASE)/addons/libkosdec/libAFS/include \

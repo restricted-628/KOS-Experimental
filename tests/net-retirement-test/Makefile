@@ -17,7 +17,7 @@ test: $(TARGETS)
 	python3 callers.py
 	python3 linkage.py
 
-%.inc: extract.py ../../kernel/arch/dreamcast/hardware/dcload_syscalls_net.c ../../kernel/arch/dreamcast/hardware/network/broadband_adapter.c ../../kernel/net/net_core.c ../../kernel/arch/dreamcast/kernel/init.c ../../kernel/arch/dreamcast/hardware/hardware.c ../../kernel/arch/dreamcast/hardware/scif.c ../../kernel/libc/newlib/newlib_exit.c
+%.inc: extract.py ../../kernel/arch/dreamcast/hardware/dcload_syscalls_net.c ../../kernel/arch/dreamcast/hardware/network/broadband_adapter.c ../../kernel/net/net_core.c ../../kernel/arch/dreamcast/kernel/init.c ../../kernel/arch/dreamcast/hardware/hardware.c ../../kernel/arch/dreamcast/hardware/scif.c ../../kernel/libc/newlib/newlib_exit.c ../../kernel/arch/dreamcast/kernel/net_startup.c
 	python3 extract.py
 
 %-test: %-test.c %.inc test-shim.h

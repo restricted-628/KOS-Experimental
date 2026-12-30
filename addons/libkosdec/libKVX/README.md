@@ -7,7 +7,7 @@ expands bounded blocks to a twiddled PVR texture, not a linear framebuffer.
 
 ## Try it
 
-From this directory with GNU make, Python 3 and host LZ4 development files:
+From this directory with GNU make, Python 3 and the pinned LZ4 submodule:
 
 ```sh
 gmake host test sanitize
@@ -81,7 +81,10 @@ python3 tests/bank.py movie.kvx banked.kvx
 Use `play-banked.elf` with the repacked file at `/cd/MOVIE.KVX`. For a
 consumer, compile with `-DKVX_BANKED`, call `kvx_open_banked` in place of
 `kvx_open`, and link `libKVX-banked.a` before libLZ4 and KOS. Do not mix
-player variants or link another gdstream object. The sample initializes
+player variants. Both use the kernel's gdstream driver; rebuild the kernel
+when upgrading from a separate banked driver. `gmake kvx-install` in the
+parent directory installs both archives and the public header under
+`PREFIX` (default: the SDK's addons directory). The sample initializes
 direct-only streams with `snd_stream_init_ex(2,0)`. In a shared service,
 configure at least 16 KiB/channel if allocating a separation buffer.
 Use a contiguous retail direct ISO file and a 384 KiB cache. The player

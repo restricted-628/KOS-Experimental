@@ -1,7 +1,7 @@
 all: stream.drv
 
 .DELETE_ON_ERROR:
-CHECK_LAYOUT = python3 $(KOS_BASE)/tests/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(AICA_BASE_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
+CHECK_LAYOUT = python3 $(KOS_BASE)/utils/aica-firmware-check/check.py --cc="$(DC_ARM_CC)" --flags="$(AICA_BASE_CFLAGS)" --size-objects="$(AICA_SIZE_OBJS)" --includes="$(DC_ARM_INCS)" $(FIRMWARE_C_OBJS)
 
 aica_fw.h: stream.drv
 	$(KOS_BASE)/utils/bin2c/bin2c stream.drv aica_fw.h.tmp
@@ -19,7 +19,7 @@ endif
 
 ifeq ($(ARM_CC_IS_AVAILABLE), 1)
 # Only compile this if we have an ARM compiler handy
-stream.drv: prog.elf $(KOS_BASE)/tests/aica-firmware-check/check.py $(KOS_BASE)/tests/aica-firmware-check/helpers.json
+stream.drv: prog.elf $(KOS_BASE)/utils/aica-firmware-check/check.py $(KOS_BASE)/utils/aica-firmware-check/helpers.json
 	$(DC_ARM_OBJCOPY) -O binary $< $@
 	@$(CHECK_LAYOUT) >/dev/null
 else
@@ -34,6 +34,7 @@ endif
 # Flycast 2.7 loses carry for 0 - 0. Avoid that peephole in firmware only.
 AICA_BASE_CFLAGS = $(DC_ARM_CFLAGS) -fno-peephole2
 AICA_CFLAGS = $(AICA_BASE_CFLAGS)
+AICA_DEPFLAGS = -MMD -MP -MF $@.d -MT $@
 AICA_SIZE_OBJS = $(filter-out $(ASQ_OBJS),$(FIRMWARE_C_OBJS))
 ASQ_DIR = $(KOS_BASE)/utils/aica-sequence-tool/native
 ASQ_OBJS = aica_sequence_resource.o aica_sequence.o aica_music_sequence.o asq_native.o asq_catalog.o asq_wire.o asq_live.o
@@ -55,13 +56,13 @@ check-layout-test:
 	python3 $(KOS_BASE)/tests/aica-firmware-check/test.py --cc="$(DC_ARM_CC)"
 
 %.o: %.c
-	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(ASQ_DIR) -I $(KOS_BASE)/kernel/arch/dreamcast/include -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(AICA_DEPFLAGS) $(DC_ARM_INCS) -I. -I$(ASQ_DIR) -I $(KOS_BASE)/kernel/arch/dreamcast/include -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound -c $< -o $@
 
 %.o: %.s
 	$(DC_ARM_AS) $(DC_ARM_AFLAGS) $< -o $@
 
 clean:
-	-rm -f *.o *.srec *.elf 1ST_READ.BIN prog.bin *.bck prog.map stream.drv
+	-rm -f *.o $(FIRMWARE_C_OBJS:%=%.d) *.srec *.elf 1ST_READ.BIN prog.bin *.bck prog.map stream.drv
 
 main.o aica_observer.o: aica_observer.h $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_observation.h
 
@@ -79,13 +80,15 @@ main.o $(ASQ_OBJS): aica_sequence.h $(ASQ_DIR)/asq.h
 main.o aica_sequence_resource.o: $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_sequence_resource.h $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound/aica_music_live.h
 asq_wire.o: $(ASQ_DIR)/asq.h aica_cmd_iface.h
 asq_native.o: $(ASQ_DIR)/asq.c $(ASQ_DIR)/asq.h aica_sequence.h
-	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(AICA_DEPFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_catalog.o: $(ASQ_DIR)/catalog.c $(ASQ_DIR)/catalog.h $(ASQ_DIR)/asq.h
-	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(AICA_DEPFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_wire.o: $(ASQ_DIR)/wire.c $(ASQ_DIR)/wire.h $(ASQ_DIR)/catalog.h
-	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(AICA_DEPFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 asq_live.o: $(ASQ_DIR)/live.c $(ASQ_DIR)/live.h $(ASQ_DIR)/catalog.h $(ASQ_DIR)/asq.h aica_music_sequence.h aica_music_wire.h
-	$(DC_ARM_CC) $(AICA_CFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
+	$(DC_ARM_CC) $(AICA_CFLAGS) $(AICA_DEPFLAGS) $(DC_ARM_INCS) -I. -I$(KOS_BASE)/kernel/arch/dreamcast/include -c $< -o $@
 
 # Every aggregate user must rebuild when private music state/callbacks change.
 $(FIRMWARE_C_OBJS): Makefile aica_music.h aica_music_bank.h aica_music_live.h
+
+-include $(FIRMWARE_C_OBJS:%=%.d)

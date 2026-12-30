@@ -128,7 +128,7 @@ not repeated audits and an independently reconstructed patch.
    conflicts in Integration; return semantic changes to the owner. On a base
    update, inspect overlap and rerun affected checks, not every lane's research.
    Record the accepted patch identity and resulting commit; publication follows
-   notes.md D18. Do not collect unrelated fixes into a newly engineered mega-commit.
+   doc/history/decisions.md D18. Do not collect unrelated fixes into a newly engineered mega-commit.
 
 Maintain one current private queue of delivered changes with disposition and
 one next action each. Close ready work before expanding that lane's backlog.
@@ -162,7 +162,7 @@ Switch lanes only with a recorded disposition and next action. Research is
 bounded by the question; it is not an endless whole-SDK audit. New features do
 not displace unfinished correctness work without an explicit reprioritization.
 
-Under notes.md D18, Integration may commit/publish routine reviewed changes to
+Under doc/history/decisions.md D18, Integration may commit/publish routine reviewed changes to
 fork master after required gates pass, without another permission round. Helper
 publication, other branch bundles and upstream PRs remain separately authorized.
 Keep private paths, research reports and SDK material out of all public diffs.

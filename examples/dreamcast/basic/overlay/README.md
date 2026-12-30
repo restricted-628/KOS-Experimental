@@ -1,8 +1,7 @@
 # Two-member direct-disc overlay example
 
 This original fixture loads and executes two independent `DCo@` packages in one
-8 KiB P1 slot. It is not a CodeWarrior binary or an `MWo@` compatibility layer.
-It uses actual direct ISO9660 `/cd` reads, not ROMFS or a host-memory substitute.
+shared 8 KiB P1 slot. Both packages load through direct ISO9660 `/cd` reads.
 
 ## Build
 

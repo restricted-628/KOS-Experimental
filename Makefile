@@ -5,7 +5,7 @@
 # Copyright (C) 2024 Falco Girgis
 #
 
-$(if ${KOS_BASE},,$(error KallistiOS environment not found. Did you source environ.sh? Please take a look at doc/README for more info.))
+$(if ${KOS_BASE},,$(error KallistiOS environment not found. Did you source environ.sh? Please take a look at doc/manual/system.md for setup.))
 
 # Make sure things compile nice and cleanly. We don't necessarily want to push
 # these flags out on to user code, but it's a good idea to keep them around for
@@ -18,6 +18,10 @@ KOS_CFLAGS += -Wextra -Wno-deprecated
 SUBDIRS = utils kernel addons # examples
 
 all: subdirs
+
+# Avoid building wrappers and target libraries concurrently under make -j.
+_dir_kernel: _dir_utils
+_dir_addons: _dir_kernel
 
 clean: clean_subdirs
 
@@ -56,5 +60,57 @@ all_auto_kos_base:
 
 clean_auto_kos_base:
 	$(MAKE) clean KOS_BASE=$(CURDIR)
+
+# Build host tools before the target. Libraries stay opt-in at link time.
+.PHONY: sdk sdk-rebuild sdk-inputs check-games check-list check-internals
+sdk: all
+	$(MAKE) -f env/components.mk kos-components
+
+# Reuse each adapter's source checks before removing a working build.
+sdk-inputs:
+ifeq ($(KOS_ARCH),dreamcast)
+	$(MAKE) -C addons/libsh4zam check-inputs
+	$(MAKE) -C addons/libLZ4 check-inputs
+	$(MAKE) -C addons/libsh4der check-inputs
+endif
+
+sdk-rebuild: sdk-inputs
+	$(MAKE) -f env/components.mk kos-validate
+	$(MAKE) clean
+	$(MAKE) -f env/components.mk kos-clean-components
+	$(MAKE) sdk
+
+PYTHON ?= python3
+check-list:
+	@$(PYTHON) -B examples/check.py --list
+
+# Makefile.rules already makes check depend on all.
+check:
+	$(MAKE) check-games
+
+check-games:
+	@$(PYTHON) -B examples/check.py $(CASES)
+
+# For SDK maintainers. Keep implementation-specific probes out of game checks.
+check-internals:
+	$(MAKE) check-host
+	$(MAKE) check-target
+
+.PHONY: check-host check-target
+check-host:
+	$(PYTHON) tests/check-docs.py
+	$(MAKE) -C tests/net-retirement-test test
+	$(MAKE) -C addons/libVQ test
+	$(MAKE) -C addons/libkosdec kvx-test
+
+check-target:
+	$(PYTHON) tests/net-retirement-test/linkage.py --sh --cc "$(KOS_CC)" --ar "$(KOS_AR)" --nm "$(KOS_CC_PREFIX)-nm"
+	$(MAKE) -C addons/libOVL
+	$(MAKE) -C addons/libVQ dreamcast
+	$(MAKE) -C addons/libkosdec kvx-example
+	$(MAKE) -C addons/libkosdec kvx-banked
+	$(MAKE) -C examples/dreamcast/pvr/vq_shared
+	$(MAKE) -C examples/dreamcast/drop-in/overlay
+	$(PYTHON) tests/sdk-integration/check.py
 
 include $(KOS_BASE)/Makefile.rules

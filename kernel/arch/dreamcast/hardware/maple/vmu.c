@@ -412,6 +412,26 @@ int vmu_set_custom_color(maple_device_t *dev, uint8_t red, uint8_t green, uint8_
     return 0;
 }
 
+int vmu_get_custom_color(maple_device_t *dev, uint8_t *red, uint8_t *green,
+                         uint8_t *blue, uint8_t *alpha) {
+    vmu_root_t root;
+
+    if(!dev || !red || !green || !blue || !alpha)
+        return -1;
+
+    vmufs_mutex_lock();
+    int rv = vmufs_root_read(dev, &root);
+    vmufs_mutex_unlock();
+    if(rv < 0)
+        return -1;
+
+    *red = root.custom_color[2];
+    *green = root.custom_color[1];
+    *blue = root.custom_color[0];
+    *alpha = root.custom_color[3];
+    return root.use_custom == 1;
+}
+
 /* The icon shape is used while navigating the BIOS menu. The values
    for icon_shape are listed in the biosfont.h and start with
    BFONT_ICON_VMUICON. */
@@ -445,6 +465,22 @@ int vmu_set_icon_shape(maple_device_t *dev, uint8_t icon_shape) {
     }
 
     vmufs_mutex_unlock();
+    return 0;
+}
+
+int vmu_get_icon_shape(maple_device_t *dev, uint8_t *icon_shape) {
+    vmu_root_t root;
+
+    if(KOS_PLATFORM_IS_NAOMI || !dev || !icon_shape)
+        return -1;
+
+    vmufs_mutex_lock();
+    int rv = vmufs_root_read(dev, &root);
+    vmufs_mutex_unlock();
+    if(rv < 0 || root.icon_shape > BFONT_ICON_EMBROIDERY - BFONT_ICON_VMUICON)
+        return -1;
+
+    *icon_shape = root.icon_shape + BFONT_ICON_VMUICON;
     return 0;
 }
 

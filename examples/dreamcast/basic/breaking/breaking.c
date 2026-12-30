@@ -87,7 +87,7 @@ static bool break_on_instruction(void) {
     VERIFY(ubc_add_breakpoint(&bp, on_break, (void *)true));
 
     /* Call our test_function, which should trigger the breakpoint! */
-    volatile int result = test_function("Sega", "Nintendo");
+    volatile int result = test_function("Rain", "Cloud");
     (void)result;
 
     /* BREAKPOINT EXPECTED HERE! */
@@ -321,7 +321,7 @@ bool break_on_sequence(void) {
     vars[0] = 0xfc;
     VERIFY(!handled); /* Wrote wrong value without condition A first */
 
-    test_function("Sega", "Sony");
+    test_function("Rain", "Wind");
     VERIFY(!handled);  /* Hit condition A, but not B. */
 
     *(uint16_t *)vars = 0x7fd;

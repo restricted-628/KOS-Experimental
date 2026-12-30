@@ -17,8 +17,7 @@ Carrier-thread context, cooperative scheduling, fiber synchronization and the co
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `FORK.md`
-- `BRANCHES.md`
+- `doc/history/overview-fork.md`
 
 ## Preserve these boundaries
 
@@ -63,11 +62,11 @@ revision and result. Separate host, target-link, emulator and hardware evidence.
 ## Known gate and task handoff
 
 The event-wait ready-path ownership correction is integrated locally as of
-2026-10-03; see CHANGELOG.fork.md for evidence limits. Recheck the actual branch
+2026-10-03; see doc/history/changes.md for evidence limits. Recheck the actual branch
 before treating the old bootstrap finding as still open or reapplying its fix.
 
 Before editing, state the bounded bug/feature, file scope, owning checkout,
-related decision IDs in `notes.md`, and interface partners. On completion or
+related decision IDs in `doc/history/decisions.md`, and interface partners. On completion or
 interruption, update the assigned private handoff with evidence, remaining dirty
 work and one next action. Propose central decision/changelog updates to
 integration; do not silently rewrite another subsystem's contract.

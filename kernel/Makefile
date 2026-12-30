@@ -8,6 +8,7 @@
 OBJS = banner.o version.o
 SUBDIRS = arch debug fs thread mm net libc exports romdisk init
 STUBS = stubs/kernel_export_stubs.o stubs/arch_export_stubs.o stubs/subarch_export_stubs.o
+KOS_EXTRA_OBJECTS := $(STUBS)
 
 # Everything from here up should be plain old C.
 KOS_CFLAGS += $(KOS_CSTD)

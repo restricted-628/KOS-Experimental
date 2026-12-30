@@ -4,6 +4,9 @@ import argparse
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "utils/aica-firmware-check"))
 from check import Elf, require
 
 

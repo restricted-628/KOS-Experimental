@@ -5,9 +5,6 @@ This is Joseph Black's experimental integrated fork of
 `restricted-628/KOS-Experimental`. It builds on the work of KOS and its contributors;
 it is not the official KOS release or a drop-in compatibility promise.
 
-For the reviewed master revision and links by task, see [BRANCH.md](BRANCH.md).
-The [branch guide](BRANCHES.md) preserves the older contribution-topic map.
-
 ## Upstream foundation versus fork additions
 
 Upstream KOS already supplies threads, VFS, networking, hardware drivers, PVR
@@ -23,7 +20,7 @@ in addons.
 | DMA and GAPS | G1/G2 ownership, request retirement, SRAM owner/lease/transfer lifetimes and BBA/resident-loader protection | Not a complete dynamic BBA/dcload driver-switching system or hardware DMA proof |
 | Memory and time | Checked cache/SQ/MMU lifetimes, caller-backed heaps, exclusive TMU1 use, workqueue/filesystem lifetime fixes and clock argument corrections | Each mechanism has caller-ownership requirements; no blanket constant-time or memory-protection claim |
 | Startup policy | Dreamcast startup leaves the MMU off by default | Add `INIT_MMU` to request automatic MMU startup and shutdown |
-| 2D/3D graphics | Chunk asset/model/scene pipeline, animation, skinning/morphing, lighting, toon/wire paths, particles, cells and tilemaps, with host asset tools | [libPVR](addons/libPVR/README.md) owns the high-level graphics library. The driver remains in libkallisti. |
+| 2D/3D graphics | Chunk asset/model/scene pipeline, animation, skinning/morphing, lighting, toon/wire paths, particles, cells and tilemaps, with host asset tools | [libPVR](../../addons/libPVR/README.md) owns the high-level graphics library. The driver remains in libkallisti. |
 | Graphics math | Direct SH4ZAM integration, including affine 3x4 hierarchy/skeleton work and fast-power specular lighting | Not a global removal of legacy KOS math or a measured hardware speed/precision guarantee |
 | File-backed VM | Optional immutable direct-disc read faults with per-carrier admission and reclaim of idle pages from the same file | No writeback, process isolation or paging on arbitrary stacks |
 | Tile passes | Per-pass region entries, sort policy, mixed direct/buffered registration and ticketed async list flush | An async transfer borrows the source; its ticket does not retire the rendered scene |
@@ -34,18 +31,14 @@ Inherited upstream changes, including the merged NAOMI 2 support, remain credite
 to upstream. Their presence does not mean this fork has been validated on a
 physical NAOMI 2.
 
-## Choose the right checkout
-
-Use `master` for the integrated SDK. The [branch map](BRANCHES.md) describes earlier review topics. Build one complete fiber provider and use matching headers and libraries. After updating the checkout, refresh all submodules and [rebuild](doc/manual/system.md).
-
 ## Read before migrating
 
-- [Direct-default APIs and explicit BIOS migration](doc/manual/disc.md#disc-backend-selection)
-- [Direct DMA examples and remaining adapters](doc/manual/disc.md#transfer-examples-by-destination)
-- [GAPS/BBA/resident-loader ownership](doc/manual/transfer.md#gaps-bridge-ownership)
-- [Direct graphics math](doc/manual/geometry.md#direct-sh4zam-graphics-math)
-- [Affine skeleton integration](doc/manual/geometry.md#affine-skeletons)
-- [LZ4 memory and stepping contracts](addons/libLZ4/README.md)
+- [Direct-default APIs and explicit BIOS migration](../../doc/manual/disc.md#disc-backend-selection)
+- [Direct DMA examples and remaining adapters](../../doc/manual/disc.md#transfer-examples-by-destination)
+- [GAPS/BBA/resident-loader ownership](../../doc/manual/transfer.md#gaps-bridge-ownership)
+- [Direct graphics math](../../doc/manual/geometry.md#direct-sh4zam-graphics-math)
+- [Affine skeleton integration](../../doc/manual/geometry.md#affine-skeletons)
+- [LZ4 memory and stepping contracts](../../addons/libLZ4/README.md)
 
 ## Validation and contribution status
 
@@ -54,7 +47,7 @@ builds establish compilation/linking, and emulator runs establish behavior in
 that emulator configuration. None alone proves physical-console timing,
 appearance, electrical DMA behavior, 32 MiB RAM-mod compatibility or performance.
 
-For a specific subsystem, use the [manual](doc/README.md) and its linked
-examples. Earlier [verification records](doc/history/verification.md) apply to
-the builds and configurations they describe. The [changelog](CHANGELOG.fork.md)
+For a specific subsystem, use the [manual](../../doc/README.md) and its linked
+examples. Earlier [verification records](../../doc/history/verification.md) apply to
+the builds and configurations they describe. The [changelog](changes.md)
 tracks integration into this fork independently of upstream acceptance.

@@ -46,7 +46,7 @@ without claiming a new per-path recount.
 
 For example:
 
-> Read the relevant decisions in notes.md and
+> Read the relevant decisions in doc/history/decisions.md and
 > doc/agents/disc-g1.md. In the assigned isolated checkout/base, investigate the
 > named direct-stream cancellation/retirement issue. Complete the source gate,
 > implement the smallest justified correction within the existing contract, and
@@ -58,7 +58,7 @@ Supply the actual issue, owner, isolated checkout/base revision, allowed scope
 and completion criteria when using this example. Investigation, implementation
 and validation belong to that owner by default; explicitly say "audit only" for
 a findings-only task. See the implementation plan's review-ready checklist.
-Helpers do not publish without separate authority; Integration follows notes.md D18.
+Helpers do not publish without separate authority; Integration follows doc/history/decisions.md D18.
 A subject such as "work on networking" is not enough to start a wholesale port.
 The eight subsystem chats are broad work groups; these guides let any one of
 them take a smaller component task without inheriting the entire project chat.
@@ -114,5 +114,5 @@ policy supplied with that assignment.
 When adding a public API, source family, addon, test suite or branch-only
 component, update the appropriate guide and routing inventory. If a task spans
 areas, record one primary owner and required reviewers before editing. Keep the
-accepted decision in root `notes.md`, the shipped iteration in
-`CHANGELOG.fork.md`, and private evidence/paths in the external control folder.
+accepted decision in `doc/history/decisions.md`, the shipped iteration in
+`doc/history/changes.md`, and private evidence/paths in the external control folder.

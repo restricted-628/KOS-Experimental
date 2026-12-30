@@ -1,6 +1,6 @@
 # Kosh, Conio and KUI
 
-See `notes.md` D15. Owning lane:
+See `doc/history/decisions.md` D15. Owning lane:
 **Kosh addon**, including Conio integration.
 
 ## Addon boundaries

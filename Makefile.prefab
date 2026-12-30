@@ -13,13 +13,19 @@ ifeq (b$(BUILD_TARGET),b)
 endif
 
 defaultall: $(OBJS) subdirs
-	-cp $(OBJS) $(KOS_BASE)/$(BUILD_TARGET)/build/
+ifneq ($(strip $(OBJS)),)
+	cp $(OBJS) $(KOS_BASE)/$(BUILD_TARGET)/build/
+endif
 
 defaultclean: clean_subdirs
-	-rm -f $(OBJS) *.bck
+	-rm -f $(OBJS) *.bck $(KOS_SDK_OBJECTS:%=%.d)
 
 clean: defaultclean
 
+KOS_SDK_OBJECTS := $(OBJS) $(KOS_EXTRA_OBJECTS)
 include $(KOS_BASE)/Makefile.rules
+
+# Read after defining the default goal; dependency files must not select it.
+-include $(wildcard $(KOS_SDK_OBJECTS:%=%.d))
 
 

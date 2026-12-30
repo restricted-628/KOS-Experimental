@@ -7,6 +7,7 @@ for fn,first in [('arch_shutdown','_fini();'),('arch_auto_shutdown','dcload_sysc
     body=init[start:]
     assert body.index('arch_shutdown_prepare();') < body.index('arch_net_shutdown_preflight()') < body.index(first),fn
 hardware=(root/'kernel/arch/dreamcast/hardware/hardware.c').read_text()
+hardware+=(root/'kernel/arch/dreamcast/kernel/net_startup.c').read_text()
 for fn,first in [('eth_shutdown','la_shutdown();'),('hardware_shutdown_common','spu_transfer_system_shutdown()')]:
     body=hardware[hardware.index('void '+fn+'('):]
     assert body.index('arch_net_shutdown_preflight()') < body.index(first),fn

@@ -6,6 +6,8 @@ LDFLAGS = -s -lpng -ljpeg -lz -L/usr/local/lib
 
 all: kmgenc
 
+include ../image/Makefile.loader
+
 kmgenc: kmgenc.o get_image.o get_image_jpg.o get_image_png.o readpng.o
 	$(CC) -o $@ $+ $(LDFLAGS)
 

@@ -8,23 +8,43 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-29 — Graphics dependencies
+
+- Update SH4ZAM from `3bfab77f` to `afbf4efb`. The SH-4 forward and reverse
+  matrix operations on 4-byte-aligned input now describe all 16 elements to
+  the compiler. Rebuild applications that inline those operations.
+- Update HACC from `57dc1d7a` to `6d6f9b38` for material LOD, palette and
+  fused blending. The [include flags](../../addons/libhacc/README.md) stay the same.
+
+## 2026-12-28 — SDK integration and link size
+
+- Kernel and addon prefabs track SDK headers by default. Offline startup
+  avoids pulling in the network stack. Keep full dynamic exports or
+  [select a smaller set](../../doc/manual/system.md#smaller-dynamic-export-tables).
+- Implement VMU color and icon reads. Link the shared VQ runtime from
+  libVQ-dc. Both KVX layouts use one kernel GD stream implementation;
+  `kvx-install` stages both libraries. Host KVX defaults to pinned LZ4.
+- Recheck the embedded overlay reservation after package sizes change.
+  Share converter image loaders and keep firmware build tools and
+  standalone example inputs independent of the test tree.
+
 ## 2026-12-28 — Default draw and overlay paths
 
-- [Submit one direct frame](examples/dreamcast/drop-in/pvr-frame/) with a
-  render ticket. [Draw a Chunk model](examples/dreamcast/drop-in/chunk-model/)
+- [Submit one direct frame](../../examples/dreamcast/drop-in/pvr-frame/) with a
+  render ticket. [Draw a Chunk model](../../examples/dreamcast/drop-in/chunk-model/)
   or static hierarchy with a caller-owned camera, light and scratch defaults.
-- [Build an embedded overlay](examples/dreamcast/drop-in/overlay/) with a
+- [Build an embedded overlay](../../examples/dreamcast/drop-in/overlay/) with a
   checked P1 slot and call its loaded entry synchronously with `ovl_call`.
   All three examples join `gmake -C examples drop-in`.
 
 ## 2026-12-28 — Standalone game examples and SDK guide
 
-- Build [four small programs](examples/dreamcast/drop-in/README.md) with
+- Build [four small programs](../../examples/dreamcast/drop-in/README.md) with
   `gmake -C examples drop-in`: local players, display settings, menu audio
-  and an in-memory compressed save. The [add-on catalog](addons/readme.md)
+  and an in-memory compressed save. The [add-on catalog](../../addons/readme.md)
   lists link flags and separates installed libraries from source dependencies.
 - Retire the copied ISO9660 and ROM disk readers in the old standalone tests.
-  The [ISO9660 suite](tests/iso9660-lock-test/README.md) tests the live driver.
+  The [ISO9660 suite](../../tests/iso9660-lock-test/README.md) tests the live driver.
 
 ## 2026-12-28 — KOS and add-on updates
 
@@ -32,21 +52,21 @@ it is a historical index, not evidence that those changes passed tests.
   controller mask and NAOMI ATA status polling. Dreamcast keeps alternate
   status polling. Keep the fork's TCP buffer handling and relocated tests.
 - Pin SH4DER `9403c44e` with KOSMOS Maths `b15ee4f1` and HACC `57dc1d7a`.
-  [Screen bloom](addons/libhacc/README.md) replaces retained and wide bloom.
-- Update [libLZ4](addons/libLZ4/README.md) to v1.12.0. Rebuild host tools,
+  [Screen bloom](../../addons/libhacc/README.md) replaces retained and wide bloom.
+- Update [libLZ4](../../addons/libLZ4/README.md) to v1.12.0. Rebuild host tools,
   the archive and in-place callers: the decode margin grew by 33 bytes.
   Host Frame jobs reserve their arena before dispatch. The SH-4 Chunk
   decoder's scratch requirements are unchanged.
 
 ## 2026-12-24 — PVM in Chunk models
 
-- Embed one [PVM in a Chunk model](doc/manual/chunk.md#embedded-pvm-textures)
+- Embed one [PVM in a Chunk model](../../doc/manual/chunk.md#embedded-pvm-textures)
   with `pvr-model-convert --emit-asset --pvm FILE`. Open it with
   `pvr_txr_archive_open_chunk()` for staged or direct reads.
 
 ## 2026-12-24 — Host float checks
 
-- Dreamcast libraries now rely on [finite inputs and results](doc/manual/geometry.md#floating-point-inputs).
+- Dreamcast libraries now rely on [finite inputs and results](../../doc/manual/geometry.md#floating-point-inputs).
   Host tools retain floating-point diagnostics.
 
 ## 2026-12-24 — Direct PVM textures
@@ -54,18 +74,18 @@ it is a historical index, not evidence that those changes passed tests.
 - Index existing plain PVMs with `pvm.py --index`. Use `--direct` for
   sector-aligned native payloads and `--verify` to recheck staged files
   on the host. Repack previous KOSX output and rebuild archive consumers.
-- [Read directly into VRAM](doc/manual/textures.md#direct-pvm-reads-from-disc-to-vram)
+- [Read directly into VRAM](../../doc/manual/textures.md#direct-pvm-reads-from-disc-to-vram)
   from standalone PVMs and uncompressed, sector-aligned AFS members.
   Synchronous and asynchronous reads use the same indexed image bytes.
   Reserve the entire DMA span and retire requests before publication.
 
 ## 2026-12-24 — Host-only asset verification
 
-- Verify staged [overlays and banks](utils/kos-overlay/README.md) on the PC.
+- Verify staged [overlays and banks](../../utils/kos-overlay/README.md) on the PC.
   Regenerate packages and catalogs and rebuild libOVL, libPVR and consumers.
   Overlay member numbers replace resident digests. Bank textures share linked
   markers. Bank verification budgets and timing fields have been removed.
-- Direct bank DMA and [fiber-vram](examples/dreamcast/cdrom/fiber-vram)
+- Direct bank DMA and [fiber-vram](../../examples/dreamcast/cdrom/fiber-vram)
   publish textures after exact transfer and request retirement without CPU
   readback. The host checks texture bytes before deployment.
 - Rebuild libLZ4, libSND, KVX, shared VQ and asset readers. Remove target
@@ -77,18 +97,18 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-23 — Graphics dependencies
 
-- Update [SH4ZAM](addons/libsh4zam/README.md) from `1565dfde` to `3bfab77f`
+- Update [SH4ZAM](../../addons/libsh4zam/README.md) from `1565dfde` to `3bfab77f`
   for single-result 16-bit angle functions and C++11/14 use of the C headers.
-- Update [HACC](addons/libhacc/README.md) from `98e9aa89` to `74cc6c2c` for
+- Update [HACC](../../addons/libhacc/README.md) from `98e9aa89` to `74cc6c2c` for
   searchlights, cloud horizons, canopy shafts and post-processing plans.
   Refresh both submodules and rebuild consumers of the inline headers.
 
 ## 2026-12-23 — Asset packaging and loading
 
-- Pack and read [PVM archives](doc/manual/textures.md#pvm-texture-archives)
+- Pack and read [PVM archives](../../doc/manual/textures.md#pvm-texture-archives)
   directly or inside AFS. The optional KOSX directory indexes the same image
   and palette bytes and carries game IDs and native texture layouts.
-- Use `.chk` for [Chunk files](doc/manual/chunk.md#chunk-files-and-optional-compression).
+- Use `.chk` for [Chunk files](../../doc/manual/chunk.md#chunk-files-and-optional-compression).
   Rebuild affected assets from their sources, including cells, KVX movies,
   seekable LZ4 streams, overlay packages, sound packs, stems and DSP presets.
   Regenerate multiplayer recordings when needed.
@@ -107,7 +127,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-22 — HACC and PVRX
 
-- libPVR supplies PVRX for [HACC](addons/libhacc/README.md). Texture passes
+- libPVR supplies PVRX for [HACC](../../addons/libhacc/README.md). Texture passes
   use KOS tile windows and render tickets. Both VRAM apertures share the
   driver's DMA admission, cache handling and retirement.
 - PVR fault snapshots now include parameter-memory exhaustion and the initial
@@ -123,7 +143,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-22 — HACC blend programs
 
-- Added optional [HACC headers](addons/libhacc/README.md) and per-object
+- Added optional [HACC headers](../../addons/libhacc/README.md) and per-object
   flags for direct-list rendering with and without the MMU.
 
 ## 2026-12-21 — Network links
@@ -137,7 +157,7 @@ it is a historical index, not evidence that those changes passed tests.
 - PPPoE shares libppp and KOS sockets with modem and serial PPP. Added
   `net_init_no_dhcp()`, timed PPP negotiation, link cleanup and default
   interface restoration. All three PPP links support CHAP-MD5 client
-  authentication and explicit IPv6CP or dual-stack negotiation. See [network startup](doc/manual/network.md#choose-a-link-for-the-same-sockets).
+  authentication and explicit IPv6CP or dual-stack negotiation. See [network startup](../../doc/manual/network.md#choose-a-link-for-the-same-sockets).
 
 ## 2026-12-21 — Dreamcast device drivers
 
@@ -178,7 +198,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Nonblocking UDP transmission
 
-- [Keep a game loop moving when an interface is busy](doc/manual/network.md#socket-deadlines-and-errors).
+- [Keep a game loop moving when an interface is busy](../../doc/manual/network.md#socket-deadlines-and-errors).
   UDP and UDP-Lite preserve nonblocking sends through IPv4 and IPv6.
   The BBA checks transmit availability immediately. LAN, W5500 and PPP
   copy queued frames before returning to the caller.
@@ -187,19 +207,19 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Addon names
 
-- Build [libMP](addons/libMP/) and [libLZ4](addons/libLZ4/) and link with
-  `-lMP` and `-lLZ4`. [libVQ](addons/libVQ/) builds `libVQ.a` for host tools and
+- Build [libMP](../../addons/libMP/) and [libLZ4](../../addons/libLZ4/) and link with
+  `-lMP` and `-lLZ4`. [libVQ](../../addons/libVQ/) builds `libVQ.a` for host tools and
   `libVQ-dc.a` for Dreamcast. The public headers and functions are unchanged.
 
 ## 2026-12-21 — Multiplayer
 
-- [libMP](addons/libMP/README.md) adds four stable player slots,
-  a shared input frame and split-screen layouts. [Beacon Run](examples/dreamcast/multiplayer/)
+- [libMP](../../addons/libMP/README.md) adds four stable player slots,
+  a shared input frame and split-screen layouts. [Beacon Run](../../examples/dreamcast/multiplayer/)
   uses the same simulation for local play, two-console UDP lockstep and
-  [optional rollback](addons/libMP/README.md#rollback-for-latency-sensitive-games)
+  [optional rollback](../../addons/libMP/README.md#rollback-for-latency-sensitive-games)
   with a bounded input history and one-time confirmation callbacks.
-- Compare confirmed game state and [repair divergent guests](addons/libMP/README.md#detecting-and-repairing-desyncs).
-  [Record controller input](addons/libMP/README.md#saving-and-playing-a-replay)
+- Compare confirmed game state and [repair divergent guests](../../addons/libMP/README.md#detecting-and-repairing-desyncs).
+  [Record controller input](../../addons/libMP/README.md#saving-and-playing-a-replay)
   for playback with optional libLZ4 compression.
 
 ## 2026-12-21 — Host model converter
@@ -209,7 +229,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-21 — Compressed texture archive streaming
 
-- [Read PVM ranges from KLZS](doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
+- [Read PVM ranges from KLZS](../../doc/manual/textures.md#streaming-a-compressed-archive-to-vram)
   and verify each image before upload. The disc probe starts the next read
   in separate RAM while the previous upload is outstanding.
 
@@ -217,11 +237,11 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Move the SH4ZAM pin from `45f72343` to `1565dfde`. Rebuild callers and
   the archive for the revised forward transform and normalized inverse.
-  Both share the [FFT checks](addons/libsh4zam/README.md#fft-build-and-checks).
+  Both share the [FFT checks](../../addons/libsh4zam/README.md#fft-build-and-checks).
 
 ## 2026-12-21 — Seekable LZ4 assets and fiber restart
 
-- Pack [independent KLZS blocks](addons/libLZ4/README.md#seekable-assets)
+- Pack [independent KLZS blocks](../../addons/libLZ4/README.md#seekable-assets)
   with `utils/lz4pack`. Read decoded ranges from files or AFS members.
   The optional ISO reader overlaps G1 reads with the game's decoder service.
 - Reinitialize fiber TLS registration when a loader reenters the program
@@ -231,16 +251,16 @@ it is a historical index, not evidence that those changes passed tests.
 ## 2026-12-21 — LZ4 Frame memory and VMU payloads
 
 - Reuse caller-owned Frame scratch across queued jobs and decode eligible
-  independent blocks directly into final output. See [Frame paths](addons/libLZ4/README.md#choosing-a-frame-path).
+  independent blocks directly into final output. See [Frame paths](../../addons/libLZ4/README.md#choosing-a-frame-path).
 - Check the decoded section CRC once in the synchronous Chunk loader path.
 - Add optional checksummed LZ4 Frame payloads for VMU packages and an
-  in-memory [target probe](tests/lz4-adapter-test/README.md#target-probe).
+  in-memory [target probe](../../tests/lz4-adapter-test/README.md#target-probe).
 
 ## 2026-12-21 — User images and compressed swap
 
 - Launch static SH-4 ELF programs with demand-paged text on direct ISO.
 - Share pinned file pages across processes with optional private writes.
-- Add bounded [compressed RAM swap](doc/manual/virtual.md#compressed-ram-swap)
+- Add bounded [compressed RAM swap](../../doc/manual/virtual.md#compressed-ram-swap)
   in libLZ4. Flat programs keep their existing launch interface.
 
 ## 2026-12-21 — VM page capacity and background I/O
@@ -248,7 +268,7 @@ it is a historical index, not evidence that those changes passed tests.
 - Reserve physical frames and software table capacity for pooled file
   mappings. Reuse clean idle frames across files in the same space.
 - Add checked prefaults, sequential read-ahead, background sync and
-  bounded job waits. See the [VM manual](doc/manual/virtual.md#shared-page-capacity).
+  bounded job waits. See the [VM manual](../../doc/manual/virtual.md#shared-page-capacity).
 - Reserve process paging capacity before entry and expose frame use,
   evictions and writebacks to the KUI inspector. Rebuild kernel, addons
   and consumers together for the expanded process snapshot.
@@ -260,8 +280,8 @@ it is a historical index, not evidence that those changes passed tests.
 - Load a replacement bank while drawing its predecessor. Share immutable
   textures through libPVR and use exclusive heap writes for direct G1 DMA.
   Stage partial sectors, compressed blocks and linear-to-twiddled conversion.
-- Exercise [resource swaps](examples/dreamcast/pvr/overlay_banks) and
-  [guarded VRAM writes](examples/dreamcast/cdrom/fiber-vram). Host checks,
+- Exercise [resource swaps](../../examples/dreamcast/pvr/overlay_banks) and
+  [guarded VRAM writes](../../examples/dreamcast/cdrom/fiber-vram). Host checks,
   SH-4 builds and Flycast runs cover software behavior. Console DMA,
   display and timing verification remain open.
 
@@ -285,7 +305,7 @@ it is a historical index, not evidence that those changes passed tests.
 - Run flat SH-4 programs in private VM spaces with protected code, guarded
   stacks, scalar system calls and local fault return. Use the same pager for
   direct ISO data or private swap. KOSH can register named images and KUI
-  identifies their carrier threads. See the [VM manual](doc/manual/virtual.md).
+  identifies their carrier threads. See the [VM manual](../../doc/manual/virtual.md).
 
 ## 2026-12-20 — Native VM file paging
 
@@ -293,7 +313,7 @@ it is a historical index, not evidence that those changes passed tests.
   `libvmdemand` archive. The paging API is in `<kos/vm.h>`.
 - A single admitted range may exceed its resident page limit. The VM
   replaces pages on read while one thread owns the file. Smaller admissions
-  still support overlapping readers. See the [VM manual](doc/manual/virtual.md#disc-backed-demand-paging).
+  still support overlapping readers. See the [VM manual](../../doc/manual/virtual.md#disc-backed-demand-paging).
 
 ## 2026-12-20 — Automatic Chunk strip optimization
 
@@ -334,11 +354,11 @@ it is a historical index, not evidence that those changes passed tests.
   structures. Add nested menus, scrolling panels, custom drawing, bitmap
   buttons, font sheets and cursors.
 - Inspect texture levels and palette banks, compare heap usage against
-  a checkpoint and select Maple slots in [Signal Lab](examples/dreamcast/conio/desktop/README.md).
-  Register [development commands](addons/libkosh/README.md#development-commands)
+  a checkpoint and select Maple slots in [Signal Lab](../../examples/dreamcast/conio/desktop/README.md).
+  Register [development commands](../../addons/libkosh/README.md#development-commands)
   for serial I/O, peripheral tests and FPU trap controls.
 - Build with `gmake KOS_TRACE=1` and relink for automatic thread, fiber,
-  VBlank, Maple and PVR events. The [timeline](addons/libKUI/README.md#timeline)
+  VBlank, Maple and PVR events. The [timeline](../../addons/libKUI/README.md#timeline)
   also accepts application markers in the default build.
 
 ## 2026-12-20 — Kernel fiber adapters
@@ -353,7 +373,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Reserve one running Service Executor through shutdown and join. A second
   start returns `EBUSY`. Read fiber and service snapshots by thread ID.
-- [Register libADX workers](addons/libkosdec/libADX/README.md#fork-native-audio-player)
+- [Register libADX workers](../../addons/libkosdec/libADX/README.md#fork-native-audio-player)
   before starting the game executor. Keep sound control on the owner thread
   and stop players before destroying the executor. Rebuild player users
   against the updated headers.
@@ -362,7 +382,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Use the KOSH dropdown and libKUI independently or together on a Conio
   canvas. Both support Maple keyboard, mouse and controller input.
-- Run [Signal Lab](examples/dreamcast/conio/desktop/README.md) to try the
+- Run [Signal Lab](../../examples/dreamcast/conio/desktop/README.md) to try the
   controls and inspector. Enter `workers on` followed by `inspect threads`
   to compare service waits and mailboxes with ordinary thread fibers.
 
@@ -376,7 +396,7 @@ it is a historical index, not evidence that those changes passed tests.
   pvrtex tools. Existing encodes retain their default trainers.
 - Accept separate alpha planes for source images and supplied mip levels.
   Rebuild callers with the updated `vq_encode.h` and zero-initialize images.
-- Add an optional [Dreamcast encoder](addons/libVQ/README.md#dreamcast-encoder)
+- Add an optional [Dreamcast encoder](../../addons/libVQ/README.md#dreamcast-encoder)
   for generated RGB565, ARGB1555 and ARGB4444 textures. It returns a
   main RAM payload for upload through the existing PVR surface API.
 
@@ -405,7 +425,7 @@ it is a historical index, not evidence that those changes passed tests.
 - Raise the stream handle limit from 4 to 16. Available channels, sound RAM
   and polling time still limit simultaneous playback.
 - Add four- and eight-source spatial DSP presets, host audition, multi-unit
-  maps and instrument controls to the [audio tools](doc/manual/audio.md).
+  maps and instrument controls to the [audio tools](../../doc/manual/audio.md).
 - Extend the sound project and add a voice command example that matches
   isolated sounds against recorded templates.
 
@@ -448,12 +468,12 @@ it is a historical index, not evidence that those changes passed tests.
 ## 2026-12-20 — AICA services and libSND
 
 - Build six firmware profiles, DSP presets and sound packs with the
-  [AICA constructor](doc/manual/audio.md#construct-an-audio-project).
+  [AICA constructor](../../doc/manual/audio.md#construct-an-audio-project).
   The full image adds MIDI output and thru, channel mix controls and
   service measurements. Keep the host and firmware at the same revision.
 - Use synchronized channel stops and change eligible DSP programs during
   music playback. Direct samples stay pinned through physical use.
-- Link [libSND](addons/libSND/README.md) for packed cues, background loading,
+- Link [libSND](../../addons/libSND/README.md) for packed cues, background loading,
   stereo software voices, synchronized stems, marker events and sound RAM
   caching. The kernel keeps hardware control and stream ownership.
 - Exercise the new paths with the sound project, live sequence and MIDI
@@ -476,7 +496,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - The default example build selects the SDK set. Use `gmake -C examples showcase`
   for 19 native programs, `ports` for external demos or `all` for both sets.
-  The [catalog](examples/dreamcast/readme.md) links related SDK and ports examples.
+  The [catalog](../../examples/dreamcast/readme.md) links related SDK and ports examples.
   Parallel catalog builds order cleanup before linking in each directory so a
   repeat build keeps its executables.
 - PVRMark compares three submission paths on the same SH4ZAM mesh. Graphics
@@ -489,11 +509,11 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-19 — Host tools and SDK tests
 
-- Keep build, packaging and content tools in [utils](utils/readme.md).
+- Keep build, packaging and content tools in [utils](../../utils/readme.md).
   Shared graphics headers now live in `utils/host`, so the converters build
   without a checkout of the test suites.
 - Move standalone test directories and repository checks to
-  [tests](tests/README.md). For example, use `tests/run-host-tests.sh`
+  [tests](../../tests/README.md). For example, use `tests/run-host-tests.sh`
   and `python3 tests/check-docs.py`. The runner retains the three tool tests.
 - Update the sound startup fixture to exercise the current reconfiguration
   path and check ownership on failed startup. Allow a host GCC override
@@ -501,7 +521,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-19 — Standalone SDK examples
 
-- Add a [starter set](doc/manual/system.md#working-with-examples) with a
+- Add a [starter set](../../doc/manual/system.md#working-with-examples) with a
   live startup mask and a first frame using Maple, SH4ZAM and libPVR.
 - Separate examples that need ports from SDK builds and leave multi-image
   packages to their dedicated build guides. Report failed builds through Make.
@@ -512,7 +532,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-19 — Programmer’s manual
 
-- Consolidate subsystem guides into the [manual](doc/README.md), with a
+- Consolidate subsystem guides into the [manual](../../doc/README.md), with a
   separate history for audits, plans and earlier validation results.
 - Generate one searchable reference from the manual, addon guides, SDK
   headers and KOSdec interfaces. Check source and HTML links with
@@ -600,20 +620,20 @@ it is a historical index, not evidence that those changes passed tests.
 
 ## 2026-12-16 — SH4ZAM fused transforms
 
-- Advance [SH4ZAM](addons/libsh4zam/README.md) from `865d9dd4` to `f3c3c017`.
+- Advance [SH4ZAM](../../addons/libsh4zam/README.md) from `865d9dd4` to `f3c3c017`.
   Rebuild inline consumers to use the fused translation, Euler rotation and
   scale helpers. The shared host and Dreamcast fixtures check all five orders
   with a projected parent, nonuniform scale and both angle formats.
 
 ## 2026-12-16 — Reusable LZ4 Block services
 
-- [Encode and decode independent blocks](addons/libLZ4/README.md#persistent-block-workers)
+- [Encode and decode independent blocks](../../addons/libLZ4/README.md#persistent-block-workers)
   on persistent fibers sharing an executor. Reuse encoder state and optional
   decoder scratch without allocating for each request.
 
 ## 2026-12-16 — Standalone texture archives
 
-- Pack DcTx images and optional palettes into [PVM archives](doc/manual/textures.md#pvm-texture-archives).
+- Pack DcTx images and optional palettes into [PVM archives](../../doc/manual/textures.md#pvm-texture-archives).
   Read individual textures from files or AFS members and submit compatible
   images through the existing asynchronous PVR upload and residency APIs.
 
@@ -702,26 +722,26 @@ it is a historical index, not evidence that those changes passed tests.
 - Reduce MPEG block processing and reuse chroma across four RGB565 pixels.
   Filtered wide frames no longer use a fixed 320-byte row buffer.
 - Decode full ADX groups into contiguous PCM space and halve the AHX
-  cosine table. Document [per-file SH-4 build settings](addons/libkosdec/README.md#build-the-current-component).
+  cosine table. Document [per-file SH-4 build settings](../../addons/libkosdec/README.md#build-the-current-component).
   Hardware playback timing remains unmeasured.
 
 ## 2026-12-12 — Compact Chunk and PVR math
 
 - Share SH4ZAM transforms and billboard checks across host and Dreamcast.
   Route lighting, particle, animation, collision and tile bounds math through
-  the pinned APIs. Add a [graphics archive check](doc/history/sh4zam-consumer-audit.md#graphics-archive-check-2026-12-12)
+  the pinned APIs. Add a [graphics archive check](../../doc/history/sh4zam-consumer-audit.md#graphics-archive-check-2026-12-12)
   for unexpected libm calls while retaining wide-range calculations.
 
 ## 2026-12-12 — SH4DER transfer batches
 
-- Add [caller-polled transfer batches](addons/libsh4der/README.md#scheduling-transfers)
+- Add [caller-polled transfer batches](../../addons/libsh4der/README.md#scheduling-transfers)
   for full images, heap textures, glow pairs and retained RGB565 snapshots.
   Compaction refreshes queued handles. New transfers wait for complete
   scenes; cancellation drains active requests. Console checks are pending.
 
 ## 2026-12-12 — Opt-in Holly texture readback
 
-- Add [Holly PVR-DMA readback](doc/manual/video.md#holly-texture-readback) for completed render
+- Add [Holly PVR-DMA readback](../../doc/manual/video.md#holly-texture-readback) for completed render
   targets and movable textures. Keep channel-2 uploads and CPU readback
   as before. CPU compaction can move other textures during readback.
   The two DMA paths are serialized, not run concurrently.

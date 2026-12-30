@@ -52,11 +52,13 @@ test-shared-dc: ../include/kos/asset_checks.h test_shared_dc.c vq_shared_dc.c vq
 dreamcast: libVQ-dc.a
 test-runtime.elf: test_runtime.c libVQ-dc.a
 	kos-cc -Wall -Wextra -Werror test_runtime.c libVQ-dc.a -o $@
-libVQ-dc.a: vq_fit.dc.o vq_runtime.dc.o vq_vqf.dc.o
+DC_OBJS = vq_fit.dc.o vq_runtime.dc.o vq_vqf.dc.o vq_shared.dc.o vq_shared_dc.dc.o
+libVQ-dc.a: $(DC_OBJS)
 	kos-ar rcs $@ $^
-%.dc.o: %.c vq_encode.h vq_internal.h
-	kos-cc -std=gnu17 -Wall -Wextra -Werror -c $< -o $@
+%.dc.o: %.c Makefile
+	kos-cc -std=gnu17 -Wall -Wextra -Werror -MD -MP -c $< -o $@
+-include $(DC_OBJS:.o=.d)
 
 clean:
-	$(RM) *.dc.o libVQ-dc.a test-runtime test-runtime.elf
+	$(RM) *.dc.o *.dc.d libVQ-dc.a test-runtime test-runtime.elf
 	$(RM) $(OBJS) $(OBJS:.o=.d) libVQ.a test-vq test-encode test-shared test-shared-dc

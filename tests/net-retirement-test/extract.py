@@ -29,6 +29,8 @@ units = {
 }
 for unit, (path, names) in units.items():
     text = (root/path).read_text()
+    if unit == 'hardware':
+        text += (root/'kernel/arch/dreamcast/kernel/net_startup.c').read_text()
     bodies = []
     if unit == 'driver':
         hdr = (root/'kernel/arch/dreamcast/include/dc/net/broadband_adapter.h').read_text()

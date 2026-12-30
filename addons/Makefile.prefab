@@ -16,11 +16,21 @@
 # Include the KOS-specific config for the build arch, if any
 -include kos/$(KOS_ARCH).cnf
 
+.PHONY: check-inputs
+
+KOS_SDK_OBJECTS := $(OBJS)
 include $(KOS_BASE)/Makefile.rules
+
+# Read after defining the default goal; dependency files must not select it.
+-include $(wildcard $(KOS_SDK_OBJECTS:%=%.d))
 
 defaultall: $(OBJS) subdirs linklib
 
 all: defaultall
+
+# Allow the SDK to run the adapter's parse-time checks without compiling.
+check-inputs:
+	@:
 
 linklib: $(OBJS) $(LIB_OBJS)
 	rm -f $(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET)
@@ -29,5 +39,5 @@ linklib: $(OBJS) $(LIB_OBJS)
 clean: defaultclean
          
 defaultclean: clean_subdirs
-	-rm -f $(OBJS) $(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET) $(LOCAL_CLEAN)
+	-rm -f $(OBJS) $(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET) $(LOCAL_CLEAN) $(KOS_SDK_OBJECTS:%=%.d)
 

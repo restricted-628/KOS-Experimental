@@ -7,9 +7,12 @@ OBJS = .build/sh4der_core.o .build/sh4der_blade.o \
        .build/sh4der_holo.o .build/sh4der_bloom.o \
        .build/sh4dow_dc.o .build/sh4dow_foot.o .build/chunk_binding.o .build/geometry.o .build/screen.o .build/frame.o .build/glow.o .build/image.o .build/focus.o .build/warp.o .build/ca.o .build/shafts.o .build/overlay.o .build/lens.o .build/visor.o .build/torch.o .build/torch_cpu.o .build/trail.o .build/look.o .build/ao.o
 
-ifeq ($(wildcard upstream/include/sh4der_core.h),)
 ifneq ($(MAKECMDGOALS),clean)
+ifeq ($(wildcard upstream/include/sh4der_core.h),)
 $(error SH4DER-PVR is missing. Initialize addons/libsh4der/upstream from the KOS root (see README.md))
+endif
+ifeq ($(wildcard upstream/third_party/kosmaths/include/ksma_colour.h),)
+$(error KOSMOS Maths is missing. See the nested dependency instructions in addons/libsh4der/README.md)
 endif
 endif
 

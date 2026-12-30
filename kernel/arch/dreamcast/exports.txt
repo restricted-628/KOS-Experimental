@@ -480,6 +480,8 @@ vmu_clock_set_time_async
 vmu_clock_get_time
 vmu_clock_set_time
 vmu_get_datetime
+vmu_get_custom_color
+vmu_get_icon_shape
 vmu_set_datetime
 vmu_beep_raw
 vmu_beep_waveform

@@ -6,6 +6,8 @@ LDFLAGS = -lpng -ljpeg -lz -lm -L/usr/local/lib
 
 all: vqenc
 
+include ../image/Makefile.loader
+
 vqenc: vqenc.o get_image.o get_image_jpg.o get_image_png.o readpng.o
 	$(CC) -o $@ $+ $(LDFLAGS)
 

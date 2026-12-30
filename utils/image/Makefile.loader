@@ -1,0 +1,5 @@
+# Prefer a converter's own format-specific loader when it differs.
+CPPFLAGS += -I../image
+vpath %.c ../image
+get_image.o get_image_png.o get_image_jpg.o $(notdir $(CURDIR)).o: ../image/get_image.h
+get_image_png.o readpng.o: ../image/readpng.h

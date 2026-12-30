@@ -9,6 +9,8 @@ SH4ZAM. Put any extra libraries **after** the objects that call them.
 
 ## Start with a game feature
 
+Use [KOS_COMPONENTS](../doc/manual/projects.md#choose-optional-components) for the Makefile path. For example, `KOS_COMPONENTS = KUI MP` supplies the local player and panel libraries with conio. The link columns below also work in custom builds.
+
 | Task | Package | Link | Working example |
 | --- | --- | --- | --- |
 | Accept local players | [libMP](libMP/README.md) | `-lMP` | [Lobby](../examples/dreamcast/drop-in/local-players/) → [local and LAN game](../examples/dreamcast/multiplayer/) |

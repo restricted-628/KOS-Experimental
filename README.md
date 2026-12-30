@@ -1,69 +1,32 @@
 # KOS Experimental
 
-Dreamcast SDK based on [KallistiOS](https://github.com/KallistiOS/KallistiOS). This repository is an independent fork.
+An independent [KallistiOS](https://github.com/KallistiOS/KallistiOS) fork for Dreamcast development. Direct optical I/O is the default. Enable virtual memory with `INIT_MMU` when your program needs it.
 
-**[Programmer’s manual](doc/README.md)** · [First build](doc/manual/system.md) · [Starter examples](doc/manual/system.md#working-with-examples) · [Drop-in examples](examples/dreamcast/drop-in/README.md) · [Catalog](examples/dreamcast/readme.md) · [Host tools](utils/readme.md) · [Fork differences](FORK.md) · [Change history](CHANGELOG.fork.md)
+## Build and try a game feature
 
-The integrated build uses direct optical I/O and leaves the MMU off by default. Add `INIT_MMU` to the startup flags for virtual memory. The PVR driver and higher-level libPVR addon are separate. Use the manual for this checkout when selecting APIs and build flags.
+Follow the [toolchain and environment setup](doc/manual/system.md#first-build) once. Then run these commands at the SDK root using GNU Make.
 
-## Upstream KallistiOS foundation
+```sh
+. ./environ.sh
+"$KOS_MAKE" sdk
+"$KOS_MAKE" check-games
+```
 
-KallistiOS is an independent development library and operating system for the Dreamcast game console, created by free software developers. Its flexible permissive license allows both homebrew and commercial use with little restrictions besides proper attribution. As a result, it powers most homebrew and commercial indie releases for the platform. Interfaces and drivers are included for a significant portion of the Dreamcast's hardware capabilities and accessories, including modifications created by hobbyists.
+The first command after setup builds the host tools, kernel and standard add-ons. The checks build standalone programs in temporary project folders. To keep one, copy a [drop-in project](examples/dreamcast/drop-in/README.md) and build it there. See the [project guide](doc/manual/projects.md) for optional libraries, asset conversion and focused checks.
 
-KallistiOS offers a modern, programmer friendly environment for the vintage Dreamcast system. The distribution includes [scripts for building and installing a cross-compiling toolchain](utils/kos-chain/README.md) using the latest GCC, Binutils, and Newlib. This allows for full support for C17 and C++20 standards and libraries, as well as various POSIX APIs. Preliminary support exists for C23, C++23, and Objective-C.
-
-KallistiOS also features a package manager called [**_kos-ports_**](https://github.com/KallistiOS/kos-ports) which gives developers the power to build and include a rich set of add-on libraries for various common audiovisual formats (jpg, png, mp3, ogg, mpeg), compression formats (libbz2, zlib), scripting languages (Lua, Tcl, MicroPython), gaming APIs (OpenGL, OpenAL, SDL), and many more.
-
-### Core Functionality
-* Concurrency with Kernel Threads, C11 Threads, C++11 `std::thread`, POSIX threads
-* Virtual Filesystem Abstraction
-* IPv4/IPv6 Network Stack
-* Dynamically Loaded Libraries and Modules
-* GDB Debugger Support
-
-### Dreamcast Hardware Support
-* Optical Disc Drive
-* Low-level 3D PowerVR Graphics 
-* SH4 ASM-Optimized Math Routines
-* SH4 SCI and SCIF Serial I/O
-* DMA Controller 
-* FlashROM Filesystem
-* AICA SPU Sound Processor Driver
-* Cache and Store Queue Management
-* Timer Peripherals, Real-Time Clock, Watchdog Timer
-* Performance Counters
-* MMU Management
-
-### Peripherals and Accessory Support
-* Standard controllers, expanded controllers with additional buttons and dual analog sticks 
-* Arcade Sticks and Twin Sticks
-* Lightguns, Racing Wheels, Fishing Rods, Samba Maracas, Dance Mat
-* Visual Memory Unit, Memory Cards, Puru Puru/Jump Vibration Pack, Microphone, Dreameye Webcam
-* 33.6K and 56K Dial-up Modems, 100/10Mbps "Broadband Adapter", 10Mbps "LAN Adapter"
-* RCA, S-video, RGB, and VGA output
-* Serial-based SD card readers
-
-### Hardware Modification Support
-* IDE hard drive, 32MB RAM upgrade, custom BIOS flashROMs
-
-## Getting started
-
-Clone with `--recurse-submodules`. Follow the [build instructions](doc/manual/system.md) for compiler setup, environment settings and a first ELF. Run `gmake docs` with that environment active to build the searchable reference in `doc/reference/html/index.html`.
-
-See [branch scope](BRANCH.md) and [earlier branch history](BRANCHES.md) for migration context.
-
-## Licensing
-KallistiOS itself is licensed under the BSD-like **KOS License**. **Attribution is not optional**. Additionally, this distribution contains code licensed under various free software licenses.
-See [LICENSE.md](doc/LICENSE.md) for more information on licensing, as well as [LICENSE.KOS](doc/license/LICENSE.KOS) for the actual **KOS License** text.
-
-## Examples
-
-From a configured SDK shell, run `gmake -C examples starter` for eight [introductory programs](doc/manual/system.md#working-with-examples). Next, build `gmake -C examples showcase` to compare SH4ZAM and libPVR geometry submission paths, inspect texture memory use, measure DMA throughput and follow sound, input and timer events.
-
-The [Dreamcast catalog](examples/dreamcast/readme.md) groups examples by subsystem and lists [optional ports](examples/dreamcast/readme.md#optional-ports) separately. Build the SDK set with `gmake -C examples sdk`. Read the prerequisites before running programs that use physical devices or write to storage.
+| I want to… | Start here |
+| --- | --- |
+| Draw my first frame | [First frame](examples/dreamcast/basic/first-frame/) · [Graphics](doc/manual/video.md) |
+| Add controls, sound, saves or overlays | [Copy a working feature](examples/dreamcast/drop-in/README.md) |
+| Prepare content on the host | [Tool catalog](utils/readme.md) · [Textures](doc/manual/textures.md) · [Models](doc/manual/chunk.md) |
+| Choose libraries | [Add-ons](addons/readme.md) · [External ports](https://github.com/KallistiOS/kos-ports) |
+| Look up APIs and examples | [Programmer’s manual](doc/README.md) · [Example catalog](examples/dreamcast/readme.md) |
+| Work on the SDK itself | [Maintainer checks](tests/README.md) · [History](doc/history/README.md) |
 
 ## Resources
-[dreamcast.wiki](http://dreamcast.wiki): Large collection of tutorials and articles for beginners  
-[Simulant Discord Chat](https://discord.gg/bpDZHT78PA): Home to the official Discord channel of KOS  
-[DCEmulation Forums](http://dcemulation.org/phpBB/viewforum.php?f=29): Goldmine of Dreamcast development information and history  
-IRC Channel: irc.libera.chat `#dreamcastdev`
+
+[Development wiki](https://dreamcast.wiki) · [KallistiOS community](https://discord.gg/bpDZHT78PA) · [Developer forums](https://dcemulation.org/phpBB/)
+
+## Licensing
+
+Keep attribution when redistributing KallistiOS. See the [KOS license](doc/license/LICENSE.KOS), [component licenses](doc/LICENSE.md) and [contributors](AUTHORS).

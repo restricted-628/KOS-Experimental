@@ -60,43 +60,6 @@ void (*__kos_init_early_fn)(void) __attribute__((weak,section(".data"))) = NULL;
 
 int main(int argc, char **argv);
 
-void arch_init_net_dcload_ip(void) {
-    union {
-        uint32_t ipl;
-        uint8_t ipb[4];
-    } ip = { 0 };
-
-    if(dcload_type == DCLOAD_TYPE_IP) {
-        uint32_t tool_ip, tool_port;
-
-        /* Grab the IP address from dcload before we disable dbgio... */
-        ip.ipl = dcload_gethostinfo(&tool_ip, &tool_port);
-        dbglog(DBG_INFO, "dc-load says our IP is %d.%d.%d.%d\n", ip.ipb[3],
-               ip.ipb[2], ip.ipb[1], ip.ipb[0]);
-        dbgio_disable();
-    }
-
-    net_init(ip.ipl);     /* Enable networking (and drivers) */
-
-    if(dcload_type == DCLOAD_TYPE_IP) {
-        if(!dcload_syscall_net_init()) {
-            dbgio_enable();
-            dbglog(DBG_INFO, "dcload_syscalls_net backend enabled\n");
-        }
-    }
-}
-
-void arch_init_net_no_dcload(void) {
-    net_init(0);
-}
-
-KOS_INIT_FLAG_WEAK(arch_init_net_dcload_ip, true);
-KOS_INIT_FLAG_WEAK(arch_init_net_no_dcload, false);
-
-void arch_init_net(void) {
-    KOS_INIT_FLAG_CALL(arch_init_net_dcload_ip);
-    KOS_INIT_FLAG_CALL(arch_init_net_no_dcload);
-}
 
 void vmu_fs_init(void) {
     fs_vmu_init();
@@ -117,10 +80,12 @@ void fs_romdisk_mount_builtin_legacy(void) {
     fs_romdisk_mount_builtin();
 }
 
+extern void arch_init_net(void);
 KOS_INIT_FLAG_WEAK(arch_init_net, false);
 KOS_INIT_FLAG_WEAK(net_shutdown, false);
 
 /* Weak references do not pull optional network archive members into a link. */
+extern void dcload_syscall_net_shutdown(void) __weak_symbol;
 extern int net_quiesce_checked(void) __weak_symbol;
 extern int bba_shutdown_preflight(void) __weak_symbol;
 extern void net_shutdown(void) __weak_symbol;
@@ -284,8 +249,10 @@ KOS_INIT_FLAG_WEAK(fs_ramdisk_init, true);
 KOS_INIT_FLAG_WEAK(fs_ramdisk_shutdown, true);
 KOS_INIT_FLAG_WEAK(fs_rnd_init, true);
 KOS_INIT_FLAG_WEAK(fs_rnd_shutdown, true);
-KOS_INIT_FLAG_WEAK(library_init, true);
-KOS_INIT_FLAG_WEAK(library_shutdown, true);
+/* Match INIT_DEFAULT. A strong fallback would extract the ELF loader and
+   every provider named by its export tables before section collection. */
+KOS_INIT_FLAG_WEAK(library_init, false);
+KOS_INIT_FLAG_WEAK(library_shutdown, false);
 
 /* P1 kernel code/data keep their direct mapping. Applications explicitly map
    P0 workspaces; enabling translation does not create a process address space. */
@@ -416,7 +383,8 @@ void  __weak_symbol arch_auto_shutdown(void) {
         arch_wave_shutdown_wait(errno);
 
     /* Restore the default transport before it is torn down below. */
-    dcload_syscall_net_shutdown();
+    if(&dcload_syscall_net_shutdown)
+        dcload_syscall_net_shutdown();
 
     /* Detach existing descriptors before unloading a module which may
        implement their handler. Module close hooks may still open temporary

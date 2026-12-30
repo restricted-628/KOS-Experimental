@@ -1,6 +1,8 @@
-# SDK tests
+# SDK maintainer checks
 
-Use [host tools](../utils/readme.md) to build content and [Dreamcast examples](../examples/dreamcast/readme.md) to run programs. This directory holds regression suites for SDK development. Keep it when building the complete example set. The POSIX clock and SH4ZAM integration examples share fixtures with the host suites. Run commands below from the repository root.
+**Building a game?** Start with [feature checks](../doc/manual/projects.md#check-the-feature-you-need). The eight projects compile outside the example tree with their own inputs. No device or emulator is launched.
+
+Use this directory when modifying the SDK itself. From the configured root choose `check-host` for the documentation, network retirement, VQ and KVX checks or `check-target` for the representative SH-4 links, embedded overlays and dependency checks. Run `check-internals` for both groups after building the SDK. The larger host matrix below stays separate. Each suite can also run independently. The clock and graphics suites use fixtures from the corresponding examples.
 
 ## Run one suite
 

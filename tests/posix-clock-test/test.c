@@ -2,7 +2,7 @@
 #include <string.h>
 #include <kos/rtc.h>
 #include <kos/timer.h>
-#include "contract.h"
+#include "../../examples/dreamcast/basic/threading/posix-clock/contract.h"
 
 static kthread_t current;
 static kthread_t *running = &current;

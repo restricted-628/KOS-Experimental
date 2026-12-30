@@ -2,6 +2,9 @@
 
 The [programmer’s manual](../README.md) describes the integrated interfaces. Use these records to reconstruct earlier design decisions or interpret an old result. Version numbers, paths, support limits and proposals here refer to their original snapshots.
 
+- [Fork overview and migration references](overview-fork.md)
+- [Change log](changes.md)
+- [Design decisions](decisions.md)
 - [Earlier verification records](verification.md)
 - [Audio capability audit](audio-capability-audit.md)
 - [KOS background execution policy and audit](background-execution-audit.md)

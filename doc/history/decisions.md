@@ -64,8 +64,8 @@ symbol/link audits and header/archive provenance in the actual target bundle.
 **Accepted:** Direct access is the fork default for `/cd` and migrated generic
 disc APIs, including the legacy migration. BIOS paths remain explicitly named
 and deliberately selected; no silent fallback. Breaking old BIOS-stream callers
-is acceptable when migration is explicit. See [disc backend selection](doc/manual/disc.md#disc-backend-selection)
-and [transfer examples](doc/manual/disc.md#transfer-examples-by-destination).
+is acceptable when migration is explicit. See [disc backend selection](../../doc/manual/disc.md#disc-backend-selection)
+and [transfer examples](../../doc/manual/disc.md#transfer-examples-by-destination).
 
 **2026-12-19:** Following upstream `e7b433ed`, both fork ISO9660 backends
 select the high-density TOC for recognized GD-ROMs. CD and CD-R mounts
@@ -116,7 +116,7 @@ Anchor: `addons/libsh4zam/README.md`, `doc/manual/geometry.md`.
 direct division when the quotient, but not the denominator squared, must be
 representable. Checked 2D rotation uses libm outside the ordinary SH4ZAM
 phase range chosen by the fork. These are consumer fixes at the existing
-pin, not changes to the dependency. See [range and rebuild checks](doc/history/sh4zam-consumer-audit.md).
+pin, not changes to the dependency. See [range and rebuild checks](../../doc/history/sh4zam-consumer-audit.md).
 
 **Scoped exception, 2026-10-11:** The owner authorizes a fork-local SH4ZAM
 matrix-alignment correction without upstream coordination. Preserve the
@@ -228,7 +228,7 @@ Socket design still requires evidence-led reconciliation, not an ABI cast.
 **Host networking, 2026-12-20.** Adapt selected NetBSD 11 packet and TCP
 algorithms to KOS sockets, contiguous buffers and the network worker. Keep
 adapter-free startup opt-in. Track poll readiness by the shared socket so
-descriptor reuse does not redirect events. See the [network manual](doc/manual/network.md)
+descriptor reuse does not redirect events. See the [network manual](../../doc/manual/network.md)
 for queue limits. Keep TCP selective acknowledgments, socket deadlines, ICMP
 feedback and default-interface multicast bounded within the existing host
 stack. Require explicit broadcast permission and enable it in DHCP. The D11
@@ -268,7 +268,7 @@ failure, including partial initialization. For the verified dcload-IP 2.0.3
 launch ABI, allow return through the saved restart entry after checked BBA
 release. Once takeover begins, keep native network calls and staging fenced.
 An unidentified loader or mismatched return state still blocks release.
-Physical return and hardware timing remain unqualified. See [GAPS ownership](doc/manual/transfer.md#gaps-bridge-ownership).
+Physical return and hardware timing remain unqualified. See [GAPS ownership](../../doc/manual/transfer.md#gaps-bridge-ownership).
 
 ## D12 — Evidence, privacy and maintained context
 
@@ -328,10 +328,10 @@ audio execution. Full driver parity and physical retirement remain open.
 bank, music, sequence and MIDI services. This supersedes the earlier
 source-only status. Match services through feature bits. Keep sequence
 objects at `-O2` after an all-`-Os` build failed live playback in Flycast.
-The [audio guide](doc/manual/audio.md) describes optional profiles and
+The [audio guide](../../doc/manual/audio.md) describes optional profiles and
 DSP change restrictions. The service gate confirms ARM progress only.
 
-[libSND](addons/libSND/README.md) owns software mixing, pack staging and
+[libSND](../../addons/libSND/README.md) owns software mixing, pack staging and
 control helpers. The serialized caller publishes a staged pack after joining
 its worker and releasing previous borrows. Software voices can release a
 source after the last synchronous read. AICA voices retain their physical
@@ -380,7 +380,7 @@ Anchors: `doc/agents/console-kosh.md`, `addons/libkosh/README.md` and
 **Integration, 2026-12-20:** KOSH owns the command console. libKUI owns
 windows, controls and inspectors. Both use Conio for input and drawing.
 The application owns the frame loop and may use either library alone.
-See [Signal Lab](examples/dreamcast/conio/desktop/README.md).
+See [Signal Lab](../../examples/dreamcast/conio/desktop/README.md).
 
 **Developer tools, 2026-12-20:** Applications own trace storage and
 capture lifetime. Automatic probes require `KOS_TRACE=1` and observe
@@ -391,7 +391,7 @@ device writes and FPU trap changes require separate actions.
 ## Graphics ownership and naming (2026-12-19)
 
 The Dreamcast PVR driver owns device state, TA submission, VRAM and
-transfer lifetimes. [libPVR](addons/libPVR/README.md) owns higher-level
+transfer lifetimes. [libPVR](../../addons/libPVR/README.md) owns higher-level
 graphics and the Chunk model pipeline. Use Chunk for the model family.
 Keep existing `pvr_chunk_*` names, asset signatures and serialized layouts.
 Compact VQ and compact skin palettes describe storage formats.
@@ -543,7 +543,7 @@ contents. Optical media remain immutable. Games retain privileged threads
 and the ordinary allocator. An application may launch user-mode images with
 private address spaces on regular carriers and expose a named image list
 through KOSH. The kernel owns ASID selection, user fault return and teardown.
-See [the VM manual](doc/manual/virtual.md#user-processes) for limits.
+See [the VM manual](../../doc/manual/virtual.md#user-processes) for limits.
 
 The original direction did not itself establish an implemented VM service or API.
 Kernel owns the phased implementation with named interface reviews. SDK research
@@ -646,7 +646,7 @@ code or stacks. The carrier, stack headroom, selected address space,
 debug path and immutable direct ISO source have explicit lifetime constraints.
 A terminal backing error stops the admitted fault after I/O cleanup. Use
 explicit prefetch for recoverable media errors. See
-[disc-backed demand paging](doc/manual/virtual.md#disc-backed-demand-paging).
+[disc-backed demand paging](../../doc/manual/virtual.md#disc-backed-demand-paging).
 
 **Owner decision, 2026-12-20:** Keep a single kernel VM and file mapping API.
 The normal kernel supplies demand reads without an addon. Ranges that fit the
@@ -691,9 +691,7 @@ format. Existing ELF libraries, fiber providers and storage defaults are unchang
 **Accepted fixed-P1 runtime slice, 2026-10-20:** The owner's continuation and
 the reconciled Kernel/Fibers/Storage reviews establish the independent `DCo@`
 package and optional `libkosoverlay`. This supersedes the initial host-only
-implementation status, not the executable-MMU boundary. Build the addon explicitly;
-no default discovery or dependency change. It is not `MWo@` binary/debugger
-compatibility and does not transplant a vendor implementation.
+implementation status, not the executable-MMU boundary. Build the add-on explicitly. The runtime accepts its own package format.
 
 Use trusted resident package identity, a restricted unstripped static-C SH4 ELF,
 and a caller-reserved 32-byte-aligned P1 slot of at most 1 MiB. Validate actual
@@ -934,7 +932,7 @@ Simulated drive latency is not a physical playback guarantee.
 ### KOS Video (2026-12-17)
 
 KVX is the name for both audio layouts. Keep layout identifiers internal
-to the file format. The optional [banked player](addons/libkosdec/libKVX/README.md)
+to the file format. The optional [banked player](../../addons/libkosdec/libKVX/README.md)
 uses one serialized file position and finite direct audio. Polls can block
 during guarded refills; the example uses an ordinary thread, not a cooperative
 fiber. Keep the finite extension private to this build. No change to default
@@ -951,8 +949,8 @@ console throughput.
 ### Standalone AHX and AFS addons
 
 Build libAHX and libAFS independently; neither changes the dependencies of
-existing players. The [AHX decoder](addons/libkosdec/libAHX/README.md) covers
-unencrypted mono type 0x10 version 6. The [AFS reader and host tool](addons/libkosdec/libAFS/README.md)
+existing players. The [AHX decoder](../../addons/libkosdec/libAHX/README.md) covers
+unencrypted mono type 0x10 version 6. The [AFS reader and host tool](../../addons/libkosdec/libAFS/README.md)
 cover ordinal archives with optional names; repacking preserves member
 contents, not the original physical layout.
 
@@ -1053,7 +1051,7 @@ does not return ownership. This is a DMA boundary, not a render ticket.
 Earlier sealed passes catch up in order; mixed submission does not require
 an early flush in pass zero. Smaller overflow budgets and modifier-bin
 sharing are opt-in, not changes to existing scenes. See
-[`doc/manual/video.md`](doc/manual/video.md#multipass-registration) for attribution,
+[`doc/manual/video.md`](../../doc/manual/video.md#multipass-registration) for attribution,
 configuration and the separate hardware-validation limits.
 
 ## D24 — Failure of mandatory G2 setup during boot
@@ -1075,13 +1073,13 @@ thread explicitly so diagnostics can report its services and mailboxes.
 
 Register asynchronous libADX workers before starting the game executor.
 A standalone player may acquire the executor when it is free. Phased
-playback stays caller-driven. See [execution](doc/manual/execution.md)
-and [libADX](addons/libkosdec/libADX/README.md#fork-native-audio-player).
+playback stays caller-driven. See [execution](../../doc/manual/execution.md)
+and [libADX](../../addons/libkosdec/libADX/README.md#fork-native-audio-player).
 
 ## D26 — Game-facing multiplayer
 
 **Accepted, 2026-12-21.** The owner requested a single place to find and
-integrate multiplayer. [libMP](addons/libMP/README.md)
+integrate multiplayer. [libMP](../../addons/libMP/README.md)
 owns player slots and game input above Maple and sockets. Games drive each
 tick. Local play requires no network startup or Service Executor. The first
 LAN mode uses deterministic lockstep with up to two players per console.

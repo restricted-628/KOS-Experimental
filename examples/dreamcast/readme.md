@@ -13,7 +13,9 @@ The default `gmake -C examples` builds the SDK set. Explicit `gmake -C examples 
 - [Driver frame](drop-in/pvr-frame/) — Draw one triangle and wait for its presentation ticket.
 - [Lit model](drop-in/chunk-model/) — Convert an OBJ, open it once and rotate it with the default camera and light.
 - [Code overlay](drop-in/overlay/) — Build, load and call an embedded member in one executable.
-
+- [Asset archive](drop-in/asset-pack/) — Pack two menu strings, embed them and read each entry by ID.
+- [Disc texture](drop-in/pvm-disc/) — Pack an indexed PVM, transfer one tile directly from disc to VRAM and draw it.
+- [Voice bank](drop-in/voice-bank/) — Stream a mono AHX clip from an ACX member and count the unpadded samples.
 - [Display settings](drop-in/settings/) — Adjust a KUI slider with the D-pad and retire its atlas after drawing.
 - [Local players](drop-in/local-players/) — Join, toggle ready and reconnect by controller port.
 - [Menu sound](drop-in/menu-sound/) — Play a generated click through a libSND stereo mixer.

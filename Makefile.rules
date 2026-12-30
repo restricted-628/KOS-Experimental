@@ -14,20 +14,25 @@ KOS_BUILD_SUBARCHS ?= naomi pristine
 # Build rules
 ifndef KOS_DEPDIR
 
+# SDK prefabs only: SDK headers are system headers, so use -MD, not -MMD.
+ifdef KOS_SDK_OBJECTS
+kos_sdk_deps = -MD -MP -MF $@.d -MT $@
+endif
+
 %.o: %.c
-	kos-cc $(CFLAGS) $(CPPFLAGS) -c $< -o $@
+	kos-cc $(CFLAGS) $(CPPFLAGS) -c $< -o $@ $(kos_sdk_deps)
 
 %.o: %.cc
-	kos-c++ $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@
+	kos-c++ $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@ $(kos_sdk_deps)
 
 %.o: %.cpp
-	kos-c++ $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@
+	kos-c++ $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@ $(kos_sdk_deps)
 
 %.o: %.m
-	kos-cc $(CFLAGS) $(CPPFLAGS) -c $< -o $@
+	kos-cc $(CFLAGS) $(CPPFLAGS) -c $< -o $@ $(kos_sdk_deps)
 
 %.o: %.mm
-	kos-c++ $(CFLAGS) $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@
+	kos-c++ $(CFLAGS) $(CXXFLAGS) $(CPPFLAGS) -c $< -o $@ $(kos_sdk_deps)
 
 else
 
@@ -78,10 +83,15 @@ err_kos_gccver_min_warning:
 	kos-as $< -o $@
 
 %.o: %.S
-	kos-cc -c $< -o $@
+	kos-cc -c $< -o $@ $(kos_sdk_deps)
 
 %.bin: %.elf
 	kos-objcopy -O binary $< $@
+
+# Refresh objects from pre-dependency SDK builds on first upgrade.
+ifdef KOS_SDK_OBJECTS
+$(KOS_SDK_OBJECTS): $(KOS_BASE)/Makefile.rules
+endif
 
 subdirs: $(patsubst %, _dir_%, $(SUBDIRS))
 

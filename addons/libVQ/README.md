@@ -182,8 +182,9 @@ Keep both immutable and use `vq_shared_dc_open_packed`. Both entry points bind
 the views to the actual VRAM allocation without comparing each pair of views
 or walking the index maps again. For runtime groups, call `vq_shared_pack_exact` before opening.
 
-On Dreamcast, compile `vq_shared.c` and `vq_shared_dc.c` into the
-application. `vq_shared_dc_open` makes
+On Dreamcast, build with `gmake dreamcast` and link `libVQ-dc.a`.
+The linker extracts the shared runtime separately from the encoder.
+`vq_shared_dc_open` makes
 one synchronous copy into one VRAM allocation, and falls back to reserving
 the prefix only when the actual address needs it. The source asset may
 then be released. In each scene, obtain read-only header bindings with

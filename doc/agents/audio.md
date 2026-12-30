@@ -125,7 +125,7 @@ physical DSP-work or sample retirement.
 No imported proprietary banks/firmware. Host decoding and command models are not listening tests or physical sound-RAM DMA proof.
 
 Before editing, state the bounded bug/feature, file scope, owning checkout,
-related decision IDs in `notes.md`, and interface partners. On completion or
+related decision IDs in `doc/history/decisions.md`, and interface partners. On completion or
 interruption, update the assigned private handoff with evidence, remaining dirty
 work and one next action. Propose central decision/changelog updates to
 integration; do not silently rewrite another subsystem's contract.

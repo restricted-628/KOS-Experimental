@@ -1,6 +1,6 @@
 # LZ4 Dreamcast addon
 
-See the LZ4 decisions in `notes.md`. Owning lane:
+See the LZ4 decisions in `doc/history/decisions.md`. Owning lane:
 **LZ4 addon**. This guide routes work; it is not a blanket redesign assignment.
 
 ## Scope and entry points

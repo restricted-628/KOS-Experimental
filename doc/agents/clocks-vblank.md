@@ -60,7 +60,7 @@ revision and result. Separate host, target-link, emulator and hardware evidence.
 Emulated time and callback tests do not establish physical scanout timing or RTC electrical behavior.
 
 Before editing, state the bounded bug/feature, file scope, owning checkout,
-related decision IDs in `notes.md`, and interface partners. On completion or
+related decision IDs in `doc/history/decisions.md`, and interface partners. On completion or
 interruption, update the assigned private handoff with evidence, remaining dirty
 work and one next action. Propose central decision/changelog updates to
 integration; do not silently rewrite another subsystem's contract.

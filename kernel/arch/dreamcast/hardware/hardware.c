@@ -52,22 +52,9 @@ int hardware_sys_init(void) {
 }
 
 
-void eth_init(void) {
-    /* Setup network (this won't do anything unless we enable netcore) */
-    bba_init();
-    la_init();
-    w5500_adapter_init(NULL, true);
-}
 
-void eth_shutdown(void) {
-    if(arch_net_shutdown_preflight() < 0)
-        arch_net_shutdown_wait(errno, NET_SHUTDOWN_ETHERNET);
-    la_shutdown();
-    if(bba_shutdown() < 0)
-        arch_net_shutdown_wait(errno, NET_SHUTDOWN_ETHERNET);
-    w5500_adapter_shutdown();
-}
-
+extern void eth_init(void);
+extern void eth_shutdown(void);
 KOS_INIT_FLAG_WEAK(eth_init, false);
 KOS_INIT_FLAG_WEAK(eth_shutdown, false);
 KOS_INIT_FLAG_WEAK(maple_init, true);

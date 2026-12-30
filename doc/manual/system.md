@@ -27,7 +27,9 @@ The GCC environment uses GNU17 for C and the Dreamcast floating-point ABI select
 
 ## Working with examples
 
-For a game feature, build the [drop-in examples](../../examples/dreamcast/drop-in/README.md) with `gmake -C examples drop-in`. Copy the source and Makefile for a frame, a lit model, an overlay, settings, local players, sound or a save. Include the model's OBJ or the overlay's member source where applicable.
+For a copyable project, [select a feature and check its build](projects.md). You can keep your own Makefile and add the library rules individually.
+
+Build the [drop-in examples](../../examples/dreamcast/drop-in/README.md) in place with `gmake -C examples drop-in`. To keep a standalone project with its input assets, run `python3 examples/check.py --out ../my-games asset-pack` from the SDK root.
 
 ### Starter programs
 
@@ -82,6 +84,27 @@ Build the [resident overlay](../../examples/dreamcast/basic/overlay/README.md), 
 Without an explicit `KOS_INIT_FLAGS` declaration the program uses `INIT_DEFAULT`. On Dreamcast this includes Maple and the optical drive. The MMU stays off unless requested. Use `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);` for [virtual memory](virtual.md). A custom mask replaces the defaults. Add networking with `KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);` at file scope. Check [generic initialization](../../include/kos/init.h) and [Dreamcast flags](../../kernel/arch/dreamcast/include/arch/init_flags.h) together before trimming the mask.
 
 Stop new work before returning from `main`. Join worker threads, drain callbacks and release device resources while their interrupts and backing stores are still available. A timeout leaves the owner responsible for cleanup.
+
+## Smaller dynamic export tables
+
+Fixed libOVL slots don't require `INIT_EXPORT`. For dynamic libraries with a
+known import list, use [export_subset.h](../../include/kos/export_subset.h)
+in **one** resident source file. Link it before libkallisti:
+
+```c
+#include <kos.h>
+#include <kos/export_subset.h>
+#include <stdlib.h>
+
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_EXPORT);
+KOS_EXPORT_SUBSET(KOS_EXPORT_ITEM(malloc) KOS_EXPORT_ITEM(free),
+                  KOS_EXPORT_ITEM(vmu_get_icon_shape), );
+```
+
+The three arguments select kernel, architecture and subarchitecture entries.
+Empty means no entries for that table. Check all library imports, including
+compiler helpers, before trimming. Omit `KOS_EXPORT_SUBSET` to retain the
+complete standard tables. This is a link-size choice, not an access control.
 
 ## Observe a running program
 

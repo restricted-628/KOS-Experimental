@@ -24,6 +24,8 @@ OBJS = snd_iface.o \
 
 ifneq ($(KOS_SUBARCH), naomi)
     OBJS += snd_gdstream.o
+    # Ordinary and banked players share one driver and one stream lifetime.
+    snd_gdstream.o: CPPFLAGS += -DKOS_GDSTREAM_FINITE
 endif
 
 KOS_CFLAGS += -I $(KOS_BASE)/kernel/arch/dreamcast/include/dc/sound

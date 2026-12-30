@@ -711,7 +711,7 @@ int maple_queue_function(maple_device_t *dev, uint8_t command, uint32_t function
                          const void *payload, size_t words,
                          maple_command_callback_t callback);
 
-/** \brief Exchange-media requests observed in the Shinobi 2 driver. */
+/** \brief Exchange-media file and directory requests. */
 typedef enum maple_exchange_command {
     MAPLE_EXCHANGE_ENTRY = 0x12, /**< Directory entry by index */
     MAPLE_EXCHANGE_OPEN = 0x14,  /**< Open a named file */

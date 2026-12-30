@@ -24,7 +24,7 @@ image/BSS plus that bound stays below SP. ARM compilation of the state headers
 checks the actual private aggregates and receipt boundaries. Unsupported ISA
 families and changed helper implementations fail the check.
 
-`helpers.json` fingerprints the inspected ARM7DI libgcc implementations. The
+[helpers.json](../../utils/aica-firmware-check/helpers.json) fingerprints the inspected ARM7DI libgcc implementations. The
 new unsigned division chain uses 64 bytes: wrapper 16, division 40, leading-zero
 wrapper 8, and a leaf byte-table implementation. The 512-byte reserve also covers
 previously reviewed helpers. A different compiler or helper must be inspected

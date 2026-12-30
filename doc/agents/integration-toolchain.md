@@ -27,12 +27,10 @@ Build policy, exports/build aggregation, dependency pins, branch integration and
 - `tests/run-host-tests.sh`
 - [Manual](../README.md), [Doxygen input](../Doxyfile) and [link checks](../../tests/check-docs.py). Follow [the documentation guide](../DOCGUIDE.md) when changing a public interface.
 - `.github/workflows/autobuild.yml`
-- `BRANCHES.md`
 
 Relevant existing documentation (dated claims must be rechecked):
 
-- `FORK.md`
-- `BRANCHES.md`
+- `doc/history/overview-fork.md`
 - `doc/history/toolchain-clock-refresh.md`
 
 ## Preserve these boundaries
@@ -67,7 +65,7 @@ revision and result. Separate host, target-link, emulator and hardware evidence.
 No merge, publication, rebase or dependency update follows merely from an audit.
 
 Before editing, state the bounded bug/feature, file scope, owning checkout,
-related decision IDs in `notes.md`, and interface partners. On completion or
+related decision IDs in `doc/history/decisions.md`, and interface partners. On completion or
 interruption, update the assigned private handoff with evidence, remaining dirty
 work and one next action. Propose central decision/changelog updates to
 integration; do not silently rewrite another subsystem's contract.
