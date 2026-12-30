@@ -42,5 +42,4 @@ make -B check
 ```
 
 The alternate source must have compatible fork interfaces. The include search
-path resolves its private hardware headers from this checkout. Do not replace
-this fixture with the copied reader from `tests/isotest`.
+path resolves its private hardware headers from this checkout.

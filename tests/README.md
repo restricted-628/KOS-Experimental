@@ -9,7 +9,7 @@ gmake -C tests/posix-clock-test test
 gmake -C tests/iso9660-lock-test check
 ```
 
-Check the local Makefile for the target and prerequisites. Some suites compile production sources with simulated devices. Others inspect assembly or require cross tools. In particular, [isotest](isotest/) and [rdtest](rdtest/) contain historical standalone copies of filesystem readers. Use the [ISO9660 locking suite](iso9660-lock-test/README.md) to exercise the live driver.
+Check the local Makefile for the target and prerequisites. Some suites compile production sources with simulated devices. Others inspect assembly or require cross tools. The [ISO9660 locking suite](iso9660-lock-test/README.md) exercises the live driver without a physical disc.
 
 | Area | Starting points |
 | --- | --- |
