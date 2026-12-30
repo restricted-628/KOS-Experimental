@@ -8,7 +8,7 @@ the combined A/V profiles still need end-to-end runtime qualification.
 ## Current profile
 
 - Resident MPEG-1 program-stream extraction with the SFD marker, E0 video,
-  optional C0 audio packets (counted and skipped), and sector-padded program end.
+  optional C0–DF audio packets (counted and skipped), and sector-padded program end.
 - MPEG-1 video: 320×240, 30 fps, default quantization matrices, I/P/B pictures,
   at most 4 MiB and 360 pictures. The caller supplies the expected picture count.
   The resident example requires exactly 360 pictures.
@@ -25,7 +25,17 @@ the combined A/V profiles still need end-to-end runtime qualification.
   conversion preserve caller XMTRX.
 
 The decoder uses the hybrid SH4ZAM IDCT in [idct.c](src/idct.c) for dense
-blocks and shortcuts for zero and DC-only blocks. The `idct-compare`
+blocks and shortcuts for zero and DC-only blocks. If the last nonzero
+coefficient lies within the first ten zigzag positions, all coefficients
+outside the low 4×4 triangle are zero. The SH-4 path skips the unused
+high frequencies and keeps the original butterfly order and rounding.
+The second pass writes directly to the destination. Inter blocks add
+the signed, rounded residual to the prediction. Intra blocks subtract
+the optional luma offset after rounding and clamp to a byte. A block
+callback still receives the complete unclipped residual array. Keep the
+default `-fno-fast-math -ffp-contract=off` flags when comparing the
+reference transform with the SH-4 implementation.
+The `idct-compare`
 fixture target runs the same decoder with the default and alternate dense
 kernels, including the two-matrix variant in [idct_dual.c](src/idct_dual.c).
 With the prepared movie fixture, `make idct-visual-example` builds a
@@ -34,7 +44,10 @@ Dreamcast test that displays the clip once per kernel and labels each run.
 ## Build and use
 
 The host tests include all 8,388,608 level/scale/weight/mode combinations,
-all 24-bit YCbCr inputs and filtered 640×480 output with padded stride.
+the default inter matrix lookup, every 16-bit pattern and DC prefix,
+saturated DC additions, integer and half-pixel prediction at every
+interior offset of a 32×32 plane, all 24-bit YCbCr inputs and filtered
+640×480 output with padded stride.
 No movie is required for these checks.
 
 Initialize this fork's pinned SH4ZAM dependency, then source this isolated
@@ -47,9 +60,31 @@ make sanitize
 make install PREFIX=/path/to/isolated/addons
 ```
 
-For a smaller decoder, use `make sh4 BUILD=.build/o2 SH_CFLAGS=-O2`.
-With SH GCC 16.2 this saves about 5 KiB in the decoder object compared to
-the default `-O3`. Both builds retain strict floating-point settings.
+The SH-4 build tunes `decoder.o` with `-O3 -mbranch-cost=1 -funroll-loops`
+and `--param=max-unroll-times=2`. The IDCT, demux and playback code stay
+at `-O2`. Only `idct.o` defaults to `-DNDEBUG` to omit SH4ZAM's repeated
+FPU-mode assertions. Keep the normal KOS FPU mode throughout decoding.
+All objects use strict floating-point settings. An explicit `SH_CFLAGS`
+replaces both defaults, so the `-O2` comparison below also enables those
+assertions. Use a fresh build directory for each profile.
+
+```sh
+gmake decode-bench-elf BUILD=.build/default
+gmake decode-bench-elf BUILD=.build/o2 SH_CFLAGS=-O2
+```
+
+Boot each `sh4/decode-bench.elf` with the same 12-second fixture from
+[the movie queue example](../README.md#isolate-sh-4-picture-decoding).
+Compare the three time totals and the size of `sh4/decoder.o`. Check
+end-to-end playback separately with the movie queue example.
+
+For 320×240, use `gmake decode-bench-qvga` and boot
+`sh4/decode-bench-qvga.elf` with a matching `/cd/wide.sfd`. The benchmark
+loads the file before timing 90 pictures. Add `demux_us`, `admit_us` and
+`decode_us` and divide by 90,000 for milliseconds per picture. The
+33.33 ms budget at 30 fps also covers disc service, audio, texture
+upload and presentation in a game. Query the workspace size for the
+selected profile again whenever you rebuild the decoder.
 
 Installed headers are `<kosdec/sfd.h>` (container extraction and packet input),
 `<kosdec/sfd_mpeg.h>` (bounded video decoding), `<kosdec/sfd_player.h>`
@@ -70,7 +105,7 @@ The normal decode return releases all decoder borrows, including errors.
 
 Initialize a caller-owned `kosdec_sfd_demux` and feed an MPEG-1 program
 starting at its first pack. `kosdec_sfd_demux_feed` returns at most one E0
-video or C0 audio span per call. It carries the stream ID, payload offset
+video or C0–DF audio span per call. It carries the stream ID, payload offset
 and length, pack SCR, and any PTS and DTS as raw 33-bit 90 kHz values.
 A packet can yield several spans. A header-only packet yields one event.
 
@@ -82,9 +117,9 @@ program end and the exact `0xff` padding through the sector boundary.
 Packets can arrive before that final validation.
 
 The parser takes plain program spans, allows private metadata and padding
-packets, and forwards C0 payload bytes intact. The caller selects the first
+packets, and forwards audio payload bytes intact. The caller selects the first
 pack when a file has an outer header. The parser handles one program with
-E0 and C0, and does not interpret ADX records inside C0. Use caller-selected
+E0 and C0–DF. The audio adapter interprets ADX records. Use caller-selected
 input spans to bound work. No allocation or global parser state is required.
 
 The player accepts memory, caller-pushed bytes or a regular file through
@@ -134,7 +169,7 @@ sequence headers the decoder admits.
 | `KOSDEC_SFD_PICTURE_288X160` | 288×160 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_256X256` | 256×256 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_320X224` | 320×224 | 29.97, 30 |
-| `KOSDEC_SFD_PICTURE_320X240` (default) | 320×240 | 30; 29.97 with the MPV timeline |
+| `KOSDEC_SFD_PICTURE_320X240` (default) | 320×240 | 30, plus 24 and 29.97 with the MPV timeline |
 | `KOSDEC_SFD_PICTURE_352X240` | 352×240 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_480X336` | 480×336 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_320X448` | 320×448 | 23.976, 24, 29.97, 30 |
@@ -176,6 +211,10 @@ reference pixels keep their original values. Both controls default off.
 The player retains settings across stop and source replacement.
 
 ## Owner-serviced player
+
+In the examples below C0 means the default audio track. For a different
+track set `audio_stream_id` before initialization. The same loan and
+clock rules apply to that selection.
 
 Call `kosdec_sfd_title_measure` to size a 320×240 title and presenter
 from their buffer capacities. Allocate the reported bytes and alignment,
@@ -520,18 +559,31 @@ the upload and draw arrays. For combined A/V, use
 `kosdec_sfd_system_service_playback` to give playback the same field source.
 The scene, cadence and title lifetime remain application-owned.
 
-During a long picture, playback checks for audio work every 16 macroblocks.
+A combined turn can consume up to eight input events. With adaptive sync
+and audio enabled, an unlinked movie can consume up to 24. Each packet
+can require separate demux and admission events. At 3 Mbit/s and 30 fps
+an average picture alone spans about seven 2 KiB packets. The extra
+events use buffered program data or the linked read-ahead queue. A turn
+pulls at most one picture and gives ADX up to 32 groups during prefill.
+During a long picture, playback checks for audio work every eight macroblocks.
 While waiting for a render ticket, call `kosdec_sfd_system_service_audio`
 from the same owner between short waits, as in `examples/video/av.c`.
 It services buffered ADX on a new field or after a quarter ring (capped
 at 512 source frames), whichever comes first. The timer also covers
 playback without a live field hook. No audio work runs in the interrupt.
 
-This is cooperative: a blocked owner cannot refill. Audio-only service
+The manual loop needs a responsive owner for refills. Audio-only service
 does not read the disc, advance video, or start or stop the stream.
 Keep running full playback turns to supply compressed data and drain
 the title. Retire submitted tickets and complete checked STOP before
 reusing storage. Remeasure opaque workspaces when rebuilding callers.
+
+For CPU picture output the [automatic service](../README.md#automatic-service)
+can own a complete movie. It advances the selected track and decoder
+even when the game misses a field. Keep picture loans short. Once a full
+presentation queue prevents further demux, buffered sound can still run
+out. Stage pictures for the renderer through an owner command. Keep PVR
+scene calls and thread-bound FX dispatch on their original owner.
 
 After setting the display through KOS, pass its properties to
 `kosdec_sfd_present_set_display_mode`. This optional profile supplies
@@ -690,11 +742,11 @@ played-source cursor.
 Use `<kosdec/sfd_audio_stream.h>` on the experimental fork to feed decoded
 C0 to an owned retained PCM lease. Initialize KOS stream output, supply
 a PCM FIFO of at least the device ring size, and run one serialized owner
-for demux, decode and output. Write C0 packet loans to the audio decoder
+for demux, decode and output. Write selected audio packets to the decoder
 and call the stream's decode operation while room and input are available.
 Start when one ring is queued, or when the decoder has completed a shorter
 record. With a presenter attached, reserve enough video slots to retain
-pictures staged before the initial C0 prefill and provide the first C0 PTS.
+pictures staged before prefill and provide the first audio PTS.
 
 During playback interleave decoding and polling at sub-ring cadence.
 On retained output a cursor check or refill can span several polls.
@@ -762,7 +814,8 @@ them before switching to content that requires a different display setup.
 
 Use `<kosdec/sfd_mpv_playlist.h>` for ordered video-only files on the
 direct ISO9660 mount. Register up to 16 independently decodable 320×240
-MPEG-1 files at 29.97 or 30 FPS. A stopped player, its ordinary input
+MPEG-1 files at 24, 29.97 or 30 FPS with default or custom quantization
+matrices. A stopped player, its ordinary input
 queue, and two disjoint direct-file staging workspaces back the playlist.
 New entries can be registered while it plays. Count includes the active
 file until its final request is validated and retired. If repeat is then
@@ -778,7 +831,7 @@ separately to stop requeuing. Entries may still be appended before the
 playlist reports DONE. An early checked stop retires any prefetched
 request before reclaiming its staging.
 The video profile accepts a plain MPEG sequence end and the recognized
-duplicated-end MPV metadata trailer. Program-stream and audio linkage
+duplicated-end MPV and 432-byte SFV metadata trailers. Program-stream and audio linkage
 are separate.
 
 Run `make mpv-playlist-test MPV_FIXTURE=path/to/six-picture.m1v` to
@@ -801,8 +854,8 @@ exercises sparse overlay selection, span bounds and checked cancellation.
 Use `kosdec_sfd_player_start_linked_mpv_joint()` from
 `<kosdec/sfd_player.h>` and link `-lSFD -lADX`. The producer can append
 complete 320×240 MPEG-1 clips to a ring joint as it plays. The decoder
-accepts 30 and 30000/1001 FPS clips, with or without a recognized MPV
-footer. Picture indices and 90 kHz PTS continue across the sequence end.
+accepts 24, 30000/1001 and 30 FPS clips with a plain sequence end or
+a recognized MPV or SFV footer. Picture indices and 90 kHz PTS continue across the sequence end.
 The linked joint and file playlist use a valid MPEG GOP clock before
 reconstruction. An adaptive discard can leave a timestamp gap. The
 next clip starts at the prior coded end even if pictures were skipped.
@@ -829,25 +882,220 @@ It reports decoded and presented frame rates. Press START to
 stop or leave the final displayed image.
 
 The `sfd_playback.h` owner services the title, audio FIFO and presenter.
-It retains a short C0 packet or full-queue picture loan until release.
+It retains a partial audio packet or a full-queue picture loan until release.
 On a qualified all-channel source drain it freezes the audio count,
 stops the lease, and paces later pictures from display fields at the
 original PTS origin. This behavior is the native combined path's
 explicit end-of-audio policy. A failed stop keeps the owner context live.
-The combined path requires a bounded pre-audio picture prefix and a C0
-PTS. Each playback owner controls one admitted source at a time.
+The combined path requires a bounded pre-audio picture prefix and a first
+PTS on the selected stream. Each playback owner controls one admitted source at a time.
 
 Call `kosdec_sfd_playback_set_audio_enabled` before starting the player
-to run a mixed source with video only. The owner consumes C0 packets,
+to run a mixed source with video only. The owner discards audio packets,
 uses qualified fields for nominal audio synchronization, and completes
 after the pictures drain. After checked stop the request carries to the
 next bind and can be changed before that bind.
 
-For active A/V hold and resume in Flycast, build libSFD with
+### Separate media and render owners
+
+Use `<kosdec/sfd_queue.h>` with a CPU presenter (null render backend).
+Allocate `kosdec_sfd_queue_bytes(profile)` bytes at 32-byte alignment,
+separate from the playback workspace. Initialize with
+`kosdec_sfd_queue_init` using the title profile, live system and playback
+parts. The queue has three main-RAM slots. One can be on loan to the game
+while the producer prepares a new picture and another waits for pickup.
+
+Pass `kosdec_sfd_queue_visit` and the queue to `kosdec_adx_auto_start`,
+or visit each queue serially from a shared callback. Keep player, timeline,
+audio and controls on that owner. Use `kosdec_adx_auto_call` for commands
+from the game thread. VBlank records time and wakes the worker. The worker
+handles input, decoding, sound and publication. The game thread owns
+PVR uploads and scene submission. The example also records a small
+timing sample in the PVR display interrupt.
+
+For an unlinked movie with adaptive audio sync, the worker checks for
+a due picture before starting the next decode and when a decoder
+checkpoint refreshes the audio clock. During picture reconstruction
+the worker can request a fresh device sample after 4 ms, or sooner for
+a new field, a small ring or a pending reply. Checkpoints still limit ADX
+production to the ring-derived budget. A staged picture can reach the
+game while that decode is still running. Each visit publishes at most one
+picture. With `kosdec_sfd_queue_configure`, only the final pull on a
+VBlank visit can use the optional lead.
+Other clocks, linked playback and the audio tail keep their end-of-visit
+pull.
+
+The renderer can read `kosdec_sfd_queue_audio_position(queue)` for the
+latest qualified adaptive checkpoint in source frames. It starts at zero
+and holds the previous sample while the clock is unavailable. The example
+takes the newer of that sample and the position posted after media
+service at each `PVR_EVENT_DISPLAY`. It also records the VBlank count
+and displayed render ID. The game thread matches the ID to its ticket
+before calculating lag. This works because the example permits one
+pending scene at a time. The audio position can still trail the device.
+
+For a dedicated single-movie renderer, call
+`kosdec_sfd_queue_wait(queue, timeout_ms)` when the queue is empty and
+the renderer has no outstanding loan. Use a positive timeout. A picture
+publication wakes the renderer and the producer yields after releasing
+the presenter loan. A clean end also wakes the renderer. Recheck status
+after a successful wait so the final picture is drained before teardown.
+The call returns a positive error code on timeout or producer failure.
+
+Keep the queue alive until the wait has returned and both owners are
+done. Never wait on the media owner. For gameplay or several independent
+movies, use nonblocking acquire on each queue so a quiet movie cannot
+stall the other work.
+
+By default, `kosdec_sfd_queue_acquire` returns the newest due picture.
+For ordered movie playback, call `kosdec_sfd_queue_configure(queue, 3, 0)`
+before starting either owner. This keeps up to three due pictures in
+publication order within the existing slots. A loan takes one of them.
+Overflow drops the oldest waiting picture so a stalled renderer cannot
+block audio. Depth 2 trades some burst capacity for less catch-up delay.
+
+The third argument is an optional VBlank lead in source sample frames.
+Zero preserves strict deadlines. With a positive lead, a VBlank visit may
+publish a picture slightly early to allow for upload and the next page
+flip. Timer visits, pause, stepping, the end-of-audio field clock and the
+audio position itself stay unchanged. Use only with a VBlank-paced renderer
+and measure early as well as late pictures. A queued picture can outlive
+a subsequent pause request.
+
+For a movie that owns the framebuffer, the renderer can instead prepare
+the next scene early and let the PVR wait for the picture timestamp.
+Use this with a single unlinked movie and adaptive audio sync. Rebuild
+the kernel and the media libraries together.
+
+1. Before starting either owner, use
+   `kosdec_sfd_queue_prerender(queue, 3, 1600)` in place of
+   `kosdec_sfd_queue_configure`. With 32 kHz audio, a fresh audio sample
+   can now release a picture for preparation up to 50 ms ahead of time,
+   including between VBlanks. The native 640×448 example uses 4,800
+   samples (150 ms) to build up more work before busy scenes. This limit
+   controls when preparation can start. The audio timestamp still controls
+   when the picture appears. Early preparation uses free slots only.
+   If the configured depth is full or a renderer loan occupies the last
+   slot, the next picture stays in the presenter until a slot opens or
+   the picture is due. Due pictures can still replace older waiting ones.
+   Keep servicing the queue on the media thread through the audio tail,
+   even while the renderer waits.
+2. On the render thread, call `kosdec_sfd_picture_gate(&picture, 384, &gate)`
+   during the loan. It copies the resolved deadline, so returning the planes
+   and reusing their slot cannot change the pending flip. Use separate
+   records for the pending scene and the next upload.
+3. After `pvr_scene_begin()` and before the first list, call
+   `pvr_scene_set_present_gate(kosdec_sfd_display_ready, &gate)`. The
+   callback checks the media clock at VBlank. For 30 fps on a 60 Hz display,
+   384 source samples at 32 kHz allow a one-field hold only when the next
+   picture is at least 12 ms late. Use zero for deadline-only pacing.
+4. Keep the gate record unchanged and the queue alive through DISPLAYED.
+   The driver accepts one outstanding gate. If playback fails or the clock
+   stops, the render owner can call `pvr_scene_set_present_gate(NULL, NULL)`
+   to allow the next eligible flip. A timeout leaves the gate installed.
+   Removing it still requires normal ticket retirement.
+
+A gate delays the entire scene, including any game UI. Use the ordinary
+queue for an independently updating game or an inset movie.
+
+On the render thread reuse the last texture on EAGAIN. Release the loan with
+`kosdec_sfd_queue_release` after the final reader finishes. New publications
+can replace an unclaimed picture. They never overwrite a loan. A full-alpha
+loan includes the separate opacity plane. The RGB565 and YUV420 helpers
+convert color only. The YUV helper packs 16×16 macroblocks for
+`pvr_txr_surface_yuv_upload_async`. Hold its buffer through DMA and
+conversion completion. Hold the texture independently until the scene
+ticket reaches COMPLETE. A previous scene can still be waiting for
+DISPLAYED while the next upload is in flight. Keep its timestamp until the
+flip and drain the last ticket before teardown.
+
+[The queue example](examples/video/queue.c) uses the shared X32 stride
+for the main movie and a regular linear texture for the inset. Allocate
+the main YUV422 surface at picture size, set the stride to its width and
+submit the packed YUV420 picture with `pvr_txr_surface_yuv_upload_async`.
+Only the polygon dimensions round up to powers of two.
+
+| Picture and storage | Polygon | VRAM per texture | YUV420 bytes per upload |
+|---|---|---:|---:|
+| 320×240 | 512×256 | 150 KiB | 115,200 |
+| 480×336 | 512×512 | 315 KiB | 241,920 |
+| 640×448 | 1024×512 | 560 KiB | 430,080 |
+| 640×480 | 1024×512 | 600 KiB | 460,800 |
+
+Divide picture dimensions by polygon dimensions for the upper UV bounds.
+At 640×448 these are 0.625 and 0.875. Use point sampling for the exact
+allocation. Filtering across the edge can sample unallocated memory.
+The 640×448 example draws at (0, 16) on a 640×480 screen. For a taller
+reusable surface, `pvr_txr_surface_yuv_upload_rows_async` can still update
+only the upper rows in multiples of 16.
+
+On SH-4 the packer copies eight bytes per aligned tile row with paired
+floating-point registers. Enter with the normal KOS transfer and precision
+settings (SZ = PR = 0). The packer restores transfer width on exit.
+
+If a game uses a different global stride, keep its setting and pack to
+the full polygon pitch instead (512 or 1024 pixels respectively). Never
+change stride underneath an active render.
+
+Check `kosdec_sfd_queue_status` for producer errors, completion, pending
+pictures and superseded publications. Drain the last ready picture, join
+the worker and retire loans and GPU work before freeing storage. Initialize
+a fresh queue for each new playback. A slow renderer can miss publications.
+A slow decoder can also miss deadlines, especially with long chains of
+predicted pictures. Keep audio and picture statistics separate.
+
+### Live language and sound controls
+
+Set `title.audio_stream_id` (zero defaults to C0) and a distinct
+`alternate_audio_id` in the playback configuration before measuring.
+Zero for the alternate keeps the single-reader layout. Both IDs must be
+in C0–DF and share the first PTS, sample rate and channel count. Use one
+multiplexed program. Linked programs use one selected track per segment.
+Initialize a new measured workspace for another paired title.
+
+Both ADX readers decode in step into separate PCM rings. Size each coded
+ring for the largest gap between interleaved packets. The shorter track
+is silent after its last real sample. On the owner, call
+`kosdec_sfd_playback_select_audio` with either configured ID. One output
+lease keeps the same clock, gain and pan. Selection takes effect on the
+next unstaged fill. Already committed audio can play for up to one ring.
+
+Rebuild the kernel with libSFD for paired stereo position sampling and
+cooperative gain and pan changes. The media owner requests both channel
+positions in one visit. The clock advances only after both replies
+confirm the credited position. If a live refresh puts the right reading
+slightly behind the left, the driver requests one fresh right reading
+within the original deadline. Keep servicing the movie between fields.
+
+During a gain or pan change, the media owner checks the old positions
+and requests both stereo acknowledgements in the same service call.
+The driver tracks each reply independently. It waits for both before
+issuing replacement settings and checks both new positions before
+resuming the audio clock. The two channels can apply their changes at
+different samples. Keep servicing the movie until the new settings
+are acknowledged. A half-ring refill can follow the same change.
+DMA retirement still runs synchronously.
+
+For retained output, allow enough picture slots for the audio prefix.
+When a full video queue blocks startup and at least half a ring is ready,
+the owner can lead with one silent half-ring. Source time starts with real
+PCM. Less audio can still require more picture slots or a smaller ring.
+Allocate at least twice `ring_frames` bytes per channel at sound startup.
+The 20480-frame example calls `snd_stream_init_ex(2, 40960)`.
+
+Request `kosdec_sfd_playback_set_paused` on the active audio clock before
+the final ring is sealed. Continue normal movie service and retry EAGAIN
+while committed sound drains. A resume request can cancel the drain.
+Once held, keep servicing the device. Pause silence preserves source time.
+On resume the next unstaged fill continues with the next unread sample.
+Both transitions can incur device buffering latency. The stream status
+field `starved_frames` excludes pause, startup lead and final padding.
+
+For an optional emulator-specific device cut, build libSFD with
 `SFD_FLYCAST_PAUSE=1` and build Audio with its Flycast pause capability.
 Configure a 16384-frame device ring and use
 `kosdec_sfd_audio_stream_enable_flycast_pause` with a disjoint scratch
-area before starting a 44.1 kHz title. The stream preserves committed
+area before starting a 32 or 44.1 kHz title. The stream preserves committed
 but unread PCM. `kosdec_sfd_playback_set_paused` holds playback at the
 checked common source boundary. A selected cut survives timeout. Use the
 same hold call to retry. Wait for a qualified cut before requesting
@@ -863,13 +1111,13 @@ Dropped or cancelled draws leave the source position unchanged. A
 successful step skips that exact number of real frames on every
 channel. Resume begins at the new unread source position.
 
-This profile uses the audio presentation clock and the default device
-volume and pan. Video-only frame stepping uses the paused field-clock
+The emulator cut profile uses the audio presentation clock and the
+default device volume and pan. Video-only frame stepping uses the paused field-clock
 presenter interface.
 
-For 44.1 kHz audio, use `kosdec_sfd_audio_stream_enable_gain` before
-starting the stream. Use a 20480-frame device ring for stereo or mono.
-An 8192-frame ring also supports mono. The
+Use `kosdec_sfd_audio_stream_enable_gain` before starting the stream.
+At 32 kHz choose 8192 or 20480 frames for mono or stereo. At 44.1 kHz
+use 20480 frames for stereo or either size for mono. The
 checked Audio backend applies initial and live attenuation. Use
 `kosdec_sfd_playback_request_volume` to set the request and
 `kosdec_sfd_audio_stream_get_applied_volume` to read the last confirmed
@@ -899,7 +1147,7 @@ Link `libSFD.a` followed by `libADX.a` when calling the API in
 `<kosdec/sfd_audio.h>`. Video-only consumers can link `libSFD.a` alone.
 
 Initialize an adapter for each title with a workspace and compressed ring.
-Enable `expose_audio` on the player and write each C0 loan to the adapter
+Enable `expose_audio` on the player and write each selected audio loan to the adapter
 before releasing it. A short write leaves the source suffix with the
 caller. When write accepts zero bytes, read PCM to free ring space, then
 retry with the remaining packet data, byte count and offset. Read with room
@@ -909,13 +1157,13 @@ adapter and drain it to a terminal result. Close it before reusing either
 backing buffer.
 
 The adapter decodes one finite, loop-free ADX record and retains its first
-C0 PTS when present. It excludes mux suffix bytes from the validated
+audio PTS when present. It excludes mux suffix bytes from the validated
 record length and distinguishes a missing footer from completion. PCM
 delivery and codec completion do not indicate the device has played the
 samples. Use `make audio-test` for the synthetic host regression.
 
-Use `kosdec_sfd_player_set_audio_enabled` to switch C0 admission off.
-A C0 loan already held by the owner remains valid. Once a payload span
+Use `kosdec_sfd_player_set_audio_enabled` to switch audio admission off.
+An audio loan already held by the owner remains valid. Once a payload span
 has been skipped, re-enable after stop or source replacement so the next
 decoder can begin at a complete record. A video-only title can use a
 qualified field clock instead of a played-source clock. The presentation
@@ -992,9 +1240,11 @@ software model; a target link is not native numerical or playback validation.
 The original checkpoint displayed 360 frames in BIOS Flycast; that historical
 result does not qualify this migrated build, real hardware or phone performance.
 
-Remaining work includes general format admission, bounded player scheduling,
-audio/clock integration, malformed-stream hardening, application-safe
-OIX/MMU integration, native performance and physical hardware qualification.
+The profiles above bound format support. The automatic service serializes
+audio and picture work, with audio checkpoints inside picture decode.
+A blocked input callback can delay both. Full-rate disc playback with
+concurrent PVR uploads, long-run clock drift and the cost of multiple
+titles need separate measurements for each configuration.
 Stock KOS support is later work. No real-time throughput guarantee is made.
 
 ### Wide movies and audio tracks
@@ -1009,12 +1259,13 @@ profile.
 The presenter takes its own copy of the picture planes before releasing
 decoder storage. On SH-4, aligned main-RAM planes use SH4ZAM; byte-aligned
 inputs remain valid. This does not change texture uploads or their lifetime.
-`make plane-copy-test-elf` builds the standalone alignment and guard check.
+`make plane-copy-test-elf` builds the standalone alignment and guard check
+for both plane copies and 8×8 tile packing.
 
 Set `audio_stream_id` in the player or title configuration before
 initialization. A zero-initialized configuration selects C0. C1 through
-DF are available for files that carry those audio streams. The player
-exposes only the selected stream to the existing SFA decoder and retains
+DF are available for files that carry those audio streams. The single-reader
+player exposes the selected stream to the SFA decoder and retains
 that selection across linked segments. A low-level demux caller sees
 each audio stream ID and owns its own routing. Rebuild consumers against
 the current headers when updating the library.

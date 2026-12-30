@@ -13,13 +13,14 @@
    bounded by 513*31*255. Floor negatives before oddifying (zero maps
    to +1). Convert once at the SH4ZAM coefficient boundary. */
 static float media_mpeg_dequantize(int level, unsigned scale, unsigned weight, int intra) {
-    int value = level * 2;
-    if(!intra) value += level < 0 ? -1 : 1;
-    value *= (int)(scale * weight);
-    value = value < 0 ? -((15 - value) / 16) : value / 16;
-    if(value % 2 == 0) value += value > 0 ? -1 : 1;
-    if(value < -2048) value = -2048;
-    if(value > 2047) value = 2047;
+    /* Arithmetic right shift implements floor division for negative
+       products on SH-4. Oddification applies before clipping. */
+    int sign = (level >> 31) | 1;
+    int value = (level * 2 + (intra ? 0 : sign)) * (int)(scale * weight);
+    value >>= 4;
+    value += (1 - (value & 1)) * (value > 0 ? -1 : 1);
+    if((unsigned)(value + 2048) > 4095)
+        value = value > 0 ? 2047 : -2048;
     return (float)value;
 }
 static unsigned media_mpeg_average2(unsigned a, unsigned b) {
@@ -235,6 +236,41 @@ static void decoded_reference(struct context *ctx) {
 #include "picture_decoder.h"
 
 #ifdef MEDIA_MPEG_NUMERIC_TEST
+float kosdec_sfd_mpeg_test_inter(unsigned scale, int level) {
+    return sfd_inter_values[scale][6 + level];
+}
+
+void kosdec_sfd_mpeg_test_motion(const uint8_t *src, uint8_t *dst, unsigned size,
+    int motion_x, int motion_y) {
+    sfd_motion_plane(src, dst, 32, 32, 0, 0, size, motion_x, motion_y, false, false);
+}
+
+void kosdec_sfd_mpeg_test_delta(uint8_t *dst, unsigned stride, int delta) {
+    sfd_add_dc(dst, stride, delta);
+}
+
+bool kosdec_sfd_mpeg_test_prefixes(void) {
+    struct context ctx = {.work_limit = SIZE_MAX};
+    for(unsigned word = 0; word <= 0xffff; ++word) {
+        uint8_t input[] = {word >> 8, word & 255};
+        for(unsigned book = 0; book < 3; ++book) {
+            struct sfd_bits ref = {.bytes = input, .end = 16, .context = &ctx};
+            struct sfd_bits test = ref;
+            size_t before = ctx.stats.work;
+            const struct sfd_code *codes = !book ? sfd_pattern_codes :
+                book == 1 ? sfd_dc_lum_codes : sfd_dc_chroma_codes;
+            size_t bytes = !book ? sizeof(sfd_pattern_codes) :
+                book == 1 ? sizeof(sfd_dc_lum_codes) : sizeof(sfd_dc_chroma_codes);
+            int a = sfd_symbol(&ref, codes, bytes / sizeof(*codes));
+            size_t cost = ctx.stats.work - before;
+            int b = !book ? sfd_pattern(&test) : sfd_dc_width(&test, book - 1);
+            if(a != b || ref.position != test.position || ctx.stats.work - before != cost * 2)
+                return false;
+        }
+    }
+    return true;
+}
+
 unsigned kosdec_sfd_mpeg_test_predict(bool fast, bool backward, bool blend,
     int motion_x, int motion_y) {
     uint8_t reference[16 * 16] = {4, 60, [16] = 110, [17] = 12};
@@ -252,7 +288,8 @@ static bool supported_sequence(const uint8_t *h, bool mpv,
     const struct sfd_picture_layout layout = sfd_picture_layout(profile);
     unsigned rate = h[3] & 15u;
     bool supported_rate = rate == 5 ||
-        (rate == 4 && (mpv || profile != KOSDEC_SFD_PICTURE_320X240)) ||
+        (mpv && sfd_mpv_rate(rate)) ||
+        (rate == 4 && profile != KOSDEC_SFD_PICTURE_320X240) ||
         (rate == 1 && profile == KOSDEC_SFD_PICTURE_160X128) ||
         ((rate == 1 || rate == 2) && (profile == KOSDEC_SFD_PICTURE_320X448 ||
                                       profile == KOSDEC_SFD_PICTURE_640X448));
@@ -674,6 +711,22 @@ static enum kosdec_sfd_mpeg_stream_result write_coded(
         if(s->picture.timing &&
            s->admitted_pictures - processed_pictures(&s->picture) >= TIMING_LOOKAHEAD)
             break;
+        /* Slice data only changes the rolling window and byte position.
+           Admit split prefixes, fixed headers and the code byte normally.
+           No picture can be admitted inside the skipped span. */
+        if(i >= 2 && copy - i >= 4 && !s->header_needed && !s->saw_end &&
+           s->prefix_bytes == 4 && (s->window & 0xffffffu) != 1) {
+            size_t tail = sfd_prefix_tail(input, i, copy);
+            size_t next = tail + (tail < copy);
+            if(next - i >= 3) {
+                s->window = ((uint32_t)input[next - 3] << 16) |
+                            ((uint32_t)input[next - 2] << 8) | input[next - 1];
+                if(packet)
+                    s->elementary_bytes += next - i;
+                i = next - 1;
+                continue;
+            }
+        }
         if(packet) {
             if(i == 0 && packet->offset == 0)
                 mark_pes(s, packet);

@@ -33,7 +33,15 @@ def make_adx(frames):
     return data
 
 
-def make_program(es, adx):
+def stereo_music(adx):
+    """Pair the synthetic mono groups in opposite order for a stereo load test."""
+    header = bytearray(adx[:HEADER])
+    header[7] = 2
+    groups = [adx[i:i + 18] for i in range(HEADER, len(adx) - 18, 18)]
+    return header + b''.join(a + b for a, b in zip(groups, reversed(groups))) + adx[-18:]
+
+
+def make_program(es, adx, alternate=None):
     starts = [offset for offset in range(len(es) - 5)
               if es[offset:offset + 4] == b'\0\0\1\0']
     if len(starts) != 6 or not es.startswith(b'\0\0\1\xb3'):
@@ -53,9 +61,11 @@ def make_program(es, adx):
         timing = b'\x0f' if display_index == 4 else pts(display_index * 3000)
         program += packet(0xE0, timing + es[begin:end])
         if number == 2:
-            for offset in range(0, len(adx), 173):
+            for offset in range(0, max(len(adx), len(alternate or b'')), 173):
                 timing = b'\x0f' if offset else pts(PTS_WRAP - 3001)
-                program += packet(0xC0, timing + adx[offset:offset + 173])
+                for code, track in enumerate((adx, alternate), 0xC0):
+                    if track and offset < len(track):
+                        program += packet(code, timing + track[offset:offset + 173])
     program += b'\0\0\1\xb9'
     program += b'\xff' * (-len(program) % 2048)
     return program
@@ -66,6 +76,10 @@ def main():
     parser.add_argument('elementary_video', type=Path)
     parser.add_argument('out', type=Path)
     parser.add_argument('--audio-frames', type=int, default=FRAMES)
+    parser.add_argument('--stereo-music', action='store_true',
+                        help='also write stereo/av.adx for the independent music player')
+    parser.add_argument('--alternate-track', action='store_true',
+                        help='also write tracks/av.sfd with a 32 kHz stereo C1 stream')
     args = parser.parse_args()
     if not 1 <= args.audio_frames <= FRAMES:
         parser.error(f'Expected 1..{FRAMES} audio frames')
@@ -74,6 +88,15 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'av.sfd').write_bytes(program)
     (args.out / 'av.adx').write_bytes(adx)
+    if args.alternate_track:
+        other = stereo_music(make_adx(16001))
+        other[8:12] = (32000).to_bytes(4, 'big')
+        (args.out / 'tracks').mkdir(exist_ok=True)
+        (args.out / 'tracks' / 'av.sfd').write_bytes(
+            make_program(args.elementary_video.read_bytes(), adx, other))
+    if args.stereo_music:
+        (args.out / 'stereo').mkdir(exist_ok=True)
+        (args.out / 'stereo' / 'av.adx').write_bytes(stereo_music(adx))
 
 
 if __name__ == '__main__':

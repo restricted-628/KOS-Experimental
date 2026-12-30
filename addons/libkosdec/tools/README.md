@@ -26,6 +26,30 @@ the player's packet buffer. Output must fit a single 32-bit RIFF file.
 Check playback and memory on the target; an accepted encode is not a
 real-time guarantee.
 
+## SFD bitrate
+
+Build and run the host tool from the addon directory.
+
+```sh
+gmake tools
+tools/.build/sfdrate opening.sfd ending.sfd
+```
+
+`sfdrate` reads each file once through the SDK demuxer. It reports the
+coded dimensions, nominal frame rate, video and per-track audio payload
+rates, container overhead and total file traffic. Units are decimal kbit/s
+and kB/s. Duration is picture count divided by the MPEG sequence rate.
+The peak is a sliding window in coded order covering one nominal second
+(30 pictures at 30000/1001 fps), or the entire clip if shorter. Sequence
+and GOP headers count toward the following picture. The largest picture
+helps identify unusually large bursts.
+
+Use one complete fixed-format MPEG-1 SFD program per file. The estimates
+include every language and file padding. They exclude seeks, filesystem
+traffic and other assets. They assume continuous playback and do not
+model read-ahead or timestamp gaps. The tool measures traffic without
+decoding pictures or qualifying real-time performance.
+
 ## ADX validation
 
 `adxcheck` validates assets against the current libADX admission rules before a

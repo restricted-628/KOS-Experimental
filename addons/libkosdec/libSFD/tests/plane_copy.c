@@ -32,6 +32,28 @@ int main(void) {
             }
         }
     }
+    /* A chroma tile may start eight bytes into a cache line. */
+    for(size_t stride = 80; stride <= 640; stride += 8) {
+        for(size_t offset = 0; offset < 32; offset += 8) {
+            uint8_t *dst = destination + 32;
+            const uint8_t *src = source + offset;
+            memset(destination, 0x55, 128);
+            const unsigned before = __builtin_sh_get_fpscr();
+            uint8_t *end = sfd_pack_yuv_tile(dst, src, stride);
+            if(end != dst + 64 || __builtin_sh_get_fpscr() != before)
+                return 1;
+            for(size_t i = 0; i < 128; ++i) {
+                uint8_t expected = i < 32 || i >= 96 ? 0x55 :
+                    src[(i - 32) / 8 * stride + i % 8];
+                if(destination[i] != expected) {
+                    printf("SFD tile failed: pitch=%zu offset=%zu byte=%zu\n",
+                        stride, offset, i);
+                    return 1;
+                }
+            }
+            ++cases;
+        }
+    }
     printf("SFD plane copy: %u cases passed\n", cases);
     return 0;
 }

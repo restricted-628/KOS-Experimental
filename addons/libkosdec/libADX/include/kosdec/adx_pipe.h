@@ -11,6 +11,15 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+/* Optional finite mono source. The player copies this descriptor. A read
+   publishes up to capacity valid samples at one fixed, nonzero rate. Return
+   MORE for progress, NEED_INPUT to park, DONE after the final data, or a
+   terminal error. Only MORE carries PCM. Never retain the output span. */
+struct kosdec_adx_voice {
+    struct kosdec_adx_stream_result (*read)(void *context, int16_t *output,
+        size_t capacity, uint32_t *sample_rate);
+    void *context;
+};
 struct kosdec_adx_pipe {
     uint32_t magic, capacity, write_cursor, read_cursor;
     uint32_t ready, terminal, cancel_requested, sample_rate, channels, decoded_loops;
@@ -22,6 +31,7 @@ struct kosdec_adx_pipe {
     struct kosdec_adx_wave *wave;
     struct kosdec_adx_au *au;
     struct kosdec_adx_aiff *aiff;
+    struct kosdec_adx_voice voice;
     struct kosdec_adx_spsd *spsd;
 };
 struct kosdec_adx_pipe_result {
@@ -66,7 +76,8 @@ enum kosdec_adx_status kosdec_adx_pipe_init_spsd(struct kosdec_adx_pipe *,
    at most one bounded source read, one decode and two PCM copies.
    Any configured source PCM filter runs on this producer before publication;
    its work contributes to the pump budget. Consumer reads never invoke it.
-   Ordinary sources require at least1 free frame and emit at most32 frames.
+   Ordinary sources need one free frame and emit up to 32 frames. A mono
+   voice writes up to 96 frames directly into the contiguous free span.
    Job-enabled joints require at least32 free frames and respect the job budget
    and the configured wrap extent. An attached sector provider may advance
    while the PCM ring is full. A

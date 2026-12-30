@@ -437,6 +437,57 @@ static void repeat_count(void) {
     puts("SFD RENDER REPEAT PASS shared selection, redraw, scene rollover and reset");
 }
 
+struct title_effect {
+    struct fixture *fixture;
+    unsigned index, calls;
+};
+
+static void apply_title_effect(void *context, const struct kosdec_sfd_effect_frame *frame) {
+    struct title_effect *effect = context;
+    assert(frame->picture_index == effect->index && frame->frame_number == 0);
+    ++effect->calls;
+    assert(kosdec_sfd_pvr_set_blend(&effect->fixture->title,
+        effect->index % 2 ? KOSDEC_SFD_BLEND_TRANSLUCENT : KOSDEC_SFD_BLEND_ADDITIVE));
+}
+
+static void repeat_effects(void) {
+    struct kosdec_sfd_pvr_scene scene = {0};
+    struct fixture f[TITLES] = {0};
+    struct title_effect effects[TITLES] = {0};
+    for(unsigned i = 0; i < TITLES; ++i) {
+        init_title(&f[i], &scene, i * 512u * 256u * 2u * TEXTURES);
+        effects[i].fixture = &f[i];
+        assert(kosdec_sfd_pvr_set_frame_effect(f[i].present, apply_title_effect, &effects[i]));
+    }
+    for(unsigned pass = 0; pass < 12; ++pass) {
+        pvr.draws = 0;
+        for(unsigned i = 0; i < TITLES; ++i) {
+            if(pass) {
+                assert(kosdec_sfd_present_restart_render(f[i].present));
+                assert(kosdec_sfd_present_set_immediate(f[i].present));
+            }
+            effects[i].index = pass * TITLES + i;
+            stage(&f[i], effects[i].index);
+            assert(effects[i].calls == pass + 1);
+        }
+        assert(kosdec_sfd_pvr_scene_open(&scene));
+        for(unsigned i = 0; i < TITLES; ++i)
+            assert(kosdec_sfd_present_draw(f[i].present) == KOSDEC_SFD_PRESENT_OK);
+        assert(!kosdec_sfd_pvr_scene_finish(&scene));
+        assert(pvr.draws == TITLES);
+        pvr.displayed = pvr.next_ticket;
+        for(unsigned i = 0; i < TITLES; ++i) {
+            assert(kosdec_sfd_present_retire(f[i].present) == KOSDEC_SFD_PRESENT_OK);
+            assert(shown(&f[i]) == 1);
+            assert(kosdec_sfd_present_stop_render(f[i].present) == KOSDEC_SFD_PRESENT_OK);
+        }
+    }
+    for(unsigned i = 0; i < TITLES; ++i)
+        free(f[i].present);
+    memset(&pvr, 0, sizeof(pvr));
+    puts("SFD MULTI EFFECT PASS three titles, separate callbacks and twelve scene lifetimes");
+}
+
 static void shared_scene(void) {
     struct kosdec_sfd_pvr_scene scene = {0};
     struct fixture f[TITLES] = {0};
@@ -1678,6 +1729,7 @@ static void color_profiles(void) {
 static void scene_tests(void) {
     repeat_count();
     vertex_buffer_binding();
+    repeat_effects();
     shared_scene();
     partial_quad();
     surface_readback();

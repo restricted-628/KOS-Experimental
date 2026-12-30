@@ -403,8 +403,8 @@ int main(int argc, char **argv) {
         b = read_file(argv[2], &b_bytes);
         first = strtoul(argv[3], NULL, 10);
         second = strtoul(argv[4], NULL, 10);
-        ticks_a = (a[7] & 15u) == 4 ? 3003 : 3000;
-        ticks_b = (b[7] & 15u) == 4 ? 3003 : 3000;
+        ticks_a = (a[7] & 15u) == 2 ? 3750 : (a[7] & 15u) == 4 ? 3003 : 3000;
+        ticks_b = (b[7] & 15u) == 2 ? 3750 : (b[7] & 15u) == 4 ? 3003 : 3000;
     }
     disc_mock = (struct sfd_disc_mock){.source = a, .path = name_a, .length = a_bytes,
         .source_b = b, .path_b = name_b, .length_b = b_bytes};
@@ -441,6 +441,27 @@ int main(int argc, char **argv) {
 #ifndef __DREAMCAST__
     if(argc == 2) {
         struct sfd_disc_mock fresh = disc_mock;
+        /* A 24 fps clip with an explicit flat non-intra matrix and
+           a short SFV trailer must retain the original picture values. */
+        size_t length = a_bytes + 64 + 432;
+        uint8_t *clip = calloc(1, length);
+        assert(clip && !(a[11] & 3));
+        memcpy(clip, a, 12);
+        clip[7] = (clip[7] & 0xf0u) | 2;
+        clip[11] |= 1;
+        memset(clip + 12, 16, 64);
+        memcpy(clip + 76, a + 12, a_bytes - 12);
+        memcpy(clip + length - 432, "SFV\0    1b0", 12);
+        memcpy(clip + length - 16, "1b0\0        \0\0\1\xb7", 16);
+        disc_mock.source = clip;
+        disc_mock.length = length;
+        assert(!kosdec_sfd_mpv_playlist_entry_file(p, name_a));
+        assert(!kosdec_sfd_mpv_playlist_start(p));
+        play(p, 6, 0, hashes, 3750, 3750, false, false);
+        clip[length - 432] ^= 1;
+        assert(kosdec_sfd_mpv_playlist_entry_file(p, name_a) == EBADMSG);
+        free(clip);
+        disc_mock = fresh;
         struct kosdec_sfd_player_config narrow = config;
         narrow.input_queue_bytes = 3;
         assert(kosdec_sfd_player_init(title_mem, title_size, &narrow) == title);

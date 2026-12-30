@@ -19,7 +19,7 @@ endif
 
 WARNINGS = -std=gnu17 -Wall -Wextra -Werror -Iinclude
 FP_FLAGS = -fno-fast-math -ffp-contract=off -frounding-math -fno-lto
-PUBLIC_HEADERS = include/kosdec/ahx.h include/kosdec/ahx_stream.h
+PUBLIC_HEADERS = include/kosdec/ahx.h include/kosdec/ahx_stream.h include/kosdec/ahx_player.h
 HEADERS = $(PUBLIC_HEADERS) src/frame.h src/tables.h
 SOURCES = src/parser.c src/decoder.c src/stream.c
 MODE_BUILD = $(BUILD)/$(AHX_SYNTH)
@@ -57,3 +57,15 @@ clean:
 	rm -rf $(BUILD)
 
 -include $(SH_OBJECTS:.o=.d)
+
+# Cross-library playback is opt-in. Standalone AHX has no sound dependency.
+ADX_ROOT ?= ../libADX
+ADX_BUILD = $(abspath $(MODE_BUILD))/player-adx
+.PHONY: player-test
+player-test:
+	$(MAKE) -C $(ADX_ROOT) BUILD="$(ADX_BUILD)" HOST_CC="$(HOST_CC)" HOST_CFLAGS="$(HOST_CFLAGS)" "$(ADX_BUILD)/host-test/libADX-test.a"
+	$(HOST_CC) $(HOST_CFLAGS) $(WARNINGS) $(FP_FLAGS) $(SYNTH_FLAGS) -pthread \
+	    -I$(ADX_ROOT)/include -I$(ADX_ROOT)/tests/player_include -I$(ADX_ROOT)/tests \
+	    tests/player.c $(SOURCES) $(ADX_ROOT)/tests/player_mock.c $(ADX_ROOT)/src/player.c \
+	    $(ADX_ROOT)/src/group.c "$(ADX_BUILD)/host-test/libADX-test.a" -lm -o $(MODE_BUILD)/player-test
+	$(MODE_BUILD)/player-test

@@ -586,12 +586,16 @@ static struct kosdec_sfd_mpeg_frame frame_view(struct kosdec_sfd_present *p, siz
 }
 
 static enum kosdec_sfd_present_result pull_picture(struct kosdec_sfd_present *p,
-    struct kosdec_sfd_mpeg_frame *out, uint32_t step_ticks, bool allow_untimed) {
+    struct kosdec_sfd_mpeg_frame *out, uint32_t step_ticks, bool allow_untimed,
+    uint32_t lead_frames) {
     if(!p->count)
         return KOSDEC_SFD_PRESENT_EMPTY;
     uint64_t elapsed = p->elapsed + step_ticks;
     struct present_slot *slot = &p->slots[p->head];
-    enum kosdec_sfd_present_result ready = frame_ready(p, slot, elapsed);
+    uint64_t deadline = elapsed;
+    if(lead_frames && p->clock == CLOCK_AUDIO)
+        deadline = elapsed > UINT64_MAX - lead_frames ? UINT64_MAX : elapsed + lead_frames;
+    enum kosdec_sfd_present_result ready = frame_ready(p, slot, deadline);
     if(!allow_untimed && ready == KOSDEC_SFD_PRESENT_UNTIMED)
         return KOSDEC_SFD_PRESENT_NO_CLOCK;
     if(ready == KOSDEC_SFD_PRESENT_FRAME || ready == KOSDEC_SFD_PRESENT_UNTIMED) {
@@ -603,15 +607,27 @@ static enum kosdec_sfd_present_result pull_picture(struct kosdec_sfd_present *p,
     return ready;
 }
 
-enum kosdec_sfd_present_result kosdec_sfd_present_pull(struct kosdec_sfd_present *p,
-    struct kosdec_sfd_mpeg_frame *out) {
+uint64_t sfd_present_queue_clock(const struct kosdec_sfd_present *p, uint64_t *due) {
+    bool audio = p->clock == CLOCK_AUDIO || p->clock == CLOCK_AUDIO_TAIL;
+    if(due)
+        *due = audio && p->borrowed && p->slots[p->head].timed ? p->slots[p->head].due : 0;
+    return audio ? p->elapsed + p->tail_frames : UINT64_MAX;
+}
+
+enum kosdec_sfd_present_result sfd_present_pull_ahead(struct kosdec_sfd_present *p,
+    struct kosdec_sfd_mpeg_frame *out, uint32_t lead_frames) {
     if(!p || !out || p->renderer.upload)
         return KOSDEC_SFD_PRESENT_INVALID;
     if(p->borrowed || p->render_state != RENDER_OPEN)
         return KOSDEC_SFD_PRESENT_BUSY;
     if(p->paused)
         return KOSDEC_SFD_PRESENT_PAUSED;
-    return pull_picture(p, out, 0, true);
+    return pull_picture(p, out, 0, true, lead_frames);
+}
+
+enum kosdec_sfd_present_result kosdec_sfd_present_pull(struct kosdec_sfd_present *p,
+    struct kosdec_sfd_mpeg_frame *out) {
+    return sfd_present_pull_ahead(p, out, 0);
 }
 
 static enum kosdec_sfd_present_result step_clock(const struct kosdec_sfd_present *p,
@@ -633,7 +649,7 @@ enum kosdec_sfd_present_result kosdec_sfd_present_step(struct kosdec_sfd_present
     if(!p || !out || p->renderer.upload)
         return KOSDEC_SFD_PRESENT_INVALID;
     enum kosdec_sfd_present_result ready = step_clock(p, fields_per_picture, CLOCK_VSYNC);
-    return ready == KOSDEC_SFD_PRESENT_OK ? pull_picture(p, out, fields_per_picture, false) : ready;
+    return ready == KOSDEC_SFD_PRESENT_OK ? pull_picture(p, out, fields_per_picture, false, 0) : ready;
 }
 
 enum kosdec_sfd_present_result kosdec_sfd_present_release(struct kosdec_sfd_present *p) {
@@ -861,7 +877,7 @@ enum kosdec_sfd_present_result sfd_present_audio_step(struct kosdec_sfd_present 
     if(ready != KOSDEC_SFD_PRESENT_OK)
         return ready;
     if(out) {
-        ready = pull_picture(p, out, ticks, true);
+        ready = pull_picture(p, out, ticks, true, 0);
         if(ready == KOSDEC_SFD_PRESENT_FRAME || ready == KOSDEC_SFD_PRESENT_UNTIMED)
             commit(context, ticks);
         return ready;

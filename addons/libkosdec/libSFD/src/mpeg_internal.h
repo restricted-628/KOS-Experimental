@@ -51,6 +51,10 @@ static inline struct sfd_picture_layout sfd_picture_layout(enum kosdec_sfd_pictu
     return (struct sfd_picture_layout){0};
 }
 
+static inline bool sfd_mpv_rate(unsigned rate) {
+    return rate == 2 || rate == 4 || rate == 5;
+}
+
 enum { SFD_MPEG_SEQUENCE_MAX_BYTES = 8 + 128 };
 
 /* The base header always fits. With a custom intra matrix the
@@ -119,7 +123,10 @@ uint64_t kosdec_sfd_private_mpv_next_pts(const struct kosdec_sfd_mpeg_stream *st
 enum kosdec_sfd_mpeg_stream_result kosdec_sfd_private_mpv_write_segment(
     struct kosdec_sfd_mpeg_stream *, const uint8_t *, size_t, size_t *consumed);
 
-enum { KOSDEC_SFD_MPV_METADATA_BYTES = 1028 };
+enum { KOSDEC_SFD_MPV_METADATA_BYTES = 1028, SFD_SFV_BYTES = 432 };
+/* Fixed-length elementary-stream trailer, including the second end code. */
+#define SFD_SFV_PREFIX "SFV\0    1b0"
+#define SFD_SFV_SUFFIX "1b0\0        \0\0\1\xb7"
 #define KOSDEC_SFD_MPV_METADATA_MARKER "SofdecVideoStream for Dreamcast"
 
 #endif

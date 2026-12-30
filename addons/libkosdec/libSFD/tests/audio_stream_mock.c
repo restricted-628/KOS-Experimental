@@ -30,7 +30,7 @@ static int error(int code) {
 int snd_retained_pcm_open(snd_retained_pcm_t **out, unsigned channels,
     uint32_t rate, uint32_t ring, snd_retained_pcm_fill_t fill, void *context) {
     unsigned expected_ring = mock.expected_ring ? mock.expected_ring : 8192;
-    assert(channels == mock.channels && rate == 44100 && ring == expected_ring);
+    assert(channels == mock.channels && rate == (mock.expected_rate ? mock.expected_rate : 44100) && ring == expected_ring);
     ++mock.opens;
     device = (struct snd_retained_pcm) {
         .fill = fill, .context = context, .channels = channels, .half = ring / 2
@@ -60,6 +60,8 @@ static void stage(snd_retained_pcm_t *pcm, unsigned bank, bool accept) {
             assert(span->generation == 0 && span->first_frame == 0 && i == n - 1);
             if(span->kind == SND_RETAINED_PCM_TERMINAL_SILENCE)
                 mock.terminal += span->frames;
+            else if(span->kind == SND_RETAINED_PCM_PAUSE_SILENCE)
+                mock.pause_frames += span->frames;
             else {
                 assert(span->kind == SND_RETAINED_PCM_STARVATION);
                 mock.starvation += span->frames;

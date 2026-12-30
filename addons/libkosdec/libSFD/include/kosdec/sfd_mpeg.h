@@ -61,6 +61,11 @@ float kosdec_sfd_mpeg_test_dequant(float level, unsigned scale, unsigned weight,
 float kosdec_sfd_mpeg_test_average2(float a, float b);
 float kosdec_sfd_mpeg_test_average4(float a, float b, float c, float d);
 int kosdec_sfd_mpeg_test_dc(float p, int d, float *out);
+float kosdec_sfd_mpeg_test_inter(unsigned scale, int level);
+void kosdec_sfd_mpeg_test_motion(const uint8_t *src, uint8_t *dst, unsigned size,
+    int motion_x, int motion_y);
+bool kosdec_sfd_mpeg_test_prefixes(void);
+void kosdec_sfd_mpeg_test_delta(uint8_t *dst, unsigned stride, int delta);
 unsigned kosdec_sfd_mpeg_test_predict(bool fast, bool backward, bool blend,
     int motion_x, int motion_y);
 #endif

@@ -150,7 +150,86 @@ int main(void) {
     return failures ? 1 : 0;
 }
 #else
+#include "../src/picture_codes.h"
+
+/* Cross-check every signed lookahead against the regular codebook.
+   The first non-intra coefficient and end-of-block are handled separately. */
+static void check_signed_coefficients(void) {
+    for(unsigned word = 16; word < 0x400; ++word) {
+        unsigned index = sfd_long_coeff(word);
+        REQUIRE(index < sizeof(sfd_coeff_codes) / sizeof(*sfd_coeff_codes));
+        unsigned width = (sfd_coeff_codes[index].field >> 12) + 1;
+        REQUIRE(word - sfd_coeff_codes[index].prefix < (1u << (16 - width)));
+    }
+    for(unsigned bits = 0; bits < 512; ++bits) {
+        unsigned packed = sfd_signed_coeff[bits];
+        if(bits < 16 || (bits >= 256 && bits < 384)) {
+            REQUIRE(!packed);
+            continue;
+        }
+        unsigned index = 0;
+        while(index + 1 < sizeof(sfd_coeff_codes) / sizeof(*sfd_coeff_codes) &&
+              sfd_coeff_codes[index + 1].prefix <= bits << 7)
+            ++index;
+        unsigned field = sfd_coeff_codes[index].field;
+        unsigned width = (field >> 12) + 1;
+        REQUIRE(width <= 8 && (packed >> 12) == width + 1);
+        REQUIRE(((packed >> 8) & 15) == ((field >> 6) & 63));
+        int level = field & 63;
+        REQUIRE((int8_t)packed == ((bits & (256u >> width)) ? -level : level));
+    }
+}
+
+static void check_half_pixels(void) {
+    _Alignas(4) uint8_t ref[32 * 32], dst[32 * 32], expected[32 * 32];
+    for(unsigned i = 0; i < sizeof(ref); ++i)
+        ref[i] = (uint8_t)(i * 179 + i / 7 + (i >> 4) * 31);
+
+    /* Every source offset, including the last legal row and column. */
+    for(unsigned size = 8; size <= 16; size *= 2) {
+        for(unsigned mx = 0; mx <= 2 * (32 - size); ++mx) {
+            for(unsigned my = 0; my <= 2 * (32 - size); ++my) {
+                memset(dst, 0xa5, sizeof(dst));
+                memset(expected, 0xa5, sizeof(expected));
+                kosdec_sfd_mpeg_test_motion(ref, dst, size, mx, my);
+                for(unsigned y = 0; y < size; ++y) {
+                    for(unsigned x = 0; x < size; ++x) {
+                        const uint8_t *p = ref + (y + my / 2) * 32 + x + mx / 2;
+                        unsigned right = mx & 1, down = (my & 1) * 32;
+                        expected[y * 32 + x] =
+                            (p[0] + p[right] + p[down] + p[down + right] + 2) / 4;
+                    }
+                }
+                REQUIRE(!memcmp(dst, expected, sizeof(dst)));
+            }
+        }
+    }
+    for(int delta = -256; delta <= 256; ++delta) {
+        for(unsigned offset = 0; offset < 4; ++offset) {
+            memcpy(dst, ref, sizeof(dst));
+            memcpy(expected, ref, sizeof(expected));
+            kosdec_sfd_mpeg_test_delta(dst + offset, 32, delta);
+            for(unsigned y = 0; y < 8; ++y) {
+                for(unsigned x = 0; x < 8; ++x) {
+                    unsigned i = offset + y * 32 + x;
+                    int value = ref[i] + delta;
+                    expected[i] = value < 0 ? 0 : value > 255 ? 255 : value;
+                }
+            }
+            REQUIRE(!memcmp(dst, expected, sizeof(dst)));
+        }
+    }
+}
+
 static void numeric_tests(void) {
+    REQUIRE(kosdec_sfd_mpeg_test_prefixes());
+    check_signed_coefficients();
+    check_half_pixels();
+    for(unsigned q = 1; q <= 31; ++q)
+        for(int level = -6; level <= 6; ++level)
+            if(level)
+                REQUIRE(kosdec_sfd_mpeg_test_inter(q, level) ==
+                    kosdec_sfd_mpeg_test_dequant(level, q, 16, false));
     REQUIRE(kosdec_sfd_mpeg_test_predict(false, true, false, 1, 1) == 47);
     REQUIRE(kosdec_sfd_mpeg_test_predict(true, true, false, 1, 1) == 8);
     REQUIRE(kosdec_sfd_mpeg_test_predict(true, true, true, 1, 1) == 20);

@@ -15,6 +15,7 @@ struct kosdec_sfd_audio_stream_status {
     size_t queued_frames;
     uint64_t committed_frames;
     uint64_t source_frames; /* Qualified source position, including explicit steps. */
+    uint64_t starved_frames; /* Committed underrun silence, excluding holds and terminal padding. */
     uint64_t discarded_frames; /* Real frames skipped by successful held steps. */
     bool codec_end; /* End of the current record, which may be one of several. */
     bool clock_valid;
@@ -43,7 +44,8 @@ struct kosdec_sfd_audio_stream *kosdec_sfd_audio_stream_init(
 int kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *stream);
 
 /* Opt into checked device volume before start. This profile covers
-   44.1 kHz with an 8192-frame mono ring or a 20480-frame mono or stereo
+   32 kHz mono/stereo with 8192 or 20480 frames, or 44.1 kHz with an
+   8192-frame mono ring or a 20480-frame mono or stereo
    ring and requires observed raw TL support. For stereo, applied volume
    advances after both channels acknowledge. The owner applies the normal
    volume request in start and poll. */
@@ -68,7 +70,7 @@ bool kosdec_sfd_audio_stream_get_applied_pan(const struct kosdec_sfd_audio_strea
 
 /* Opt into active pause before START on a Flycast-pause build of both
    libSFD and Audio. This profile uses a 16384-frame device ring and
-   44.1 kHz Sofdec audio. It uses the normal volume and pan defaults.
+   32 or 44.1 kHz Sofdec audio. It uses the normal volume and pan defaults.
    Give it 4 * ring_frames int16_t scratch samples, disjoint from the
    audio FIFO. Keep scratch alive through successful stop. */
 int kosdec_sfd_audio_stream_enable_flycast_pause(struct kosdec_sfd_audio_stream *stream,

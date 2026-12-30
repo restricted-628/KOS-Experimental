@@ -63,3 +63,13 @@ interpretation of title-specific controls. File headers are bounded at
 Player dispatch, device playback and encoding are separate
 from the decoder library. No game assets or extracted coefficient tables
 are part of the archive.
+
+## Optional voice playback
+
+Include `<kosdec/ahx_player.h>` for the [shared audio player](../README.md#cutscenes-music-and-dialogue).
+The bridge uses the existing ADX worker, PCM ring and sound lifecycle. Each
+producer step reads at most one granule, clips coded padding before publication
+and continues through the footer. Keep the stream and its provider alive
+through successful source release or player stop. Then stop the stream.
+`gmake player-test` exercises fragmented input, retries, PCM wrap, replay,
+cancellation and invalid formats with a host sound model.

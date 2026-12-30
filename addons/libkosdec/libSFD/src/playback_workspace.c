@@ -3,6 +3,8 @@
 #include <kosdec/sfd_playback.h>
 
 #include "audio_workspace_internal.h"
+#include "audio_link_internal.h"
+#include "demux_internal.h"
 #include "workspace_internal.h"
 
 #include <stdalign.h>
@@ -10,6 +12,7 @@
 struct playback_layout {
     struct kosdec_sfd_workspace_requirements work;
     size_t playback, audio, coded, stream, pcm;
+    size_t pair, alternate, alternate_coded, alternate_pcm;
 };
 
 static bool playback_layout(const struct kosdec_sfd_playback_config *config,
@@ -21,6 +24,10 @@ static bool playback_layout(const struct kosdec_sfd_playback_config *config,
         return false;
 
     struct kosdec_sfd_workspace_requirements *work = &layout->work;
+    uint8_t other = config->alternate_audio_id;
+    if(other && (!sfd_audio_stream_id(other) ||
+       other == (config->title.audio_stream_id ? config->title.audio_stream_id : 0xc0)))
+        return false;
     size_t end;
     return kosdec_sfd_title_measure(&config->title, work) &&
            sfd_workspace_take(work, kosdec_sfd_playback_workspace_size(),
@@ -32,6 +39,13 @@ static bool playback_layout(const struct kosdec_sfd_playback_config *config,
                kosdec_sfd_audio_stream_workspace_alignment(), &layout->stream) &&
            sfd_workspace_take(work, config->pcm_frames * 2 * sizeof(int16_t),
                alignof(int16_t), &layout->pcm) &&
+           (!other || (sfd_workspace_take(work, sizeof(struct sfd_audio_pair),
+               alignof(struct sfd_audio_pair), &layout->pair) &&
+               sfd_workspace_take(work, kosdec_sfd_audio_workspace_size(),
+                   kosdec_sfd_audio_workspace_alignment(), &layout->alternate) &&
+               sfd_workspace_take(work, config->audio_coded_bytes, 1, &layout->alternate_coded) &&
+               sfd_workspace_take(work, config->pcm_frames * 2 * sizeof(int16_t),
+                   alignof(int16_t), &layout->alternate_pcm))) &&
            sfd_workspace_take(work, 0, work->alignment, &end);
 }
 
@@ -70,6 +84,22 @@ bool kosdec_sfd_playback_workspace_init(const struct kosdec_sfd_title_storage *s
         return false;
     }
 
+    if(config->alternate_audio_id) {
+        struct sfd_audio_pair *pair = (void *)(base + layout.pair);
+        *pair = (struct sfd_audio_pair){
+            .primary_id = config->title.audio_stream_id ? config->title.audio_stream_id : 0xc0,
+            .alternate_id = config->alternate_audio_id,
+            .pcm = (void *)(base + layout.alternate_pcm),
+            .alternate = kosdec_sfd_audio_init(base + layout.alternate,
+                kosdec_sfd_audio_workspace_size(), base + layout.alternate_coded,
+                config->audio_coded_bytes)
+        };
+        if(!pair->alternate) {
+            (void)kosdec_sfd_audio_close(parts.audio);
+            return false;
+        }
+        sfd_playback_pair(parts.playback, pair);
+    }
     *out = parts;
     return true;
 }

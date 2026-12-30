@@ -100,6 +100,15 @@ enum kosdec_adx_status kosdec_adx_service_init(struct kosdec_adx_service *s,
     }
     return result;
 }
+enum kosdec_adx_status media_adx_service_init_voice(struct kosdec_adx_service *s,
+    const struct kosdec_adx_voice *voice, int16_t *pcm, size_t samples, size_t capacity) {
+    struct kosdec_adx_service initial = {.magic = SERVICE_MAGIC};
+    enum kosdec_adx_status status = media_adx_pipe_init_voice(&initial.pipe, voice,
+        pcm, samples, capacity);
+    if(status == KOSDEC_ADX_MORE)
+        *s = initial;
+    return status;
+}
 enum kosdec_adx_status kosdec_adx_service_init_joint(struct kosdec_adx_service *s,
     struct kosdec_adx_joint_reader *joint, int16_t *pcm, size_t samples, size_t capacity) {
     if(!s) return KOSDEC_ADX_BAD_ARGUMENT;

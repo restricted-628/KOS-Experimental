@@ -15,6 +15,7 @@
 struct kosdec_sfd_playback {
     struct kosdec_sfd_player *player;
     struct kosdec_sfd_audio *audio;
+    struct sfd_audio_pair *pair;
     struct kosdec_sfd_audio_stream *stream;
     struct kosdec_sfd_present *present;
     union kosdec_sfd_player_output output;
@@ -25,14 +26,14 @@ struct kosdec_sfd_playback {
     size_t audio_segment;
     uint32_t field_counter, decode_lead;
     uint32_t audio_field, audio_ms, audio_period_ms, decode_ms;
-    bool adaptive_sync, audio_disabled;
+    bool adaptive_sync, audio_disabled, decode_waiting;
     bool has_field_pts, field_seen, field_valid;
     bool linked, read_ahead, boundary_pending, need_anchor;
     struct kosdec_sfd_audio_output held_output;
     uint64_t stop_count;
     uint32_t stop_scale;
     bool eof, started, tail, output_stopped, stopping, closing_audio, stopped, destroying;
-    bool paused, pause_pending;
+    bool paused, pause_pending, draining;
     int fault;
 };
 
@@ -78,6 +79,25 @@ struct kosdec_sfd_playback *kosdec_sfd_playback_init(void *workspace, size_t byt
         !kosdec_sfd_player_audio_enabled(player), NULL) ? p : NULL;
 }
 
+void sfd_playback_pair(struct kosdec_sfd_playback *p, struct sfd_audio_pair *pair) {
+    p->pair = pair;
+    sfd_stream_pair(p->stream, pair);
+    sfd_player_alternate(p->player, pair->alternate_id);
+}
+
+int kosdec_sfd_playback_select_audio(struct kosdec_sfd_playback *p, uint8_t id) {
+    if(!p)
+        return EINVAL;
+    if(p->destroying || p->stopping || p->fault || p->tail || sfd_present_in_effect(p->present))
+        return EBUSY;
+    if(!p->pair || p->audio_disabled)
+        return ENOTSUP;
+    if(id != p->pair->primary_id && id != p->pair->alternate_id)
+        return ENOENT;
+    p->pair->select_alternate = id == p->pair->alternate_id;
+    return 0;
+}
+
 bool kosdec_sfd_playback_restart(struct kosdec_sfd_playback *p,
     struct kosdec_sfd_player *player, struct kosdec_sfd_audio *audio,
     struct kosdec_sfd_audio_stream *stream, struct kosdec_sfd_present *present,
@@ -115,7 +135,7 @@ bool kosdec_sfd_playback_set_audio_enabled(struct kosdec_sfd_playback *p, bool e
 bool kosdec_sfd_playback_request_sync(struct kosdec_sfd_playback *p,
     enum kosdec_sfd_sync_mode mode) {
     if(!p || p->destroying || (p->stopping && !p->stopped) || p->paused || p->pause_pending ||
-       (unsigned)mode > KOSDEC_SFD_SYNC_AUDIO)
+       p->draining || (unsigned)mode > KOSDEC_SFD_SYNC_AUDIO)
         return false;
     p->requested_sync = mode;
     return true;
@@ -135,6 +155,7 @@ int kosdec_sfd_playback_set_paused(struct kosdec_sfd_playback *p, bool paused,
        p->requested_sync != KOSDEC_SFD_SYNC_AUDIO)
         return ENOTSUP;
     int result = sfd_audio_stream_pause(p->stream, paused, timeout_ms, &p->fault);
+    p->draining = paused && result == EAGAIN;
     if(result == ETIMEDOUT && paused)
         p->pause_pending = true;
     if(!result) {
@@ -250,7 +271,7 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
     }
     if(p->loan == KOSDEC_SFD_PLAYER_OK) {
         enum kosdec_sfd_player_result r = input_only
-            ? sfd_player_service_linked_input(p->player, &p->output)
+            ? sfd_player_service_input(p->player, &p->output)
             : sfd_player_service_checked(p->player, &p->output, checkpoint);
         if(p->fault) {
             /* An audio checkpoint failed inside this pull. Keep any returned
@@ -293,7 +314,9 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
             case KOSDEC_SFD_PLAYER_DONE:
                 if(p->linked)
                     sfd_audio_stream_link_finish(p->stream);
-                else if(!p->audio_disabled && kosdec_sfd_audio_finish(p->audio) != KOSDEC_ADX_JOINT_OK)
+                else if(!p->audio_disabled &&
+                        (kosdec_sfd_audio_finish(p->audio) != KOSDEC_ADX_JOINT_OK ||
+                         (p->pair && kosdec_sfd_audio_finish(p->pair->alternate) != KOSDEC_ADX_JOINT_OK)))
                     return EIO;
                 p->eof = true;
                 return 0;
@@ -327,8 +350,16 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
         return release_title(p);
     struct kosdec_sfd_packet *packet = &p->output.audio;
     size_t used;
-    if(kosdec_sfd_audio_write(p->audio, packet, &used) != KOSDEC_ADX_JOINT_OK)
+    bool other = p->pair && packet->stream_id == p->pair->alternate_id;
+    struct kosdec_sfd_audio *target = other ? p->pair->alternate : p->audio;
+    if(kosdec_sfd_audio_write(target, packet, &used) != KOSDEC_ADX_JOINT_OK)
         return EIO;
+    if(p->pair && used)
+        p->pair->waiting[other] = false;
+    /* If the other reader needs more input, waiting on a full coded ring
+       would prevent the demux from ever reaching its next packet. */
+    if(p->pair && !used && packet->bytes && p->pair->waiting[!other])
+        return ENOBUFS;
     uint64_t pts;
     if(p->need_anchor && sfd_audio_first_pts(p->audio, &pts)) {
         p->pts_shift = (p->segment_anchor - pts) & PTS_MASK;
@@ -337,6 +368,8 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
     }
     if(used == packet->bytes)
         return release_title(p);
+    if(!used && input_only)
+        return EAGAIN;
     packet->bytes -= used;
     packet->offset += used;
     packet->data += used;
@@ -423,14 +456,17 @@ static void update_decode_clock(struct kosdec_sfd_playback *p) {
 }
 
 static int decode_audio(struct kosdec_sfd_playback *p, unsigned groups) {
+    p->decode_waiting = false;
     for(unsigned group = 0; group < groups; ++group) {
         struct kosdec_sfd_audio_stream_status status;
         (void)kosdec_sfd_audio_stream_get_status(p->stream, &status);
         if(status.codec_end)
             break;
         int result = kosdec_sfd_audio_stream_decode(p->stream);
-        if(result == EAGAIN)
+        if(result == EAGAIN) {
+            p->decode_waiting = true;
             break;
+        }
         if(result)
             return result;
     }
@@ -438,13 +474,14 @@ static int decode_audio(struct kosdec_sfd_playback *p, unsigned groups) {
 }
 
 /* The interrupt only increments the field counter. The existing sound owner
-   services buffered C0 here, never the player, its demux or the source. */
-static int audio_due(struct kosdec_sfd_playback *p, uint32_t field, bool *polled) {
+   services the buffered track here, never the player, its demux or the source. */
+static int audio_due(struct kosdec_sfd_playback *p, uint32_t field, bool queue_clock,
+    bool *polled) {
     if(!p)
         return EINVAL;
     if(p->stopping)
         return ECANCELED;
-    if(p->fault || !p->started || p->tail || p->paused || p->pause_pending)
+    if(p->fault || !p->started || p->tail || p->pause_pending)
         return p->fault;
     if(sfd_present_in_effect(p->present))
         return EBUSY;
@@ -452,14 +489,23 @@ static int audio_due(struct kosdec_sfd_playback *p, uint32_t field, bool *polled
     /* Return to a pending sample promptly, independently of the ADX
        production budget. Never issue a new challenge just to poll it. */
     bool pending = sfd_audio_refill_pending(p->stream);
-    if(field == p->audio_field && now - p->audio_ms < (pending ? 1u : p->audio_period_ms))
+    /* While reconstructing a picture, a due frame can be waiting on the
+       device clock alone. Check that clock more often without spending
+       another ADX decode budget on each sample. */
+    const uint32_t queue_period_ms = 4;
+    uint32_t interval = p->audio_period_ms;
+    if(queue_clock && interval > queue_period_ms)
+        interval = queue_period_ms;
+    if(field == p->audio_field && now - p->audio_ms < (pending ? 1u : interval))
         return 0;
     p->audio_field = field;
     p->audio_ms = now;
-    int r = pending && now - p->decode_ms < p->audio_period_ms ? 0 :
-        decode_audio(p, SFD_AUDIO_CHECK_GROUPS);
-    if(!pending || now - p->decode_ms >= p->audio_period_ms)
+    int r = 0;
+    if((!pending && !queue_clock) || now - p->decode_ms >= p->audio_period_ms) {
+        if(!p->paused)
+            r = decode_audio(p, SFD_AUDIO_CHECK_GROUPS);
         p->decode_ms = now;
+    }
     if(!r) {
         if(polled)
             *polled = true;
@@ -471,23 +517,56 @@ static int audio_due(struct kosdec_sfd_playback *p, uint32_t field, bool *polled
 }
 
 int sfd_playback_audio_due(struct kosdec_sfd_playback *p, uint32_t field) {
-    return audio_due(p, field, NULL);
+    return audio_due(p, field, false, NULL);
 }
 
 struct audio_watch {
     struct kosdec_sfd_playback *playback;
     const volatile uint32_t *field;
     bool polled;
+    struct sfd_playback_hooks *extra;
 };
 
 static void service_during_picture(void *context) {
     struct audio_watch *watch = context;
-    (void)audio_due(watch->playback, *watch->field, &watch->polled);
+    struct kosdec_sfd_playback *p = watch->playback;
+    struct sfd_playback_hooks *extra = watch->extra;
+    if(p->started) {
+        bool polled = false;
+        bool queue_clock = extra && extra->sample && p->applied_sync == KOSDEC_SFD_SYNC_AUDIO;
+        int error = audio_due(p, *watch->field, queue_clock, &polled);
+        watch->polled |= polled;
+        if(!error && polled && queue_clock) {
+            struct kosdec_sfd_audio_stream_status audio;
+            if(kosdec_sfd_audio_stream_get_status(p->stream, &audio) && audio.clock_valid)
+                extra->sample(extra->context, audio.source_frames);
+        }
+    }
+    if(extra && extra->visit) {
+        uint32_t now = (uint32_t)timer_ms_gettime64();
+        if(now - extra->last_ms >= extra->interval_ms) {
+            extra->last_ms = now;
+            extra->visit(extra->context, true);
+        }
+    }
 }
 
-/* Advance the decoder and input by one bounded turn.
-   In read-ahead mode audio can refill from adjacent PES windows without
-   entering picture reconstruction a second time. */
+/* A 3 Mbit/s picture at 30 Hz averages seven 2 KiB packets, each with
+   a demux and admission step. Budget room for audio and packet splits
+   too. Keep the original budget for linked streams and manual timing.
+   No second picture pull or provider request. */
+static int drain_input_window(struct kosdec_sfd_playback *p) {
+    unsigned budget = p->adaptive_sync && !p->linked && !p->audio_disabled ? 23 : 7;
+    for(unsigned i = 0; i < budget; ++i) {
+        int result = pump_title(p, true, NULL);
+        if(result == EAGAIN)
+            break;
+        if(result)
+            return result;
+    }
+    return 0;
+}
+
 static int feed(struct kosdec_sfd_playback *p, int *input, size_t *video_frames,
     const struct sfd_checkpoint *checkpoint) {
     *input = pump_title(p, false, checkpoint);
@@ -497,18 +576,13 @@ static int feed(struct kosdec_sfd_playback *p, int *input, size_t *video_frames,
     if(p->read_ahead)
         kosdec_sfd_player_get_info(p->player, &info);
     *video_frames = info.video_frames;
-    if(p->read_ahead && info.video_frames && !*input) {
-        for(unsigned i = 0; i < 7; ++i) {
-            int result = pump_title(p, true, NULL);
-            if(result == EAGAIN)
-                break;
-            if(result)
-                return result;
-        }
+    if(!*input && (!p->linked || (p->read_ahead && info.video_frames))) {
+        int result = drain_input_window(p);
+        if(result)
+            return result;
     }
-    /* Start consumes the entire initial ring. A running direct source
-       needs the same bounded catch-up budget as linked read-ahead. */
-    return decode_audio(p, p->started || p->read_ahead ? SFD_AUDIO_CHECK_GROUPS : 8);
+    /* The same bounded decode budget applies while priming the device. */
+    return decode_audio(p, SFD_AUDIO_CHECK_GROUPS);
 }
 
 enum kosdec_sfd_present_result kosdec_sfd_playback_step(struct kosdec_sfd_playback *p,
@@ -539,7 +613,14 @@ enum kosdec_sfd_present_result kosdec_sfd_playback_step(struct kosdec_sfd_playba
 }
 
 static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t field_counter,
-    const volatile uint32_t *live_field) {
+    const volatile uint32_t *live_field, struct sfd_playback_hooks *extra) {
+    /* Only the active audio clock can make a staged picture due during
+       decode. Linked programs may change anchors in the same turn. */
+    if(extra && extra->sample && (!p->adaptive_sync || !p->started || p->linked ||
+       p->tail || p->audio_disabled || p->requested_sync != KOSDEC_SFD_SYNC_AUDIO))
+        extra = NULL;
+    struct audio_watch watch = {p, live_field, p->adaptive_sync && p->started, extra};
+    const struct sfd_checkpoint checkpoint = {service_during_picture, &watch};
     if(p->tail || p->audio_disabled) {
         int stop = stop_at_tail(p);
         if(stop)
@@ -549,7 +630,11 @@ static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t fie
         if(p->adaptive_sync)
             update_decode_clock(p);
         bool had_origin = p->has_field_pts;
-        int r = pump_title(p, false, NULL);
+        int r = pump_title(p, false, extra ? &checkpoint : NULL);
+        /* A timestamp per picture must not cost a silent inset a separate
+           owner visit for every demux and packet admission step. */
+        if(!r && p->audio_disabled && p->adaptive_sync && !p->linked)
+            r = drain_input_window(p);
         if(p->audio_disabled && !had_origin && p->has_field_pts && !r) {
             sample_fields(p, field_valid, field_counter);
             select_sync(p, NULL);
@@ -558,8 +643,6 @@ static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t fie
     }
 
     int r = 0;
-    struct audio_watch watch = {p, live_field, p->adaptive_sync && p->started};
-    const struct sfd_checkpoint checkpoint = {service_during_picture, &watch};
     if(watch.polled) {
         p->audio_ms = (uint32_t)timer_ms_gettime64();
         p->audio_field = field_counter;
@@ -573,11 +656,13 @@ static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t fie
         sample_fields(p, field_valid, field_counter);
         select_sync(p, &audio);
         update_decode_clock(p);
+        if(extra && extra->sample && audio.clock_valid && p->applied_sync == KOSDEC_SFD_SYNC_AUDIO)
+            extra->sample(extra->context, audio.source_frames);
     }
 
     int input;
     size_t video_frames;
-    int feed_error = feed(p, &input, &video_frames, p->started ? &checkpoint : NULL);
+    int feed_error = feed(p, &input, &video_frames, (p->started || extra) ? &checkpoint : NULL);
     if(feed_error)
         return feed_error;
 
@@ -599,7 +684,11 @@ static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t fie
                including after the first qualified field is supplied. */
             bool can_present = p->applied_sync != KOSDEC_SFD_SYNC_AUDIO ||
                 (p->requested_sync == KOSDEC_SFD_SYNC_VSYNC && p->has_field_pts);
-            return input == EAGAIN && !can_present ? ENOBUFS : 0;
+            /* A full picture queue need not mean the decoder has exhausted
+               the audio prefix. Let bounded decode turns finish first. */
+            if(input != EAGAIN || can_present || !p->decode_waiting)
+                return 0;
+            return sfd_audio_stream_preroll(p->stream) ? 0 : ENOBUFS;
         }
         p->started = true;
         p->audio_period_ms = sfd_audio_poll_period_ms(p->stream);
@@ -618,11 +707,11 @@ static int service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t fie
 }
 
 int kosdec_sfd_playback_service(struct kosdec_sfd_playback *p, bool field_valid, uint32_t field_counter) {
-    return sfd_playback_service_clocked(p, field_valid, field_counter, &field_counter);
+    return sfd_playback_service_clocked(p, field_valid, field_counter, &field_counter, NULL);
 }
 
 int sfd_playback_service_clocked(struct kosdec_sfd_playback *p, bool field_valid,
-    uint32_t field_counter, const volatile uint32_t *live_field) {
+    uint32_t field_counter, const volatile uint32_t *live_field, struct sfd_playback_hooks *extra) {
     if(!p)
         return EINVAL;
     if(sfd_present_in_effect(p->present))
@@ -630,7 +719,7 @@ int sfd_playback_service_clocked(struct kosdec_sfd_playback *p, bool field_valid
     if(p->stopping)
         return ECANCELED;
     if(!p->fault && !p->linked && sfd_player_is_linked_program(p->player)) {
-        if(p->audio_disabled)
+        if(p->audio_disabled || p->pair)
             p->fault = ENOTSUP;
         else {
             p->linked = true;
@@ -640,8 +729,12 @@ int sfd_playback_service_clocked(struct kosdec_sfd_playback *p, bool field_valid
     }
     if(!p->fault) {
         (void)kosdec_sfd_present_observe_display_field(p->present, field_valid, field_counter);
-        if(!p->paused && !p->pause_pending) {
-            p->fault = service(p, field_valid, field_counter, live_field);
+        if(p->paused && !p->pause_pending) {
+            int result = kosdec_sfd_audio_stream_poll(p->stream);
+            if(result != EAGAIN)
+                p->fault = result;
+        } else if(!p->pause_pending) {
+            p->fault = service(p, field_valid, field_counter, live_field, extra);
             if(!p->fault && !p->eof)
                 (void)kosdec_sfd_present_note_display_opportunity(p->present);
         }
@@ -722,9 +815,14 @@ int kosdec_sfd_playback_stop(struct kosdec_sfd_playback *p, uint32_t timeout) {
         (void)kosdec_sfd_playback_get_requested_output(p, &p->held_output);
         p->closing_audio = true;
     }
+    if(p->pair) {
+        if(kosdec_sfd_audio_close(p->pair->alternate) != KOSDEC_ADX_JOINT_OK)
+            return EIO;
+        sfd_player_alternate(p->player, 0);
+    }
     if(kosdec_sfd_audio_close(p->audio) != KOSDEC_ADX_JOINT_OK)
         return EIO;
-    p->paused = p->pause_pending = false;
+    p->paused = p->pause_pending = p->draining = false;
     p->stopped = true;
     return 0;
 }

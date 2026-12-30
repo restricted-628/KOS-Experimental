@@ -177,16 +177,19 @@ static void compat_start_threshold(void) {
     }
     CHECK(held && !info(&f).ready_start && !mock_starts && f.player.compat_prefill_frames==1152);
     CHECK(!kosdec_adx_compat_set_frequency(&service,1,2));
-    for(unsigned admitted=0;admitted<40;++admitted) {
+    /* A concurrent producer can be publishing a progress snapshot at any
+       check. Deferred observations do not advance the low-data counter. */
+    for(unsigned admitted=0, attempts=0; admitted<41; ++attempts) {
+        CHECK(attempts<1000);
         now += 1000000;
-        CHECK(!kosdec_adx_compat_exec_title(&service,1,&r) &&
-              r.watchdog_checks==2 && !r.watchdog_deferred);
+        int rc = admitted<40 ? kosdec_adx_compat_exec_title(&service,1,&r) :
+                               kosdec_adx_compat_exec_server(&service,&r);
+        CHECK(!rc && r.watchdog_checks==2 && !(r.watchdog_deferred & ~2u));
+        if(!r.watchdog_deferred) ++admitted;
+        enum kosdec_adx_compat_error error;
+        CHECK(!kosdec_adx_compat_get_error(&service,1,&error));
+        CHECK(error==(admitted<41 ? KOSDEC_ADX_COMPAT_NO_ERROR : KOSDEC_ADX_COMPAT_LOW_DATA));
     }
-    enum kosdec_adx_compat_error error;
-    CHECK(!kosdec_adx_compat_get_error(&service,1,&error) && error==KOSDEC_ADX_COMPAT_NO_ERROR);
-    now += 1000000;
-    CHECK(!kosdec_adx_compat_exec_server(&service,&r));
-    CHECK(!kosdec_adx_compat_get_error(&service,1,&error) && error==KOSDEC_ADX_COMPAT_LOW_DATA);
     CHECK(!kosdec_adx_compat_clear_error(&service,1));
     CHECK(!kosdec_adx_compat_set_frequency(&service,1,120));
     CHECK(!kosdec_adx_compat_exec_server(&service,&r) && !mock_starts);

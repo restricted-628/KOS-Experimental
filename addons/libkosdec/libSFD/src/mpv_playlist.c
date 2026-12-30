@@ -87,8 +87,10 @@ static int inspect(struct entry *entry) {
     unsigned width = header[4] * 16u + (header[5] >> 4);
     unsigned height = (header[5] & 15u) * 256u + header[6];
     unsigned rate = header[7] & 15u;
-    if(width != 320 || height != 240 || (rate != 4 && rate != 5) || (header[11] & 3u))
+    if(width != 320 || height != 240 || !sfd_mpv_rate(rate))
         return ENOTSUP;
+    /* The stream decoder consumes optional quantization matrices, including
+       headers that cross a staging boundary. */
     entry->video_bytes = entry->bytes;
     if(entry->bytes >= sizeof(header) + 2 * sizeof(end) + KOSDEC_SFD_MPV_METADATA_BYTES) {
         error = read_at(entry, entry->bytes - sizeof(tail), tail, sizeof(tail));
@@ -99,6 +101,19 @@ static int inspect(struct entry *entry) {
             error = read_at(entry, entry->video_bytes, tail, sizeof(end) + 4);
             static const uint8_t zero[4];
             if(error || memcmp(tail, end, sizeof(end)) || memcmp(tail + sizeof(end), zero, 4))
+                return error ? error : EBADMSG;
+        }
+    }
+    if(entry->video_bytes == entry->bytes &&
+       entry->bytes >= sizeof(header) + sizeof(end) + SFD_SFV_BYTES) {
+        const size_t suffix = sizeof(SFD_SFV_SUFFIX) - 1;
+        error = read_at(entry, entry->bytes - suffix, tail, suffix);
+        if(error)
+            return error;
+        if(!memcmp(tail, SFD_SFV_SUFFIX, suffix)) {
+            entry->video_bytes -= SFD_SFV_BYTES;
+            error = read_at(entry, entry->video_bytes, tail, sizeof(SFD_SFV_PREFIX));
+            if(error || memcmp(tail, SFD_SFV_PREFIX, sizeof(SFD_SFV_PREFIX)))
                 return error ? error : EBADMSG;
         }
     }

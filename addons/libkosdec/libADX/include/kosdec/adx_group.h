@@ -33,6 +33,11 @@ int kosdec_adx_group_add(struct kosdec_adx_group *, struct kosdec_adx_player *, 
    0 no selected failure, -1 with masks/first_error; bad args leave out unchanged. */
 int kosdec_adx_group_poll(struct kosdec_adx_group *, unsigned budget,
     struct kosdec_adx_group_result *);
+/* Service live output only for all slots between regular passes on the
+   same owner. No START or title dispatch. Temporary device EAGAIN leaves
+   the slot for the next visit. A full pass preserves the budget cursor. */
+int kosdec_adx_group_service_output(struct kosdec_adx_group *,
+    struct kosdec_adx_group_result *);
 /* Checked stop of every member, continuing after failures. Failed members stay
    registered for retry. Successful ones retain sound allocations in their player
    info. Does not remove members, return file loans or retire any providers. */

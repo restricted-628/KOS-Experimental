@@ -19,10 +19,13 @@ AV_FIXTURES ?= $(FIXTURES)
 AV_TAIL_FIXTURES ?= $(AV_FIXTURES)/tail
 ADX_ARCHIVE ?= ../libADX/.build/sh4/libADX.a
 PREFIX ?= $(KOS_BASE)/addons
-# Specialize the repeated motion and reconstruction loops, not the player,
-# demux or floating-point kernels. Respect explicit debug/size profiles.
+# Tune the SH-4 picture loops only. Larger unroll factors grew the code
+# and slowed the 480x336 decode benchmark. Respect explicit build profiles.
 ifeq ($(origin SH_CFLAGS),undefined)
-$(BUILD)/sh4/decoder.o: private SH_CFLAGS := -O3
+# The SH-4 transform requires normal KOS FPU mode. Skip SH4ZAM's
+# per-matrix debug assertions only in this default release object.
+$(BUILD)/sh4/idct.o: private SH_CFLAGS := -O2 -DNDEBUG
+$(BUILD)/sh4/decoder.o: private SH_CFLAGS := -O3 -mbranch-cost=1 -funroll-loops --param=max-unroll-times=2
 endif
 SH_CFLAGS ?= -O2
 HOST_CFLAGS ?= -O2
@@ -32,7 +35,7 @@ NAMES = decoder demux convert idct player title title_workspace present
 SOURCES = $(addprefix src/,$(addsuffix .c,$(NAMES)))
 HEADERS = $(wildcard include/kosdec/*.h src/*.h)
 ADX_HEADERS = $(wildcard $(ADX_ROOT)/include/kosdec/*.h)
-SH_OBJS = $(addprefix $(BUILD)/sh4/,$(addsuffix .o,$(NAMES))) $(BUILD)/sh4/audio.o $(BUILD)/sh4/audio_stream.o $(BUILD)/sh4/playback.o $(BUILD)/sh4/playback_workspace.o $(BUILD)/sh4/player_joint.o $(BUILD)/sh4/player_disc_file.o $(BUILD)/sh4/mpv_playlist.o $(BUILD)/sh4/mpv_playlist_afs.o $(BUILD)/sh4/display_filter.o $(BUILD)/sh4/pvr_scene.o $(BUILD)/sh4/pvr_fx.o $(BUILD)/sh4/pvr_movie.o $(BUILD)/sh4/pvr_alpha.o $(BUILD)/sh4/pvr_playback.o $(BUILD)/sh4/system.o $(BUILD)/sh4/system_playback.o $(BUILD)/sh4/fx.o
+SH_OBJS = $(BUILD)/sh4/queue.o $(addprefix $(BUILD)/sh4/,$(addsuffix .o,$(NAMES))) $(BUILD)/sh4/audio.o $(BUILD)/sh4/audio_stream.o $(BUILD)/sh4/playback.o $(BUILD)/sh4/playback_workspace.o $(BUILD)/sh4/player_joint.o $(BUILD)/sh4/player_disc_file.o $(BUILD)/sh4/mpv_playlist.o $(BUILD)/sh4/mpv_playlist_afs.o $(BUILD)/sh4/display_filter.o $(BUILD)/sh4/pvr_scene.o $(BUILD)/sh4/pvr_fx.o $(BUILD)/sh4/pvr_movie.o $(BUILD)/sh4/pvr_alpha.o $(BUILD)/sh4/pvr_playback.o $(BUILD)/sh4/system.o $(BUILD)/sh4/system_playback.o $(BUILD)/sh4/fx.o
 HOST_FLAGS = $(HOST_CFLAGS) $(STRICT) $(INCLUDES) -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD
 SHZ_SOURCE = $(SHZ_ROOT)/source/sw/shz_xmtrx_sw.c
 CAPTURE_HOLD_MS ?= 0
@@ -207,3 +210,20 @@ clean:
 FORCE:
 
 -include $(SH_OBJS:.o=.d)
+
+.PHONY: queue-test
+queue-test: $(BUILD)/host/shz.o
+	$(HOST_CC) $(HOST_FLAGS) -Itests/system_include tests/queue.c src/queue.c src/convert.c \
+	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/queue-test
+	$(abspath $(BUILD))/host/queue-test
+
+.PHONY: decode-bench-elf decode-bench-qvga decode-bench-640x448 decode-bench-640x480
+decode-bench-elf: $(BUILD)/sh4/decode-bench.elf
+decode-bench-qvga: $(BUILD)/sh4/decode-bench-qvga.elf
+decode-bench-640x448: $(BUILD)/sh4/decode-bench-640x448.elf
+decode-bench-640x480: $(BUILD)/sh4/decode-bench-640x480.elf
+$(BUILD)/sh4/decode-bench-640x448.elf: bench_flags = -DSFD_640X448
+$(BUILD)/sh4/decode-bench-640x480.elf: bench_flags = -DSFD_640X480
+$(BUILD)/sh4/decode-bench-qvga.elf: bench_flags = -DSFD_QVGA
+$(addprefix $(BUILD)/sh4/,decode-bench.elf decode-bench-qvga.elf decode-bench-640x448.elf decode-bench-640x480.elf): tests/decode_bench.c $(BUILD)/sh4/libSFD.a
+	$(SH_CC) $(SH_CFLAGS) $(STRICT) $(INCLUDES) $(bench_flags) $^ -o $@

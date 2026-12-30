@@ -1,5 +1,15 @@
 # libADX
 
+For cutscene transitions, background music and voice playback, see the
+[shared audio example](../README.md#cutscenes-music-and-dialogue).
+On a shared worker an ordinary ADX stream can advance up to eight 32-frame
+groups per turn while input is buffered. A 44.1 kHz stream needs six groups
+to cover the duration of one 96-sample voice granule at 22.05 kHz. Each
+turn allows at most one provider read. A filter, linked stream, pending
+rewind, pause or full PCM ring stops batching. Private workers and phased
+compatibility playback keep their original step budgets.
+
+
 This is an independently written, incremental float ADX decoder. It accepts
 encoding 3, unencrypted versions 3, 4 and 5, 18-byte channel blocks, 4-bit residuals, mono/stereo
 at integer rates 1..48000 Hz with integer cutoff 0..floor(rate/2), a 26..65539-byte header (38-byte minimum for version 4),
@@ -588,6 +598,14 @@ these calls with `EDEADLK` before changing state. Retry on the owner thread.
 Phased compatibility playback uses the owner thread instead. Leave the
 worker unbound and call `kosdec_adx_compat_exec_vsync` from the owner for
 each delivered VSync tick, outside interrupt context.
+
+For [automatic service](../README.md#automatic-service), use
+`kosdec_adx_auto_compat` with a compatibility collection. Only real field
+visits call `kosdec_adx_compat_exec_vsync`. Optional timer visits run
+`kosdec_adx_compat_exec_server` including its phase callbacks. With native
+players use `kosdec_adx_auto_group` and optionally supply
+`kosdec_adx_auto_ticks` and the service address to the VSync clock setup
+before starting playback. The tick counter resets on service teardown.
 
 Lend an initialized unpaused stream or started sequence, PCM ring, callback
 scratch and aligned producer stack. The configuration and sizes are explicit:

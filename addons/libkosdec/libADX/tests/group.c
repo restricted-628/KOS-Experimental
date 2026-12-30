@@ -15,6 +15,10 @@ int kosdec_adx_player_poll(struct kosdec_adx_player *p) {
     unsigned i=(unsigned)(p-players);CHECK(i<32);++polls[i];
     if(bad_poll&(UINT32_C(1)<<i)) { errno=EIO;return -1; }return 0;
 }
+int kosdec_adx_player_service_output(struct kosdec_adx_player *p) {
+    errno = p == players ? EAGAIN : EIO;
+    return -1;
+}
 int kosdec_adx_player_stop(struct kosdec_adx_player *p,uint32_t timeout) {
     unsigned i=(unsigned)(p-players);CHECK(i<32 && timeout==77);++stops[i];
     if(bad_stop&(UINT32_C(1)<<i)) { errno=EBUSY;return -1; }
@@ -44,6 +48,9 @@ int main(void) {
         }
         for(unsigned i=0;i<capacity;++i) CHECK(polls[i]==1);
         uint32_t mask=UINT32_MAX>>(32-capacity);
+        CHECK(kosdec_adx_group_service_output(&group,&result)==(capacity==1 ? 0 : -1));
+        CHECK(result.visited==mask && result.failed==(mask & ~UINT32_C(1)));
+        CHECK(result.first_error==(capacity==1 ? 0 : EIO));
         bad_stop=UINT32_C(1)<<(capacity-1);
         CHECK(kosdec_adx_group_stop_all(&group,77,&result)<0 && errno==EBUSY);
         CHECK(result.visited==mask && result.failed==bad_stop);

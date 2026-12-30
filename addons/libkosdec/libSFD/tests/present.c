@@ -190,7 +190,76 @@ static void check_vsync(void *storage, size_t bytes) {
         assert(kosdec_sfd_present_pull(p, &out) == KOSDEC_SFD_PRESENT_FRAME);
         assert(out.index == 23 && out.timing.has_pts && out.timing.pts == 0);
         assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
+
+        /* Three hours of field observations. Compare each minute's first
+           eligible field to a rational deadline, across both counter wraps. */
+        p = kosdec_sfd_present_init(storage, bytes, 2);
+        uint32_t start = UINT32_MAX - 1000;
+        uint64_t origin = PTS_WRAP - 90000;
+        assert(p && kosdec_sfd_present_bind_vsync(p, origin, cases[i].cadence, start));
+        uint32_t elapsed = 0;
+        for(unsigned minute = 1; minute <= 180; ++minute) {
+            uint64_t seconds = minute * 60u;
+            uint64_t den = cases[i].frequency_den;
+            uint64_t due = (seconds * cases[i].frequency_num + den - 1) / den;
+            struct kosdec_sfd_mpeg_frame picture = input;
+            picture.timing.pts = (origin + seconds * 90000) % PTS_WRAP;
+            assert(kosdec_sfd_present_stage(p, &picture) == KOSDEC_SFD_PRESENT_OK);
+            while(elapsed + 1 < due) {
+                ++elapsed;
+                assert(kosdec_sfd_present_observe_vsync(p, true, start + elapsed));
+            }
+            assert(kosdec_sfd_present_pull(p, &out) == KOSDEC_SFD_PRESENT_EARLY);
+            ++elapsed;
+            assert(kosdec_sfd_present_observe_vsync(p, true, start + elapsed));
+            assert(kosdec_sfd_present_get_time(p, &count, &scale));
+            assert(count == due * den && scale == cases[i].frequency_num);
+            assert(kosdec_sfd_present_pull(p, &out) == KOSDEC_SFD_PRESENT_FRAME);
+            assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
+        }
     }
+    puts("SFD CADENCE PASS three simulated hours each of NTSC, PAL and VGA with exact minute deadlines");
+}
+
+static void check_audio_lookahead(void *storage, size_t bytes) {
+    struct kosdec_sfd_present *p = kosdec_sfd_present_init(storage, bytes, 2);
+    uint8_t pixels[KOSDEC_SFD_MPEG_FRAME_BYTES] = {0};
+    struct kosdec_sfd_mpeg_frame frame = {
+        .y = pixels, .cb = pixels + Y_BYTES, .cr = pixels + Y_BYTES + CHROMA_BYTES,
+        .timing = {.has_pts = true, .pts = 9000}
+    };
+    assert(p && kosdec_sfd_present_stage(p, &frame) == KOSDEC_SFD_PRESENT_OK);
+    assert(kosdec_sfd_present_bind_audio(p, 0, 32000));
+    assert(sfd_present_pull_ahead(p, &frame, 256) == KOSDEC_SFD_PRESENT_NO_CLOCK);
+    assert(kosdec_sfd_present_observe(p, true, 2944));
+    assert(kosdec_sfd_present_pull(p, &frame) == KOSDEC_SFD_PRESENT_EARLY);
+    assert(sfd_present_pull_ahead(p, &frame, 255) == KOSDEC_SFD_PRESENT_EARLY);
+    kosdec_sfd_present_pause(p, true);
+    assert(sfd_present_pull_ahead(p, &frame, 256) == KOSDEC_SFD_PRESENT_PAUSED);
+    kosdec_sfd_present_pause(p, false);
+    assert(kosdec_sfd_present_observe(p, true, 2944));
+    assert(sfd_present_pull_ahead(p, &frame, 256) == KOSDEC_SFD_PRESENT_FRAME);
+    uint64_t frames;
+    uint32_t hz;
+    assert(kosdec_sfd_present_get_time(p, &frames, &hz) && frames == 2944 && hz == 32000);
+    uint64_t due;
+    assert(sfd_present_queue_clock(p, &due) == 2944 && due == 3200);
+    assert(frame.timing.pts == 9000 && kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
+    assert(sfd_present_queue_clock(p, &due) == 2944 && due == 0);
+
+    /* 91 ticks across a PTS wrap require 33 samples, rounded up. */
+    p = kosdec_sfd_present_init(storage, bytes, 2);
+    frame.timing.pts = 46;
+    frame.y = pixels;
+    frame.cb = pixels + Y_BYTES;
+    frame.cr = pixels + Y_BYTES + CHROMA_BYTES;
+    assert(p && kosdec_sfd_present_stage(p, &frame) == KOSDEC_SFD_PRESENT_OK);
+    assert(kosdec_sfd_present_bind_audio(p, PTS_WRAP - 45, 32000));
+    assert(kosdec_sfd_present_observe(p, true, 0));
+    assert(sfd_present_pull_ahead(p, &frame, 32) == KOSDEC_SFD_PRESENT_EARLY);
+    assert(sfd_present_pull_ahead(p, &frame, 33) == KOSDEC_SFD_PRESENT_FRAME);
+    assert(sfd_present_queue_clock(p, &due) == 0 && due == 33);
+    assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
 }
 
 static void check_audio_tail(void *storage, size_t bytes) {
@@ -207,6 +276,7 @@ static void check_audio_tail(void *storage, size_t bytes) {
     assert(!kosdec_sfd_present_end_audio(p, 1001, KOSDEC_SFD_VSYNC_NTSC, UINT32_MAX));
     assert(kosdec_sfd_present_end_audio(p, 1000, KOSDEC_SFD_VSYNC_NTSC, UINT32_MAX));
     assert(!kosdec_sfd_present_observe(p, true, 2471));
+    assert(sfd_present_pull_ahead(p, &frame, 4096) == KOSDEC_SFD_PRESENT_EARLY);
     assert(kosdec_sfd_present_pull(p, &frame) == KOSDEC_SFD_PRESENT_EARLY);
     assert(kosdec_sfd_present_observe_vsync(p, true, 0));
     assert(kosdec_sfd_present_pull(p, &frame) == KOSDEC_SFD_PRESENT_EARLY);
@@ -217,6 +287,7 @@ static void check_audio_tail(void *storage, size_t bytes) {
     assert(kosdec_sfd_present_pull(p, &frame) == KOSDEC_SFD_PRESENT_NO_CLOCK);
     assert(kosdec_sfd_present_observe_vsync(p, true, 8));
     assert(kosdec_sfd_present_pull(p, &frame) == KOSDEC_SFD_PRESENT_EARLY);
+    assert(sfd_present_queue_clock(p, NULL) == 1735);
     /* Two credited NTSC fields yield floor(2 * 735.735) = 1471. */
     bool updated;
     assert(kosdec_sfd_present_vsync_pass(&p, 1, true, 9, NULL, &updated) && updated);
@@ -578,6 +649,7 @@ int main(void) {
     check_long_deadline(storage, bytes);
     check_immediate(storage, bytes);
     check_vsync(storage, bytes);
+    check_audio_lookahead(storage, bytes);
     check_audio_tail(storage, bytes);
     check_vsync_pass(storage, bytes);
     check_live_sync(storage, bytes);

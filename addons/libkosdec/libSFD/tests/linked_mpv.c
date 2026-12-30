@@ -202,6 +202,26 @@ int main(int argc, char **argv) {
     footer[FOOTER_BYTES - 2] ^= 1;
     check_bad_tail(&p, input, bytes + FOOTER_BYTES, KOSDEC_SFD_MPEG_STREAM_INVALID);
 
+    /* Short SFV metadata can cross both the ring and the next file. */
+    enum { SHORT_BYTES = 432 };
+    memset(footer, 0, SHORT_BYTES);
+    memcpy(footer, "SFV\0    1b0", 12);
+    memcpy(footer + SHORT_BYTES - 16, "1b0\0        \0\0\1\xb7", 16);
+    assert(kosdec_adx_joint_ring_init(&joint, ring, sizeof(ring), 0) == KOSDEC_ADX_JOINT_OK);
+    assert(kosdec_sfd_player_start_linked_mpv_joint(p.player, &joint) == KOSDEC_SFD_PLAYER_OK);
+    p.shown = 0;
+    feed(&p, &joint, input, bytes + 1);
+    feed(&p, &joint, footer + 1, SHORT_BYTES - 1);
+    feed(&p, &joint, second, bytes);
+    assert(kosdec_adx_joint_finish(&joint) == KOSDEC_ADX_JOINT_OK);
+    assert(drain(&p) == KOSDEC_SFD_PLAYER_DONE && p.shown == 2 * PICTURES);
+    assert(kosdec_adx_joint_close(&joint) == KOSDEC_ADX_JOINT_OK);
+    assert(kosdec_sfd_player_stop(p.player) == KOSDEC_SFD_PLAYER_OK);
+    check_bad_tail(&p, input, bytes + SHORT_BYTES - 1, KOSDEC_SFD_MPEG_STREAM_TRUNCATED);
+    footer[SHORT_BYTES - 1] ^= 1;
+    check_bad_tail(&p, input, bytes + SHORT_BYTES, KOSDEC_SFD_MPEG_STREAM_INVALID);
+    puts("SFD LINKED MPV SFV PASS fragmented, short and corrupt trailers");
+
     /* No footer: an early stop after A returns the entire unread B. */
     memmove(footer, second, bytes);
     assert(kosdec_adx_joint_memory_init(&joint, input, 2 * bytes) == KOSDEC_ADX_JOINT_OK);

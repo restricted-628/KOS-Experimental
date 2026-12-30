@@ -30,3 +30,35 @@ tools-test:
 	$(MAKE) -C tools test
 tools-sanitize:
 	$(MAKE) -C tools sanitize
+
+# Opt-in audio and movie bundle. Match headers and archives in one build.
+SH_CC ?= kos-cc
+AHX_SYNTH ?= fipr
+media_root = $(if $(BUILD),$(abspath $(BUILD)),$(CURDIR)/.build/media)
+.PHONY: media media-install media-test media-example
+media media-install:
+	$(MAKE) -C libADX $(media_goal) BUILD="$(media_root)/adx"
+	$(MAKE) -C libAHX $(media_goal) BUILD="$(media_root)/ahx"
+	$(MAKE) -C libSFD $(media_goal) BUILD="$(media_root)/sfd"
+media-test:
+	$(MAKE) -C libAHX test player-test BUILD="$(media_root)/ahx"
+	$(MAKE) -C libADX test BUILD="$(media_root)/adx"
+	$(MAKE) -C libSFD test system-test queue-test $(if $(AV_FIXTURES),playback-test managed-playback-test) BUILD="$(media_root)/sfd"
+.PHONY: media-stress
+media-stress: media_flags = -DMEDIA_STRESS=1
+media-example media-stress: media
+	$(SH_CC) -std=gnu17 -Wall -Wextra -Werror $(media_flags) -IlibADX/include -IlibAHX/include -IlibSFD/include \
+	    libSFD/tests/media_group.c "$(media_root)/sfd/sh4/libSFD.a" \
+	    "$(media_root)/ahx/$(AHX_SYNTH)/sh4/libAHX.a" "$(media_root)/adx/sh4/libADX.a" \
+	    -o "$(media_root)/$(if $(filter media-stress,$@),media-stress,media-group).elf"
+
+.PHONY: media-queue media-single media-qvga media-640x448 media-640x480
+SFD_VBLANK_LEAD ?= 0
+media-640x448: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_640X448
+media-640x480: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_640X480
+media-qvga: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_QVGA
+media-single: queue_flags = -DSFD_SINGLE_MOVIE
+media-queue media-single media-qvga media-640x448 media-640x480: media
+	$(SH_CC) $(queue_flags) -DSFD_VBLANK_LEAD=$(SFD_VBLANK_LEAD) -O2 -std=gnu17 -Wall -Wextra -Werror -IlibADX/include -IlibSFD/include \
+	    libSFD/examples/video/queue.c "$(media_root)/sfd/sh4/libSFD.a" \
+	    "$(media_root)/adx/sh4/libADX.a" -o "$(media_root)/$@.elf"

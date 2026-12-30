@@ -84,6 +84,16 @@ enum kosdec_sfd_player_result kosdec_sfd_system_service_player(struct kosdec_sfd
 int kosdec_sfd_system_service_playback(struct kosdec_sfd_system *system,
     struct kosdec_sfd_playback *playback);
 
+/* Same movie pass with an additional ordinary-owner audio service. The
+   first call (output_only=false) runs before the field snapshot. During
+   picture decode, output-only visits are limited to one per interval_ms.
+   Borrow context only for this call. Never reenter this system or touch
+   the movie from the service. Its errors belong to the audio owner. */
+typedef void (*kosdec_sfd_audio_visit_fn)(void *context, bool output_only);
+int kosdec_sfd_system_service_interleaved(struct kosdec_sfd_system *system,
+    struct kosdec_sfd_playback *playback, kosdec_sfd_audio_visit_fn visit,
+    void *context, uint32_t interval_ms);
+
 /* Call on the serialized owner during bounded presentation waits. Service
    buffered ADX and an active output lease on a new field or a shorter
    timer deadline, without reading input or advancing video or display fields.

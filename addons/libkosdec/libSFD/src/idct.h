@@ -4,6 +4,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __sh__
+/* The _low variants require coefficients outside the first ten zigzag
+   positions to be zero. Input remains an 8x8 array in natural order. */
+/* Write an intra block with saturation. Subtract 0 or 16 after
+   rounding. Same alignment and XMTRX contract as idct_add. */
+void kosdec_sfd_private_idct_put_low(const float *coeff, uint8_t *dst, unsigned stride, int bias);
+void kosdec_sfd_private_idct_put(const float *coeff, uint8_t *dst, unsigned stride, int bias);
+/* Add one block to an 8x8 byte prediction with saturation.
+   Byte alignment is sufficient for dst. Preserves the caller's XMTRX. */
+void kosdec_sfd_private_idct_add_low(const float *coeff, uint8_t *dst, unsigned stride);
+void kosdec_sfd_private_idct_add(const float *coeff, uint8_t *dst, unsigned stride);
+#endif
+
 /* Natural integral coefficients [-2048,2047], at most six 8x8 blocks.
    Disjoint element-aligned buffers. No scaling, level shift or pixel clamp.
    Normal KOS FPU profile only. Synchronous; preserves caller XMTRX. */

@@ -9,7 +9,13 @@ HEADERS = ../libADX/include/kosdec/adx.h ../libADX/src/adx_math.h ../libADX/src/
 FLAGS = $(STRICT) -I../libADX/include -isystem $(SHZ_INCLUDE) -DMEDIA_ADX_MATH_HOST_TEST
 
 .PHONY: all test sanitize clean
-all: $(BUILD)/adxcheck
+all: $(BUILD)/adxcheck $(BUILD)/sfdrate
+SFD_SOURCES = sfdrate.c ../libSFD/src/demux.c
+SFD_HEADERS = ../libSFD/include/kosdec/sfd.h ../libSFD/src/demux_internal.h
+$(BUILD)/sfdrate: $(SFD_SOURCES) $(SFD_HEADERS) Makefile
+	mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) $(STRICT) -I../libSFD/include $(SFD_SOURCES) -o $@
+
 $(BUILD)/adxcheck: $(SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) $(FLAGS) $(SOURCES) -lm -o $@

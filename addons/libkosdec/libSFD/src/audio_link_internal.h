@@ -4,15 +4,37 @@
 #include <kosdec/sfd_audio_stream.h>
 
 struct kosdec_sfd_playback;
+struct sfd_audio_pair {
+    struct kosdec_sfd_audio *alternate;
+    int16_t *pcm;
+    int16_t group[2][64];
+    unsigned frames[2];
+    uint8_t primary_id, alternate_id;
+    bool ended[2], waiting[2], select_alternate;
+};
+void sfd_stream_pair(struct kosdec_sfd_audio_stream *, struct sfd_audio_pair *);
+void sfd_playback_pair(struct kosdec_sfd_playback *, struct sfd_audio_pair *);
+struct sfd_playback_hooks {
+    void (*visit)(void *, bool);
+    void *context;
+    uint32_t interval_ms, last_ms;
+    /* Internal queue publication only. Never run a renderer or a second
+       playback turn from a picture reconstruction checkpoint. */
+    void (*sample)(void *, uint64_t);
+};
+struct kosdec_sfd_system;
+int sfd_system_service_queued(struct kosdec_sfd_system *, struct kosdec_sfd_playback *,
+    void (*sample)(void *, uint64_t), void *context);
 /* One ADX group carries up to 32 source frames per channel. */
 enum { SFD_AUDIO_CHECK_GROUPS = 32 };
 int sfd_playback_service_clocked(struct kosdec_sfd_playback *playback,
-    bool valid, uint32_t field, const volatile uint32_t *live_field);
+    bool valid, uint32_t field, const volatile uint32_t *live_field, struct sfd_playback_hooks *extra);
 int sfd_playback_audio_due(struct kosdec_sfd_playback *playback, uint32_t field);
 
 int sfd_audio_next_record(struct kosdec_sfd_audio *audio);
 bool sfd_audio_first_pts(const struct kosdec_sfd_audio *audio, uint64_t *pts);
 uint32_t sfd_audio_poll_period_ms(const struct kosdec_sfd_audio_stream *stream);
+bool sfd_audio_stream_preroll(struct kosdec_sfd_audio_stream *stream);
 bool sfd_audio_refill_pending(const struct kosdec_sfd_audio_stream *s);
 void sfd_audio_stream_link(struct kosdec_sfd_audio_stream *stream, bool read_ahead);
 void sfd_audio_stream_link_finish(struct kosdec_sfd_audio_stream *stream);

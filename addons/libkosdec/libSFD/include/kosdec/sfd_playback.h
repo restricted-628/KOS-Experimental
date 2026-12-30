@@ -16,6 +16,10 @@ struct kosdec_sfd_playback_config {
     size_t audio_coded_bytes, pcm_frames;
     uint32_t ring_frames;
     enum kosdec_sfd_vsync_cadence cadence;
+    /* Optional second C0..DF stream for a single multiplexed program.
+       Match source rate, channel count and first PTS. Reserve enough coded
+       bytes per stream to cover the mux interleave. Zero keeps one reader. */
+    uint8_t alternate_audio_id;
 };
 
 struct kosdec_sfd_playback_parts {
@@ -64,7 +68,8 @@ struct kosdec_sfd_playback *kosdec_sfd_playback_init(void *workspace, size_t byt
    stream and presenter. Carry the last volume request. Before the new
    ADX header is known, pan readback still shows the prior title's values.
    Header discovery establishes the defaults for the new channel count.
-   Binding performs no device work. The caller supplies fresh resources. */
+   Binding performs no device work. This low-level bind selects one
+   track. For another paired title, initialize a fresh measured workspace. */
 bool kosdec_sfd_playback_restart(struct kosdec_sfd_playback *playback,
     struct kosdec_sfd_player *player, struct kosdec_sfd_audio *audio,
     struct kosdec_sfd_audio_stream *stream, struct kosdec_sfd_present *present,
@@ -115,11 +120,19 @@ bool kosdec_sfd_playback_request_pan(struct kosdec_sfd_playback *playback,
 bool kosdec_sfd_playback_get_requested_output(const struct kosdec_sfd_playback *playback,
     struct kosdec_sfd_audio_output *out);
 
-/* Hold or resume an active Flycast-pause title on the audio clock.
-   The first hold freezes device playback and title service at the same
-   source boundary. Repeating the hold is idempotent. EAGAIN allows
-   ordinary service before retrying. ETIMEDOUT leaves a pending cut:
-   retry the same hold or checked stop. Resume starts at the first
+/* Select one of the two configured languages on the playback owner.
+   Both readers stay synchronized. The next unstaged device fill uses the
+   new track. Already submitted samples play out. The shorter track ends
+   in silence. No seek, clock reset or second output lease. */
+int kosdec_sfd_playback_select_audio(struct kosdec_sfd_playback *, uint8_t stream_id);
+
+/* Hold or resume an active title on the audio clock. For retained output,
+   request a hold before the final ring is sealed. Continue servicing and
+   retry on EAGAIN until submitted sound drains. Keep servicing during a
+   hold to maintain the silent device ring. Resume can cancel a pending
+   drain. The optional emulator cut profile freezes the device at a
+   common source boundary. For this profile ETIMEDOUT leaves a pending
+   cut. Retry the same hold or checked stop. Resume starts at the first
    unread source frame. Returns a positive errno on failure. */
 int kosdec_sfd_playback_set_paused(struct kosdec_sfd_playback *playback,
     bool paused, uint32_t timeout_ms);

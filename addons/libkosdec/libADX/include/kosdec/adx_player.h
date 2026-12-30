@@ -255,6 +255,15 @@ int kosdec_adx_player_init_au(struct kosdec_adx_player *, struct kosdec_adx_au *
    while bound; source completion remains distinct from audible completion. */
 int kosdec_adx_player_init_aiff(struct kosdec_adx_player *, struct kosdec_adx_aiff *,
                               const struct kosdec_adx_player_config *);
+/* Finite mono voice on the normal worker, PCM and sound lifecycle. Use
+   kosdec/ahx_player.h for AHX. A shared worker requires a nonblocking
+   provider. Retain the source through successful stop or release_source.
+   Compatibility phases and compressed-byte progress are unavailable. */
+int kosdec_adx_player_init_voice(struct kosdec_adx_player *,
+    const struct kosdec_adx_voice *, const struct kosdec_adx_player_config *);
+int kosdec_adx_player_bind_voice(struct kosdec_adx_player *,
+    const struct kosdec_adx_voice *);
+
 /* SPSD mono/stereo PCM16; same source lifetime and output rules. */
 int kosdec_adx_player_init_spsd(struct kosdec_adx_player *, struct kosdec_adx_spsd *,
                               const struct kosdec_adx_player_config *);

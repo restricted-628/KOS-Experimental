@@ -23,10 +23,12 @@
 
 struct kosdec_sfd_audio_stream {
     struct kosdec_sfd_audio *audio;
+    struct sfd_audio_pair *pair;
+    bool hold, start_silent;
     struct kosdec_sfd_present *present;
     snd_retained_pcm_t *device;
     int16_t *pcm;
-    size_t capacity, head, copied;
+    size_t capacity, head, copied, staged_starvation;
     uint64_t discarded_before_submit;
     uint32_t ring, session, sample_rate;
     uint64_t epoch, gain_request, pan_request, first_pts;
@@ -154,6 +156,38 @@ int sfd_audio_stream_next_record(struct kosdec_sfd_audio_stream *s, uint64_t *an
     return 0;
 }
 
+void sfd_stream_pair(struct kosdec_sfd_audio_stream *s, struct sfd_audio_pair *pair) {
+    s->pair = pair;
+}
+
+/* Decode one group per language. A completed group remains borrowed here
+   while its partner waits for another PES. Both FIFOs share one cursor. */
+static struct kosdec_adx_joint_read_result read_pair(struct kosdec_sfd_audio_stream *s) {
+    struct sfd_audio_pair *pair = s->pair;
+    bool wait = false, progress = false;
+    for(unsigned i = 0; i < 2; ++i) {
+        if(pair->frames[i] || pair->ended[i])
+            continue;
+        struct kosdec_adx_joint_read_result r = kosdec_sfd_audio_read(
+            i ? pair->alternate : s->audio, pair->group[i], ADX_GROUP_FRAMES);
+        if(r.joint_status != KOSDEC_ADX_JOINT_OK || r.status > KOSDEC_ADX_DONE)
+            return r;
+        pair->frames[i] = r.frames;
+        pair->ended[i] = r.status == KOSDEC_ADX_DONE;
+        pair->waiting[i] = !r.frames && r.status == KOSDEC_ADX_NEED_INPUT;
+        wait |= !r.frames && !pair->ended[i];
+        progress |= r.status == KOSDEC_ADX_MORE;
+    }
+    if(wait)
+        return (struct kosdec_adx_joint_read_result){
+            .status = progress ? KOSDEC_ADX_MORE : KOSDEC_ADX_NEED_INPUT
+        };
+    size_t n = pair->frames[0] > pair->frames[1] ? pair->frames[0] : pair->frames[1];
+    return (struct kosdec_adx_joint_read_result){
+        .frames = n, .status = pair->ended[0] && pair->ended[1] ? KOSDEC_ADX_DONE : KOSDEC_ADX_MORE
+    };
+}
+
 int kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
     if(!s)
         return EINVAL;
@@ -167,7 +201,9 @@ int kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
         return EAGAIN;
 
     int16_t group[2 * ADX_GROUP_FRAMES];
-    struct kosdec_adx_joint_read_result r = kosdec_sfd_audio_read(s->audio, group, ADX_GROUP_FRAMES);
+    struct sfd_audio_pair *pair = s->pair;
+    struct kosdec_adx_joint_read_result r = pair ? read_pair(s) :
+        kosdec_sfd_audio_read(s->audio, group, ADX_GROUP_FRAMES);
     if(r.joint_status != KOSDEC_ADX_JOINT_OK)
         return fail(s, EIO);
     if(r.status > KOSDEC_ADX_DONE)
@@ -187,6 +223,13 @@ int kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
             s->has_first_pts = info.has_first_pts;
             s->first_pts = info.first_pts;
         }
+        if(pair) {
+            struct kosdec_sfd_audio_info alt;
+            if(kosdec_sfd_audio_get_info(pair->alternate, &alt) != KOSDEC_ADX_DONE ||
+               alt.adx.channels != s->channels || alt.adx.sample_rate != s->sample_rate ||
+               !alt.has_first_pts || alt.first_pts != s->first_pts)
+                return fail(s, ENOTSUP);
+        }
         s->record_format_checked = true;
     }
     if(r.frames) {
@@ -198,8 +241,18 @@ int kosdec_sfd_audio_stream_decode(struct kosdec_sfd_audio_stream *s) {
         if(first > r.frames)
             first = r.frames;
         size_t stride = s->channels;
-        memcpy(s->pcm + tail * stride, group, first * stride * sizeof(*group));
-        memcpy(s->pcm, group + first * stride, (r.frames - first) * stride * sizeof(*group));
+        for(unsigned i = 0; i < (pair ? 2u : 1u); ++i) {
+            int16_t *src = pair ? pair->group[i] : group;
+            int16_t *dst = i ? pair->pcm : s->pcm;
+            if(pair) {
+                size_t have = pair->frames[i];
+                if(have < r.frames)
+                    memset(src + have * stride, 0, (r.frames - have) * stride * sizeof(*src));
+                pair->frames[i] = 0;
+            }
+            memcpy(dst + tail * stride, src, first * stride * sizeof(*src));
+            memcpy(dst, src + first * stride, (r.frames - first) * stride * sizeof(*src));
+        }
         s->status.queued_frames += r.frames;
     }
     s->status.codec_end = r.status == KOSDEC_ADX_DONE;
@@ -213,8 +266,9 @@ static void copy_fifo(const struct kosdec_sfd_audio_stream *s, int16_t *pcm,
     if(first > frames)
         first = frames;
     const size_t stride = s->channels;
-    memcpy(pcm, s->pcm + head * stride, first * stride * sizeof(*pcm));
-    memcpy(pcm + first * stride, s->pcm, (frames - first) * stride * sizeof(*pcm));
+    const int16_t *src = s->pair && s->pair->select_alternate ? s->pair->pcm : s->pcm;
+    memcpy(pcm, src + head * stride, first * stride * sizeof(*pcm));
+    memcpy(pcm + first * stride, src, (frames - first) * stride * sizeof(*pcm));
 }
 
 static void consume_fifo(struct kosdec_sfd_audio_stream *s, size_t frames) {
@@ -226,6 +280,11 @@ static void consume_fifo(struct kosdec_sfd_audio_stream *s, size_t frames) {
 static int fill(void *context, int16_t *pcm, uint32_t frames,
     snd_retained_pcm_span_t *spans, unsigned capacity) {
     struct kosdec_sfd_audio_stream *s = context;
+    if((s->hold || s->start_silent) && capacity) {
+        s->start_silent = false;
+        spans[0] = (snd_retained_pcm_span_t){.frames = frames, .kind = SND_RETAINED_PCM_PAUSE_SILENCE};
+        return 1;
+    }
     size_t real = s->status.queued_frames - s->copied;
     if(real > frames)
         real = frames;
@@ -244,6 +303,8 @@ static int fill(void *context, int16_t *pcm, uint32_t frames,
         };
         s->copied += real;
     }
+    if(real < frames && !final_audio(s))
+        s->staged_starvation += frames - real;
     if(real < frames)
         spans[n++] = (snd_retained_pcm_span_t) {
             .frames = frames - real, .kind = final_audio(s)
@@ -253,6 +314,8 @@ static int fill(void *context, int16_t *pcm, uint32_t frames,
 }
 
 static int commit_fill(struct kosdec_sfd_audio_stream *s) {
+    s->status.starved_frames += s->staged_starvation;
+    s->staged_starvation = 0;
     consume_fifo(s, s->copied);
     s->copied = 0;
     if(!s->sealed && final_audio(s) && !s->status.queued_frames) {
@@ -273,18 +336,18 @@ static int observe(struct kosdec_sfd_audio_stream *s, const snd_retained_pcm_sna
         invalidate_clock(s);
         return EAGAIN;
     }
-    if(clock->source_frames < s->status.source_frames ||
+    if(clock->source_frames < s->status.source_frames - s->discarded_before_submit ||
        clock->source_frames > s->status.committed_frames ||
        clock->source_frames != clock->next_source_frame ||
        clock->generation != (s->sealed || s->status.committed_frames ? SOURCE_GENERATION : 0) ||
        (clock->source_output_end && (!s->sealed || clock->source_frames != s->status.committed_frames)))
         return fail(s, EPROTO);
 
-    s->status.source_frames = clock->source_frames;
+    s->status.source_frames = clock->source_frames + s->discarded_before_submit;
     s->status.source_output_end = clock->source_output_end;
     s->status.clock_valid = true;
     if(s->present)
-        (void)kosdec_sfd_present_observe(s->present, true, clock->source_frames);
+        (void)kosdec_sfd_present_observe(s->present, true, s->status.source_frames);
     return 0;
 }
 
@@ -297,7 +360,7 @@ int kosdec_sfd_audio_stream_enable_gain(struct kosdec_sfd_audio_stream *s) {
     if(s->history)
         return ENOTSUP;
 #endif
-    if(s->ring != 20480 && (s->ring != 8192 || s->channels > 1))
+    if(s->ring != 20480 && (s->ring != 8192 || (s->channels > 1 && s->sample_rate != 32000)))
         return ENOTSUP;
     s->gain_enabled = true;
     return 0;
@@ -369,7 +432,7 @@ int kosdec_sfd_audio_stream_enable_pan(struct kosdec_sfd_audio_stream *s) {
     if(s->history)
         return ENOTSUP;
 #endif
-    if(s->ring != 20480 && (s->ring != 8192 || s->channels > 1))
+    if(s->ring != 20480 && (s->ring != 8192 || (s->channels > 1 && s->sample_rate != 32000)))
         return ENOTSUP;
     s->pan_enabled = true;
     return 0;
@@ -494,7 +557,7 @@ static int ordinary_status(struct kosdec_sfd_audio_stream *s, uint64_t *local) {
 }
 
 static int ordinary_start(struct kosdec_sfd_audio_stream *s) {
-    if(s->sample_rate != 44100)
+    if(s->sample_rate != 44100 && s->sample_rate != 32000)
         return fail(s, ENOTSUP);
     snd_stream_config_t config;
     if(snd_stream_config_init(&config) < 0)
@@ -639,9 +702,20 @@ int kosdec_sfd_audio_stream_enable_flycast_pause(struct kosdec_sfd_audio_stream 
 int sfd_audio_stream_pause(struct kosdec_sfd_audio_stream *s, bool paused, uint32_t timeout,
     int *fault) {
     *fault = 0;
-#ifdef MEDIA_SFD_FLYCAST_PAUSE
     if(!timeout)
         return EINVAL;
+    if(s->device && s->started && !s->stopping) {
+        if(!paused) {
+            s->hold = false;
+            return 0;
+        }
+        if(s->sealed && !s->hold)
+            return ENOTSUP;
+        s->hold = true;
+        return s->status.clock_valid && !s->copied &&
+            s->status.source_frames - s->discarded_before_submit == s->status.committed_frames ? 0 : EAGAIN;
+    }
+#ifdef MEDIA_SFD_FLYCAST_PAUSE
     if(!s->ordinary || !s->started || s->drained_at_cut)
         return ENOTSUP;
     if(s->fault) {
@@ -666,6 +740,10 @@ int sfd_audio_stream_pause(struct kosdec_sfd_audio_stream *s, bool paused, uint3
 }
 
 bool sfd_audio_stream_can_step(const struct kosdec_sfd_audio_stream *s, uint32_t frames) {
+    if(s->device)
+        return s->hold && !s->stopping && !s->fault && s->status.clock_valid && frames &&
+            !s->copied && frames <= s->status.queued_frames &&
+            (final_audio(s) || s->status.queued_frames - frames >= s->ring / 2);
 #ifdef MEDIA_SFD_FLYCAST_PAUSE
     if(!s->held || s->cut_pending || s->stopping || s->fault || !frames)
         return false;
@@ -683,22 +761,37 @@ bool sfd_audio_stream_can_step(const struct kosdec_sfd_audio_stream *s, uint32_t
 /* The playback owner has reserved this interval while decoder and device
    are held. The presentation receipt is the sole commit point. */
 void sfd_audio_stream_commit_step(void *context, uint32_t frames) {
-#ifdef MEDIA_SFD_FLYCAST_PAUSE
     struct kosdec_sfd_audio_stream *s = context;
-    uint64_t submitted = s->cut < s->real_end ? s->real_end - s->cut : 0;
-    if(submitted > frames)
-        submitted = frames;
-    size_t queued = frames - (size_t)submitted;
-    s->cut += submitted;
+    size_t queued = frames;
+#ifdef MEDIA_SFD_FLYCAST_PAUSE
+    if(s->ordinary) {
+        uint64_t submitted = s->cut < s->real_end ? s->real_end - s->cut : 0;
+        if(submitted > frames)
+            submitted = frames;
+        queued -= (size_t)submitted;
+        s->cut += submitted;
+    }
+#endif
     s->head = advance(s, queued);
     s->status.queued_frames -= queued;
     s->discarded_before_submit += queued;
     s->status.source_frames += frames;
     s->status.discarded_frames += frames;
-#else
-    (void)context;
-    (void)frames;
+}
+
+/* An interleaved program can fill every picture slot before supplying
+   a full ring of audio. Lead with one silent half, then commit real PCM
+   in the second half. The source clock stays at zero during preroll. */
+bool sfd_audio_stream_preroll(struct kosdec_sfd_audio_stream *s) {
+#ifdef MEDIA_SFD_FLYCAST_PAUSE
+    if(s->history)
+        return false;
 #endif
+    if(s->device || s->linked || s->status.queued_frames < s->ring / 2 ||
+       s->status.queued_frames >= s->ring)
+        return false;
+    s->start_silent = true;
+    return true;
 }
 
 int kosdec_sfd_audio_stream_start(struct kosdec_sfd_audio_stream *s) {
@@ -710,7 +803,7 @@ int kosdec_sfd_audio_stream_start(struct kosdec_sfd_audio_stream *s) {
         return s->fault;
     if(s->device)
         return EBUSY;
-    if(!final_audio(s) && s->status.queued_frames < s->ring)
+    if(!s->start_silent && !final_audio(s) && s->status.queued_frames < s->ring)
         return EAGAIN;
 
     if(!s->sample_rate || (s->present && !s->has_first_pts))
@@ -722,7 +815,8 @@ int kosdec_sfd_audio_stream_start(struct kosdec_sfd_audio_stream *s) {
         return ordinary_start(s);
 #endif
     if((s->gain_enabled || s->pan_enabled) &&
-       (s->sample_rate != 44100 || (s->channels == 2 && s->ring != 20480)))
+       ((s->sample_rate != 44100 && s->sample_rate != 32000) ||
+        (s->channels == 2 && s->ring != 20480 && s->sample_rate != 32000)))
         return fail(s, ENOTSUP);
     int volume = 0;
     if(s->gain_enabled && !kosdec_sfd_audio_get_volume(s->audio, &volume))
@@ -791,7 +885,7 @@ int kosdec_sfd_audio_stream_poll(struct kosdec_sfd_audio_stream *s) {
 #endif
 
     snd_retained_pcm_snapshot_t clock;
-    if(!s->refill_pending && s->read_ahead && !final_audio(s) &&
+    if(!s->hold && !s->refill_pending && s->read_ahead && !final_audio(s) &&
        s->status.queued_frames < s->ring / 2) {
         /* A retained poll can immediately write a half-ring. Leave that
            write pending until the producer has a whole half or true EOF.
@@ -841,7 +935,9 @@ int kosdec_sfd_audio_stream_poll(struct kosdec_sfd_audio_stream *s) {
 }
 
 bool sfd_audio_refill_pending(const struct kosdec_sfd_audio_stream *s) {
-    return s->refill_pending;
+    /* Gain and pan share the same lease as refill. Poll their receipts
+       on the short cadence even while video reconstruction is busy. */
+    return s->refill_pending || s->gain_request || s->pan_request;
 }
 
 bool kosdec_sfd_audio_stream_get_status(const struct kosdec_sfd_audio_stream *s,

@@ -3,6 +3,16 @@
 
 #include <kosdec/sfd_present.h>
 
+/* Snapshot the presenter's audio timeline including the field-driven
+   tail. UINT64_MAX means the title no longer uses the audio timeline.
+   The optional deadline belongs to the current borrowed picture. */
+uint64_t sfd_present_queue_clock(const struct kosdec_sfd_present *, uint64_t *due);
+
+/* Audio source frames allowed before the deadline for this pull only.
+   Never advance the source clock or change pause/step/tail semantics. */
+enum kosdec_sfd_present_result sfd_present_pull_ahead(struct kosdec_sfd_present *,
+    struct kosdec_sfd_mpeg_frame *, uint32_t lead_frames);
+
 static inline bool sfd_present_backend_valid(const struct kosdec_sfd_render_backend *backend) {
     return backend && backend->upload && backend->retire &&
            !!backend->submit + !!backend->submit_picture + !!backend->submit_surfaces == 1;

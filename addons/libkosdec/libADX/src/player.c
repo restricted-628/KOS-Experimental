@@ -118,9 +118,25 @@ static int wake_producer(struct kosdec_adx_player *p) {
        command receipt remains available. Executor FINISHED rejects wake. */
     return kosdec_adx_service_get_state(&p->producer).status >= KOSDEC_ADX_DONE ? 0 : -1;
 }
-static int init(struct kosdec_adx_player *p,
-    struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
-    struct kosdec_adx_joint_reader *joint, struct kosdec_adx_wave *wave, struct kosdec_adx_au *au, struct kosdec_adx_aiff *aiff, struct kosdec_adx_spsd *spsd,
+static enum kosdec_adx_status init_producer(struct kosdec_adx_service *producer,
+    const struct media_adx_binding *source, const struct kosdec_adx_player_config *c) {
+    int16_t *pcm = c->pcm;
+    size_t samples = c->pcm_samples, capacity = c->capacity;
+    if(source->voice)
+        return media_adx_service_init_voice(producer, source->voice, pcm, samples, capacity);
+    if(source->spsd)
+        return kosdec_adx_service_init_spsd(producer, source->spsd, pcm, samples, capacity);
+    if(source->aiff)
+        return kosdec_adx_service_init_aiff(producer, source->aiff, pcm, samples, capacity);
+    if(source->au)
+        return kosdec_adx_service_init_au(producer, source->au, pcm, samples, capacity);
+    if(source->wave)
+        return kosdec_adx_service_init_wave(producer, source->wave, pcm, samples, capacity);
+    if(source->joint)
+        return kosdec_adx_service_init_joint(producer, source->joint, pcm, samples, capacity);
+    return kosdec_adx_service_init(producer, source->stream, source->sequence, pcm, samples, capacity);
+}
+static int init(struct kosdec_adx_player *p, struct media_adx_binding source,
     const struct kosdec_adx_player_config *c) {
     if(check_carrier() < 0) return -1;
     if(!p || !c || !c->scratch || (uintptr_t)c->scratch % _Alignof(int16_t) ||
@@ -135,13 +151,7 @@ static int init(struct kosdec_adx_player *p,
         .compat_controls = {.effect_db = -45},
         .linked_reload_sectors = MEDIA_ADX_RELOAD_DEFAULT,
         .sound = SND_STREAM_INVALID, .info = {.retained_sound = SND_STREAM_INVALID}};
-    enum kosdec_adx_status status = spsd ?
-        kosdec_adx_service_init_spsd(&initial.producer,spsd,c->pcm,c->pcm_samples,c->capacity) : aiff ?
-        kosdec_adx_service_init_aiff(&initial.producer,aiff,c->pcm,c->pcm_samples,c->capacity) : au ?
-        kosdec_adx_service_init_au(&initial.producer,au,c->pcm,c->pcm_samples,c->capacity) : wave ?
-        kosdec_adx_service_init_wave(&initial.producer,wave,c->pcm,c->pcm_samples,c->capacity) : joint ?
-        kosdec_adx_service_init_joint(&initial.producer,joint,c->pcm,c->pcm_samples,c->capacity) :
-        kosdec_adx_service_init(&initial.producer,stream,sequence,c->pcm,c->pcm_samples,c->capacity);
+    enum kosdec_adx_status status = init_producer(&initial.producer, &source, c);
     if(status != KOSDEC_ADX_MORE) return bad();
     if(snd_stream_config_init(&initial.output) < 0) return -1;
     initial.output.transfer_timeout_ms = c->transfer_timeout_ms;
@@ -154,32 +164,37 @@ static int init(struct kosdec_adx_player *p,
 int kosdec_adx_player_init(struct kosdec_adx_player *p,
     struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
     const struct kosdec_adx_player_config *c) {
-    return init(p,stream,sequence,NULL,NULL,NULL,NULL,NULL,c);
+    return init(p, (struct media_adx_binding){.stream = stream, .sequence = sequence}, c);
 }
 int kosdec_adx_player_init_joint(struct kosdec_adx_player *p,
     struct kosdec_adx_joint_reader *joint, const struct kosdec_adx_player_config *c) {
     if(!joint) return bad();
-    return init(p,NULL,NULL,joint,NULL,NULL,NULL,NULL,c);
+    return init(p, (struct media_adx_binding){.joint = joint}, c);
 }
 int kosdec_adx_player_init_wave(struct kosdec_adx_player *p,
     struct kosdec_adx_wave *wave, const struct kosdec_adx_player_config *c) {
     if(!wave) return bad();
-    return init(p,NULL,NULL,NULL,wave,NULL,NULL,NULL,c);
+    return init(p, (struct media_adx_binding){.wave = wave}, c);
 }
 int kosdec_adx_player_init_au(struct kosdec_adx_player *p,
     struct kosdec_adx_au *au, const struct kosdec_adx_player_config *c) {
     if(!au) return bad();
-    return init(p,NULL,NULL,NULL,NULL,au,NULL,NULL,c);
+    return init(p, (struct media_adx_binding){.au = au}, c);
 }
 int kosdec_adx_player_init_aiff(struct kosdec_adx_player *p,
     struct kosdec_adx_aiff *aiff, const struct kosdec_adx_player_config *c) {
     if(!aiff) return bad();
-    return init(p,NULL,NULL,NULL,NULL,NULL,aiff,NULL,c);
+    return init(p, (struct media_adx_binding){.aiff = aiff}, c);
+}
+int kosdec_adx_player_init_voice(struct kosdec_adx_player *p,
+    const struct kosdec_adx_voice *voice, const struct kosdec_adx_player_config *c) {
+    if(!voice) return bad();
+    return init(p, (struct media_adx_binding){.voice = voice}, c);
 }
 int kosdec_adx_player_init_spsd(struct kosdec_adx_player *p,
     struct kosdec_adx_spsd *spsd, const struct kosdec_adx_player_config *c) {
     if(!spsd) return bad();
-    return init(p,NULL,NULL,NULL,NULL,NULL,NULL,spsd,c);
+    return init(p, (struct media_adx_binding){.spsd = spsd}, c);
 }
 /* Partial parse steps can consume input and still ask for more. Container
    readers return NEED_INPUT only on a provider wait. */
@@ -195,6 +210,7 @@ static void decode(fiber_service_t *self, void *data) {
     const bool compat = p->compat_service != NULL;
     const bool detect_stalls = !compat && p->memory.input_stall_timeout_ms != 0;
     uint32_t generation = 0;
+    unsigned steps = 0;
     for(;;) {
         if(fiber_service_stop_requested(self))
             kosdec_adx_service_request_cancel(&p->producer);
@@ -221,6 +237,19 @@ static void decode(fiber_service_t *self, void *data) {
             }
         }
         if(r.status >= KOSDEC_ADX_DONE) return;
+        /* A 44.1 kHz music stream needs six 32-frame groups per 96-sample
+           22.05 kHz voice granule. Allow up to eight for refill headroom.
+           Continue only in buffered data. Never cross a rewind, call the
+           provider twice, or batch application filters. Each step still
+           services stop, controls and backpressure before the next group. */
+        const struct kosdec_adx_stream *stream = p->producer.pipe.stream;
+        if(p->shared && !compat && !paused && r.status == KOSDEC_ADX_MORE &&
+           r.frames && stream && !stream->decoder.filter && !stream->linked &&
+           stream->source_frame < (stream->repeat ? stream->decoder.loop.end_frame :
+                                                    stream->decoder.total_frames) &&
+           stream->input_used < stream->input_count && ++steps < 8)
+            continue;
+        steps = 0;
         int rc;
         if(paused || r.status == KOSDEC_ADX_NEED_OUTPUT)
             rc = fiber_service_wait(self,0);
@@ -1003,14 +1032,12 @@ int kosdec_adx_player_cancel_source(struct kosdec_adx_player *p) {
     p->info.state = has_output(p) ? KOSDEC_ADX_PLAYER_IDLE : KOSDEC_ADX_PLAYER_READY;
     return 0;
 }
-static int bind_source(struct kosdec_adx_player *p,
-    struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
-    struct kosdec_adx_joint_reader *joint, struct kosdec_adx_wave *wave, struct kosdec_adx_au *au, struct kosdec_adx_aiff *aiff, struct kosdec_adx_spsd *spsd) {
+static int bind_source(struct kosdec_adx_player *p, struct media_adx_binding source) {
     if(check_carrier() < 0) return -1;
     if(!valid(p) || p->source_bound ||
        (p->info.state != KOSDEC_ADX_PLAYER_IDLE && p->info.state != KOSDEC_ADX_PLAYER_READY)) return bad();
     if(p->flycast_pause_enabled || p->ordinary_mono_clock ||
-       (p->ordinary_stereo && (!stream || stream->linked)))
+       (p->ordinary_stereo && (!source.stream || source.stream->linked)))
         return unsupported();
 #ifdef MEDIA_ADX_RETAINED_CLOCK
     if(p->retained_offsets && (p->retained_admissions >= SND_RETAINED_PCM_GENERATIONS ||
@@ -1021,20 +1048,14 @@ static int bind_source(struct kosdec_adx_player *p,
 #endif
     if(p->compat_service && p->compat_service->servicing) return busy();
     struct kosdec_adx_service producer;
-    enum kosdec_adx_status status = spsd ?
-        kosdec_adx_service_init_spsd(&producer,spsd,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity) : aiff ?
-        kosdec_adx_service_init_aiff(&producer,aiff,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity) : au ?
-        kosdec_adx_service_init_au(&producer,au,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity) : wave ?
-        kosdec_adx_service_init_wave(&producer,wave,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity) : joint ?
-        kosdec_adx_service_init_joint(&producer,joint,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity) :
-        kosdec_adx_service_init(&producer,stream,sequence,p->memory.pcm,p->memory.pcm_samples,p->memory.capacity);
+    enum kosdec_adx_status status = init_producer(&producer, &source, &p->memory);
     if(p->compat_phased && (status != KOSDEC_ADX_MORE || !phased_source(&producer.pipe)))
         return unsupported();
     if(status != KOSDEC_ADX_MORE) return bad();
     if((p->decode_progress || p->compat_service) &&
        kosdec_adx_service_enable_decode_progress(&producer) < 0)
         return -1;
-    if(start_linked_loader(p,joint) < 0) return -1;
+    if(start_linked_loader(p,source.joint) < 0) return -1;
     p->producer = producer;
     p->source_bound = true;
     p->info.source_frames = 0;
@@ -1042,7 +1063,7 @@ static int bind_source(struct kosdec_adx_player *p,
 }
 int kosdec_adx_player_bind_source(struct kosdec_adx_player *p,
     struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence) {
-    return bind_source(p,stream,sequence,NULL,NULL,NULL,NULL,NULL);
+    return bind_source(p, (struct media_adx_binding){.stream = stream, .sequence = sequence});
 }
 static bool compat_reprime_port(const struct kosdec_adx_player *p) {
     if(!p->compat_service || p->compat_phased || p->retained_offsets ||
@@ -1091,23 +1112,27 @@ int kosdec_adx_compat_player_reprime(struct kosdec_adx_player *p, struct kosdec_
 int kosdec_adx_player_bind_joint(struct kosdec_adx_player *p,
     struct kosdec_adx_joint_reader *joint) {
     if(!joint) return bad();
-    return bind_source(p,NULL,NULL,joint,NULL,NULL,NULL,NULL);
+    return bind_source(p, (struct media_adx_binding){.joint = joint});
 }
 int kosdec_adx_player_bind_wave(struct kosdec_adx_player *p, struct kosdec_adx_wave *wave) {
     if(!wave) return bad();
-    return bind_source(p,NULL,NULL,NULL,wave,NULL,NULL,NULL);
+    return bind_source(p, (struct media_adx_binding){.wave = wave});
 }
 int kosdec_adx_player_bind_au(struct kosdec_adx_player *p, struct kosdec_adx_au *au) {
     if(!au) return bad();
-    return bind_source(p,NULL,NULL,NULL,NULL,au,NULL,NULL);
+    return bind_source(p, (struct media_adx_binding){.au = au});
 }
 int kosdec_adx_player_bind_aiff(struct kosdec_adx_player *p, struct kosdec_adx_aiff *aiff) {
     if(!aiff) return bad();
-    return bind_source(p,NULL,NULL,NULL,NULL,NULL,aiff,NULL);
+    return bind_source(p, (struct media_adx_binding){.aiff = aiff});
+}
+int kosdec_adx_player_bind_voice(struct kosdec_adx_player *p, const struct kosdec_adx_voice *voice) {
+    if(!voice) return bad();
+    return bind_source(p, (struct media_adx_binding){.voice = voice});
 }
 int kosdec_adx_player_bind_spsd(struct kosdec_adx_player *p, struct kosdec_adx_spsd *spsd) {
     if(!spsd) return bad();
-    return bind_source(p,NULL,NULL,NULL,NULL,NULL,NULL,spsd);
+    return bind_source(p, (struct media_adx_binding){.spsd = spsd});
 }
 static void *refill(snd_stream_hnd_t handle, int requested, int *received) {
     struct kosdec_adx_player *p = snd_stream_get_userdata(handle);

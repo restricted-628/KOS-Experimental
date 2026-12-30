@@ -196,9 +196,9 @@ enum kosdec_sfd_player_result kosdec_sfd_player_close_input_joint(
     struct kosdec_sfd_player *player);
 
 /* Use the same DATA ownership contract for a sequence of complete 320x240
-   MPEG-1 video clips, at 30 or 30000/1001 fps. Each clip starts with a sequence
-   header and ends with a sequence-end code. The optional MPV footer is
-   accepted after each clip. Picture indices and 90 kHz PTS continue across
+   MPEG-1 clips at 24, 30000/1001 or 30 fps. Each starts with a sequence
+   header and ends with a sequence-end code. An MPV or SFV footer may
+   follow each clip. Picture indices and 90 kHz PTS continue across
    clips. Seal the joint after the final complete clip; an empty open joint
    waits for the producer, including between clips. Link with libADX. */
 enum kosdec_sfd_player_result kosdec_sfd_player_start_linked_mpv_joint(

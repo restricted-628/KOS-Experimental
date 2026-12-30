@@ -12,51 +12,51 @@ _Static_assert(__GCC_ATOMIC_INT_LOCK_FREE == 2, "lock-free atomic cursors requir
 static bool valid(const struct kosdec_adx_pipe *p) {
     return p && p->magic == PIPE_MAGIC;
 }
-static enum kosdec_adx_status init(struct kosdec_adx_pipe *p,
-    struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
-    struct kosdec_adx_joint_reader *joint, struct kosdec_adx_wave *wave, struct kosdec_adx_au *au, struct kosdec_adx_aiff *aiff, struct kosdec_adx_spsd *spsd,
+static enum kosdec_adx_status init(struct kosdec_adx_pipe *p, struct media_adx_binding source,
     int16_t *pcm, size_t samples, size_t capacity) {
-    if(!p || (!!stream + !!sequence + !!joint + !!wave + !!au + !!aiff + !!spsd != 1) || !pcm ||
+    unsigned count = !!source.stream + !!source.sequence + !!source.joint + !!source.wave +
+                     !!source.au + !!source.aiff + !!source.spsd + !!source.voice;
+    if(!p || count != 1 || !pcm ||
        (uintptr_t)pcm % _Alignof(int16_t) || capacity < 32 ||
        capacity > 1048576 || (capacity & (capacity - 1)) || samples < 2 * capacity)
         return KOSDEC_ADX_BAD_ARGUMENT;
-    memset(p, 0, sizeof(*p));
-    p->magic = PIPE_MAGIC;
-    p->pcm = pcm;
-    p->capacity = (uint32_t)capacity;
-    p->stream = stream;
-    p->sequence = sequence;
-    p->joint = joint;
-    p->wave = wave;
-    p->au = au;
-    p->aiff = aiff;
-    p->spsd = spsd;
+    *p = (struct kosdec_adx_pipe){
+        .magic = PIPE_MAGIC, .pcm = pcm, .capacity = (uint32_t)capacity,
+        .stream = source.stream, .sequence = source.sequence, .joint = source.joint,
+        .wave = source.wave, .au = source.au, .aiff = source.aiff, .spsd = source.spsd
+    };
+    if(source.voice) p->voice = *source.voice;
     return KOSDEC_ADX_MORE;
 }
 enum kosdec_adx_status kosdec_adx_pipe_init(struct kosdec_adx_pipe *p,
     struct kosdec_adx_stream *stream, struct kosdec_adx_sequence *sequence,
     int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, stream, sequence, NULL, NULL, NULL, NULL, NULL, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.stream = stream, .sequence = sequence}, pcm, samples, capacity);
 }
 enum kosdec_adx_status kosdec_adx_pipe_init_joint(struct kosdec_adx_pipe *p,
     struct kosdec_adx_joint_reader *joint, int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, NULL, NULL, joint, NULL, NULL, NULL, NULL, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.joint = joint}, pcm, samples, capacity);
 }
 enum kosdec_adx_status kosdec_adx_pipe_init_wave(struct kosdec_adx_pipe *p,
     struct kosdec_adx_wave *wave, int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, NULL, NULL, NULL, wave, NULL, NULL, NULL, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.wave = wave}, pcm, samples, capacity);
 }
 enum kosdec_adx_status kosdec_adx_pipe_init_au(struct kosdec_adx_pipe *p,
     struct kosdec_adx_au *au, int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, NULL, NULL, NULL, NULL, au, NULL, NULL, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.au = au}, pcm, samples, capacity);
 }
 enum kosdec_adx_status kosdec_adx_pipe_init_aiff(struct kosdec_adx_pipe *p,
     struct kosdec_adx_aiff *aiff, int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, NULL, NULL, NULL, NULL, NULL, aiff, NULL, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.aiff = aiff}, pcm, samples, capacity);
 }
 enum kosdec_adx_status kosdec_adx_pipe_init_spsd(struct kosdec_adx_pipe *p,
     struct kosdec_adx_spsd *spsd, int16_t *pcm, size_t samples, size_t capacity) {
-    return init(p, NULL, NULL, NULL, NULL, NULL, NULL, spsd, pcm, samples, capacity);
+    return init(p, (struct media_adx_binding){.spsd = spsd}, pcm, samples, capacity);
+}
+enum kosdec_adx_status media_adx_pipe_init_voice(struct kosdec_adx_pipe *p,
+    const struct kosdec_adx_voice *voice, int16_t *pcm, size_t samples, size_t capacity) {
+    if(!voice || !voice->read) return KOSDEC_ADX_BAD_ARGUMENT;
+    return init(p, (struct media_adx_binding){.voice = voice}, pcm, samples, capacity);
 }
 bool kosdec_adx_pipe_get_format(const struct kosdec_adx_pipe *p,
                               uint32_t *rate, unsigned *channels) {
@@ -96,7 +96,7 @@ struct kosdec_adx_stream_result media_adx_pipe_pump_limited(
         else if(p->au) kosdec_adx_au_cancel(p->au);
         else if(p->aiff) kosdec_adx_aiff_cancel(p->aiff);
         else if(p->spsd) kosdec_adx_spsd_cancel(p->spsd);
-        else kosdec_adx_sequence_cancel(p->sequence);
+        else if(p->sequence) kosdec_adx_sequence_cancel(p->sequence);
         r.status = KOSDEC_ADX_CANCELLED;
     }
     else {
@@ -114,6 +114,31 @@ struct kosdec_adx_stream_result media_adx_pipe_pump_limited(
         int16_t scratch[64];
         bool job = p->joint && p->joint->job.pcm;
         if(frame_limit && room > frame_limit) room = (uint32_t)frame_limit;
+        if(p->voice.read) {
+            /* Mono, contiguous, one granule at most. Padding stays in the
+               unpublished free span until the next producer overwrites it. */
+            if(room > 96) room = 96;
+            if(room > p->capacity - index) room = p->capacity - index;
+            uint32_t rate = 0;
+            r = p->voice.read(p->voice.context, p->pcm + index, room, &rate);
+            if(r.frames && (r.frames > room || r.status != KOSDEC_ADX_MORE ||
+               !rate || (p->sample_rate && rate != p->sample_rate)))
+                r = (struct kosdec_adx_stream_result){KOSDEC_ADX_INVALID, 0};
+            if(r.frames) {
+                if(!p->sample_rate) {
+                    p->sample_rate = rate;
+                    p->channels = 1;
+                    __atomic_store_n(&p->ready, 1, __ATOMIC_RELEASE);
+                }
+                if(p->source_offsets)
+                    for(uint32_t i = 0; i < r.frames; ++i)
+                        p->source_offsets[index + i] = head + i;
+                __atomic_store_n(&p->write_cursor, head + (uint32_t)r.frames, __ATOMIC_RELEASE);
+            }
+            if(r.status >= KOSDEC_ADX_DONE)
+                __atomic_store_n(&p->terminal, r.status, __ATOMIC_RELEASE);
+            return r;
+        }
         if(!job && room > 32) room = 32;
         /* The producer owns this contiguous free span until release-store.
            Keep wrapped reads and the separate joint job buffer unchanged. */

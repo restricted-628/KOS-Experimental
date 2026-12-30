@@ -31,7 +31,8 @@ static void record(struct kosdec_adx_group_result *r,unsigned slot,int error) {
     r->failed|=UINT32_C(1)<<slot;
     if(!r->first_error) r->first_error=error?error:EIO;
 }
-int kosdec_adx_group_poll(struct kosdec_adx_group *g,unsigned budget,struct kosdec_adx_group_result *out) {
+static int visit(struct kosdec_adx_group *g,unsigned budget,struct kosdec_adx_group_result *out,
+                 bool output_only) {
     if(!valid(g) || !out || !budget || budget>g->capacity) return fail(EINVAL);
     struct kosdec_adx_group_result result={0};
     for(unsigned n=0;n<budget;++n) {
@@ -43,11 +44,20 @@ int kosdec_adx_group_poll(struct kosdec_adx_group *g,unsigned budget,struct kosd
         if(kosdec_adx_player_get_info(p,&info)<0) record(&result,i,errno);
         else if(info.state==KOSDEC_ADX_PLAYER_FAILED || info.state==KOSDEC_ADX_PLAYER_STOPPING)
             record(&result,i,info.stop_error?info.stop_error:info.first_error);
-        else if(info.state!=KOSDEC_ADX_PLAYER_READY && info.state!=KOSDEC_ADX_PLAYER_STOPPED &&
-                kosdec_adx_player_poll(p)<0) record(&result,i,errno);
+        else if(info.state!=KOSDEC_ADX_PLAYER_READY && info.state!=KOSDEC_ADX_PLAYER_STOPPED) {
+            int rc = output_only ? kosdec_adx_player_service_output(p) : kosdec_adx_player_poll(p);
+            if(rc < 0 && !(output_only && errno == EAGAIN))
+                record(&result,i,errno);
+        }
     }
     *out=result;
     return result.first_error?fail(result.first_error):0;
+}
+int kosdec_adx_group_poll(struct kosdec_adx_group *g,unsigned budget,struct kosdec_adx_group_result *out) {
+    return visit(g,budget,out,false);
+}
+int kosdec_adx_group_service_output(struct kosdec_adx_group *g,struct kosdec_adx_group_result *out) {
+    return valid(g) ? visit(g,g->capacity,out,true) : fail(EINVAL);
 }
 int kosdec_adx_group_stop_all(struct kosdec_adx_group *g,uint32_t timeout,
     struct kosdec_adx_group_result *out) {

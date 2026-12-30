@@ -107,25 +107,48 @@ static const struct sfd_code sfd_coeff_codes[] = {
     {0xc000, 0x1001},
 };
 
-/* One-based index for coefficient codewords fitting the first byte. */
-static const uint8_t sfd_coeff_quick[256] = {
-    0, 0, 0, 0, 89, 89, 89, 89, 90, 90, 91, 91, 92, 92, 93, 93,
-    94, 94, 94, 94, 95, 95, 95, 95, 96, 96, 96, 96, 97, 97, 97, 97,
-    98, 99, 100, 101, 102, 103, 104, 105, 106, 106, 106, 106, 106, 106, 106, 106,
-    107, 107, 107, 107, 107, 107, 107, 107, 108, 108, 108, 108, 108, 108, 108, 108,
-    109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109, 109,
-    110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110, 110,
-    111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111,
-    111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111, 111,
-    112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112,
-    112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112,
-    112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112,
-    112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112, 112,
-    113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113,
-    113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113,
-    113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113,
-    113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113,
+/* The long coefficient codebook consists of six dense prefix ranges,
+   each containing 16 entries except the last (8). Input is 0x0010 through 0x03ff. */
+static inline unsigned sfd_long_coeff(unsigned word) {
+    if(word >= 0x200) return 80 + ((word - 0x200) >> 6);
+    if(word >= 0x100) return 64 + ((word - 0x100) >> 4);
+    if(word >= 0x080) return 48 + ((word - 0x080) >> 3);
+    if(word >= 0x040) return 32 + ((word - 0x040) >> 2);
+    if(word >= 0x020) return 16 + ((word - 0x020) >> 1);
+    return word - 0x10;
+}
+
+/* Nine-bit lookahead, including the sign. Width includes the sign bit.
+   Escape, end of block and long codes are handled separately. */
+#define SFD_PAIR(start, n, run, magnitude) \
+    [start ... start + n - 1] = (run << 8) | (magnitude) | ((9 - __builtin_ctz(n)) << 12), \
+    [start + n ... start + 2 * n - 1] = (run << 8) | (256 - (magnitude)) | ((9 - __builtin_ctz(n)) << 12)
+static const uint16_t sfd_signed_coeff[512] = {
+    SFD_PAIR( 16,  2,  2, 2),
+    SFD_PAIR( 20,  2,  9, 1),
+    SFD_PAIR( 24,  2,  0, 4),
+    SFD_PAIR( 28,  2,  8, 1),
+    SFD_PAIR( 32,  4,  7, 1),
+    SFD_PAIR( 40,  4,  6, 1),
+    SFD_PAIR( 48,  4,  1, 2),
+    SFD_PAIR( 56,  4,  5, 1),
+    SFD_PAIR( 64,  1, 13, 1),
+    SFD_PAIR( 66,  1,  0, 6),
+    SFD_PAIR( 68,  1, 12, 1),
+    SFD_PAIR( 70,  1, 11, 1),
+    SFD_PAIR( 72,  1,  3, 2),
+    SFD_PAIR( 74,  1,  1, 3),
+    SFD_PAIR( 76,  1,  0, 5),
+    SFD_PAIR( 78,  1, 10, 1),
+    SFD_PAIR( 80,  8,  0, 3),
+    SFD_PAIR( 96,  8,  4, 1),
+    SFD_PAIR(112,  8,  3, 1),
+    SFD_PAIR(128, 16,  0, 2),
+    SFD_PAIR(160, 16,  2, 1),
+    SFD_PAIR(192, 32,  1, 1),
+    SFD_PAIR(384, 64,  0, 1),
 };
+#undef SFD_PAIR
 
 static const uint8_t sfd_intra_weights[64] = {
     8, 16, 19, 22, 26, 27, 29, 34,
