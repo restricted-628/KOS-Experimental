@@ -1532,6 +1532,18 @@ typedef struct pvr_frame_draw {
 */
 int pvr_frame_submit(const pvr_frame_draw_t *frame, pvr_render_ticket_t *ticket);
 
+/** Direct tile-major scene callback, inside an open list. */
+typedef int (*pvr_frame_pass_fn)(void *data, size_t pass, pvr_list_t list);
+
+/** Submit all registration passes with one scene and one completion ticket.
+    masks[p] selects lists by 1u << PVR_LIST_*. Omit a list to leave it empty.
+    The count must match initialization. Validate all masks before beginning.
+    A nonzero callback stops further callbacks and seals remaining passes empty.
+    Return values and ticket custody follow pvr_frame_submit(). Direct mode only. */
+int pvr_frame_submit_passes(const uint32_t *masks, size_t count,
+                            pvr_frame_pass_fn draw, void *data, pvr_render_ticket_t *ticket);
+
+
 /** \brief Query the latest stage reached by one render ticket.
     \ingroup pvr_scene_mgmt
 

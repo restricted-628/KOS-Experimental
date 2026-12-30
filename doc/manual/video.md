@@ -21,7 +21,15 @@ enable that list at initialization. Return zero from each callback or stop at
 a complete primitive boundary. Both success (0) and a stopped frame (1) have a
 ticket. A driver error (-1) does not prove that resources are free.
 
-For DMA, render targets, modifiers or multiple passes, control the scene explicitly:
+For direct tile-major multipass, initialize the pass layouts with the driver
+and call `pvr_frame_submit_passes(masks, count, draw, data, &ticket)`. Set
+`masks[p]` to the union of `1u << list` for the lists you will draw in pass
+`p`. The driver validates all masks before opening a scene, opens each selected
+list in order, advances passes and issues one ticket. A stopped callback
+seals the remaining passes empty. Keep the resources for all passes alive
+through that ticket. [libPVR can manage those holds and the entire loop](../../addons/libPVR/README.md#movable-bank-textures).
+
+For vertex DMA, explicit render targets or custom scheduling, drive the scene directly.
 
 1. Initialize the PVR for the lists and buffers your program uses. Wait with `pvr_wait_ready()` before beginning another frame.
 2. Begin a scene with `pvr_scene_begin()` or select an explicit render target with `pvr_scene_begin_rtt()`. Check errors before touching the target.

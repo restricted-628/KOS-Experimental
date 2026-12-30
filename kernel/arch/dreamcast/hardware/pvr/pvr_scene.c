@@ -1826,6 +1826,53 @@ int pvr_scene_finish_tracked(pvr_render_ticket_t *ticket) {
     return pvr_scene_finish_internal(ticket);
 }
 
+int pvr_frame_submit_passes(const uint32_t *masks, size_t count,
+                            pvr_frame_pass_fn draw, void *data, pvr_render_ticket_t *ticket) {
+    pvr_multipass_state_t *mp = pvr_state.multipass;
+    if(!pvr_state.valid || pvr_state.scene_active) {
+        errno = pvr_state.valid ? EBUSY : ENODEV;
+        return -1;
+    }
+    if(!mp || pvr_state.dma_mode) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    if(!masks || !draw || !ticket || count != mp->pass_count) {
+        errno = EINVAL;
+        return -1;
+    }
+    for(size_t p = 0; p < count; ++p) {
+        if(masks[p] & ~mp->lists_enabled[p]) {
+            errno = EINVAL;
+            return -1;
+        }
+    }
+    if(pvr_wait_ready() < 0 || begin_scene() < 0)
+        return -1;
+
+    int stopped = 0, saved = 0;
+    for(size_t p = 0; p < count; ++p) {
+        if(p && pvr_scene_next_pass() < 0)
+            return -1;
+        for(unsigned i = 0; i < PVR_OPB_COUNT && !stopped; ++i) {
+            if(!(masks[p] & BIT(i)))
+                continue;
+            if(pvr_list_begin((pvr_list_t)i) < 0)
+                return -1;
+            stopped = draw(data, p, (pvr_list_t)i) != 0;
+            if(stopped)
+                saved = errno;
+            if(pvr_list_finish() < 0)
+                return -1;
+        }
+    }
+    if(pvr_scene_finish_tracked(ticket) < 0)
+        return -1;
+    if(stopped)
+        errno = saved;
+    return stopped;
+}
+
 int pvr_frame_submit(const pvr_frame_draw_t *frame, pvr_render_ticket_t *ticket) {
     static const pvr_list_t lists[] = {
         PVR_LIST_OP_POLY, PVR_LIST_PT_POLY, PVR_LIST_TR_POLY

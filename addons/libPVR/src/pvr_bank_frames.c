@@ -1,6 +1,8 @@
 /* KallistiOS ##version## */
 #include <dc/pvr_bank_frames.h>
 #include <kos/thread.h>
+#include <kos/worker_thread.h>
+#include <kos/irq.h>
 #include <errno.h>
 #include <stdlib.h>
 
@@ -14,18 +16,54 @@ typedef struct frame_slot {
 } frame_slot_t;
 
 struct pvr_bank_frames {
+    kthread_t *owner;
     pvr_texture_heap_t heap;
     pvr_bank_t bank;
     ovl_bank_options_t loading;
     ovl_bank_group_t group;
     ovl_bank_t *pending, *old;
     frame_slot_t slots[FRAME_COUNT];
+    size_t passes;
+    kthread_worker_t *worker;
+    bool reading, stop, ready;
+    int read_error;
     bool owns_driver, compact, moving, closing, ticking, drawing, fault;
 };
 
 static int fail(int code) {
     errno = code;
     return -1;
+}
+
+/* Pending bank ownership transfers under IRQ exclusion. The worker only
+   reads into pre-reserved destinations. No live scene, heap or PVR calls. */
+static bool stopping(void *data) {
+    pvr_bank_frames_t *f = data;
+    irq_disable_scoped();
+    return f->stop;
+}
+
+static void read_batch(void *data) {
+    pvr_bank_frames_t *f = data;
+    ovl_bank_t *bank;
+    {
+        irq_disable_scoped();
+        if(!f->reading) return;
+        bank = f->pending;
+    }
+    int status = ovl_bank_read_ahead(bank, stopping, f);
+    irq_disable_scoped();
+    f->read_error = status < 0 ? errno : 0;
+    f->reading = false;
+}
+
+static void schedule(pvr_bank_frames_t *f) {
+    if(!f->worker) return;
+    {
+        irq_disable_scoped();
+        f->reading = true;
+    }
+    thd_worker_wakeup(f->worker);
 }
 
 static void dispose(pvr_bank_frames_t *f) {
@@ -40,8 +78,20 @@ static void dispose(pvr_bank_frames_t *f) {
 int pvr_bank_frames_open(pvr_bank_frames_t **out, const pvr_bank_frames_config_t *c) {
     if(!out || *out || !c || !c->layouts || !c->layout_count || !c->textures || !c->vram_bytes)
         return fail(EINVAL);
+    if(thd_current && (thd_current->flags & THD_SERVICE_EXECUTOR)) return fail(EDEADLK);
+    const pvr_bank_multipass_t *mp = c->multipass;
+    if(mp && (!mp->count || mp->count > PVR_MULTIPASS_MAX_PASSES ||
+       (!c->borrow_driver && (!mp->params || !mp->passes || mp->params->dma_enabled))))
+        return fail(EINVAL);
+    if(c->borrow_driver) {
+        pvr_pipeline_status_t status;
+        if(pvr_get_pipeline_status(&status) < 0) return -1;
+        if(status.scene_active) return fail(EBUSY);
+        if(status.vertex_dma_enabled) return fail(ENOTSUP);
+    }
     pvr_bank_frames_t *f = calloc(1, sizeof(*f));
     if(!f) return -1;
+    f->owner = thd_get_current();
     size_t n = c->textures;
     pvr_texture_heap_slot_t *slots = calloc(n, sizeof(*slots));
     f->bank = (pvr_bank_t){&f->heap, c->layouts, c->layout_count,
@@ -53,8 +103,16 @@ int pvr_bank_frames_open(pvr_bank_frames_t **out, const pvr_bank_frames_config_t
         s->bindings = calloc(n, sizeof(*s->bindings));
         if(!s->pins || !s->bindings) goto error;
     }
+    if(!c->manual_io) {
+        static const kthread_attr_t attr = {.label = "[bank-read]", .stack_size = 16384};
+        f->worker = thd_worker_create_ex(&attr, read_batch, f);
+        if(!f->worker) goto error;
+    }
+    f->passes = mp ? mp->count : 0;
     if(!c->borrow_driver) {
-        if(pvr_init_defaults() < 0) goto error;
+        int rc = mp ? pvr_init_multipass_routed(mp->params, mp->passes, mp->count,
+                                               mp->options, mp->routes) : pvr_init_defaults();
+        if(rc < 0) goto error;
         f->owns_driver = true;
         pvr_set_pal_format(PVR_PAL_ARGB8888);
     }
@@ -67,6 +125,7 @@ int pvr_bank_frames_open(pvr_bank_frames_t **out, const pvr_bank_frames_config_t
 error:
     {
         int saved = errno;
+        if(f->worker) thd_worker_destroy(f->worker);
         if(f->owns_driver) pvr_shutdown();
         free(slots);
         dispose(f);
@@ -74,26 +133,76 @@ error:
     }
 }
 
+/* Only submitted scenes can block a move. The current update has a live
+   bank token but no scene yet, and must keep it until its own submission. */
+static int drain_submitted(pvr_bank_frames_t *f) {
+    int retired = 0;
+    for(unsigned i = 0; i < FRAME_COUNT; ++i) {
+        frame_slot_t *s = &f->slots[i];
+        if(!s->scene.submitted) continue;
+        if(pvr_render_ticket_wait(&s->scene.ticket, PVR_RENDER_STAGE_COMPLETE, 2000) < 0 ||
+           pvr_bank_scene_retire(&s->scene) < 0 || ovl_bank_release(&s->token) < 0)
+            return -1;
+        ++retired;
+    }
+    return retired;
+}
+
+static int make_room(pvr_bank_frames_t *f) {
+    int moves = 0;
+    for(;;) {
+        int rc = pvr_bank_compact_step(&f->bank);
+        if(rc < 0) return -1;
+        if(rc) {
+            ++moves;
+            continue;
+        }
+        if(!f->heap.compact_deferred) return moves;
+        int released = drain_submitted(f);
+        if(released < 0) return -1;
+        if(!released) return moves;
+    }
+}
+
 int pvr_bank_frames_load(pvr_bank_frames_t *f, const char *path,
                          const ovl_bank_catalog_t *catalog) {
-    if(!f || f->closing || f->fault) return fail(EINVAL);
+    if(!f || f->owner != thd_get_current() || f->closing || f->fault) return fail(EINVAL);
     if(f->old || f->pending || f->drawing) return fail(EBUSY);
+    f->heap.fragmented = false;
     if(ovl_bank_prepare_async(&f->pending, path, catalog, &f->loading) < 0) {
-        f->old = f->pending;
-        f->pending = NULL;
-        return -1;
+        if(errno != ENOSPC || !f->compact || !f->heap.fragmented || f->pending) goto failed;
+        int moves = make_room(f);
+        if(moves < 0) return -1;
+        if(!moves) return fail(ENOSPC);
+        if(ovl_bank_prepare_async(&f->pending, path, catalog, &f->loading) < 0) goto failed;
     }
+    schedule(f);
     return 0;
+failed:
+    f->old = f->pending;
+    f->pending = NULL;
+    return -1;
 }
 
 static int collect(pvr_bank_frames_t *f, frame_slot_t **available) {
     for(unsigned i = 0; i < FRAME_COUNT; ++i) {
         frame_slot_t *s = &f->slots[i];
+        size_t held = s->scene.count;
         if(s->scene.owner && pvr_bank_scene_retire(&s->scene) < 0) {
             if(errno == EAGAIN) continue;
             return -1;
         }
         if(s->token.bank && ovl_bank_release(&s->token) < 0) return -1;
+        /* An overlapping frame may still hold every one of these pins.
+           Avoid another heap scan until a physical pin actually drops. */
+        if(f->compact && f->heap.compact_deferred && !f->moving) {
+            for(size_t j = 0; j < held; ++j) {
+                if(!s->pins[j]->pinned) {
+                    f->moving = true;
+                    break;
+                }
+            }
+        }
         *available = s;
     }
     if(f->old) {
@@ -105,22 +214,45 @@ static int collect(pvr_bank_frames_t *f, frame_slot_t **available) {
     return 0;
 }
 
+static int pump(pvr_bank_frames_t *f) {
+    if(!f->pending || f->ready) return f->ready;
+    int error;
+    {
+        irq_disable_scoped();
+        if(f->reading) return 0;
+        error = f->read_error;
+        f->read_error = 0;
+    }
+    int rc = error ? fail(error) : ovl_bank_poll(f->pending);
+    if(rc < 0) {
+        f->old = f->pending;
+        f->pending = NULL;
+        return -1;
+    }
+    if(rc) f->ready = true;
+    else schedule(f);
+    return rc;
+}
+
+int pvr_bank_frames_pump(pvr_bank_frames_t *f) {
+    if(!f || f->owner != thd_get_current() || f->fault || f->closing) return fail(EINVAL);
+    if(f->ticking) return fail(EBUSY);
+    f->ticking = true;
+    frame_slot_t *unused = NULL;
+    int rc = collect(f, &unused) < 0 ? -1 : pump(f);
+    f->ticking = false;
+    return rc;
+}
+
 static int advance(pvr_bank_frames_t *f) {
-    if(f->pending) {
-        int ready = ovl_bank_poll(f->pending);
-        if(ready == 1) {
-            ovl_bank_t *old = f->group.active;
-            if(!ovl_bank_activate(&f->group, f->pending)) {
-                f->old = old;
-                f->pending = NULL;
-            }
-            else ready = -1;
-        }
-        if(ready < 0) {
-            f->old = f->pending;
-            f->pending = NULL;
-            return -1;
-        }
+    int ready = pump(f);
+    if(ready < 0) return -1;
+    if(ready) {
+        ovl_bank_t *old = f->group.active;
+        if(ovl_bank_activate(&f->group, f->pending) < 0) return -1;
+        f->old = old;
+        f->pending = NULL;
+        f->ready = false;
     }
     if(f->moving) {
         int moved = pvr_bank_compact_step(&f->bank);
@@ -162,18 +294,18 @@ static int bind_frame(pvr_bank_frames_t *f, frame_slot_t *s, const pvr_bank_fram
     if(!pvr_bank_scene_begin(&s->scene, &f->bank, &s->token, frame->ids,
                              frame->count, s->pins, s->bindings)) return 0;
     if(errno != EBUSY) return -1;
-    bool retired = false;
-    for(unsigned i = 0; i < FRAME_COUNT; ++i) {
-        frame_slot_t *other = &f->slots[i];
-        if(!other->scene.submitted) continue;
-        if(pvr_render_ticket_wait(&other->scene.ticket, PVR_RENDER_STAGE_COMPLETE, 2000) < 0 ||
-           pvr_bank_scene_retire(&other->scene) < 0 || ovl_bank_release(&other->token) < 0)
-            return -1;
-        retired = true;
-    }
+    int retired = drain_submitted(f);
+    if(retired < 0) return -1;
     if(!retired) return fail(EBUSY);
     return pvr_bank_scene_begin(&s->scene, &f->bank, &s->token, frame->ids,
                                 frame->count, s->pins, s->bindings);
+}
+
+static int draw_pass(void *data, size_t pass, pvr_list_t list) {
+    drawing_t *d = data;
+    d->entered = true;
+    return d->frame.draw_pass(d->frame.data, &d->slot->token,
+        d->frame.count ? &d->slot->scene.table : NULL, pass, list);
 }
 
 static int submit(pvr_bank_frames_t *f, frame_slot_t *s, pvr_bank_update_fn update, void *data) {
@@ -182,6 +314,11 @@ static int submit(pvr_bank_frames_t *f, frame_slot_t *s, pvr_bank_update_fn upda
     pvr_bank_frame_t *frame = &d.frame;
     int result = update(data, &s->token, frame);
     if(result <= 0) goto unused;
+    if(f->passes ? (!frame->draw_pass || frame->opaque || frame->punch_through ||
+                    frame->translucent) : frame->draw_pass != NULL) {
+        result = fail(EINVAL);
+        goto unused;
+    }
     if(frame->count) {
         if(bind_frame(f, s, frame) < 0) {
             result = -1;
@@ -196,7 +333,8 @@ static int submit(pvr_bank_frames_t *f, frame_slot_t *s, pvr_bank_update_fn upda
         frame->punch_through ? punch : NULL, frame->translucent ? translucent : NULL, &d};
     pvr_render_ticket_t ticket;
     f->drawing = true;
-    result = pvr_frame_submit(&lists, &ticket);
+    result = f->passes ? pvr_frame_submit_passes(frame->masks, f->passes, draw_pass, &d, &ticket)
+                       : pvr_frame_submit(&lists, &ticket);
     f->drawing = false;
     if(result < 0 && !d.entered) goto unused;
     if(result < 0 || pvr_bank_scene_track(&s->scene, &ticket) < 0) {
@@ -214,14 +352,14 @@ unused:
 }
 
 int pvr_bank_frames_tick(pvr_bank_frames_t *f, pvr_bank_update_fn update, void *data) {
-    if(!f || !update || f->closing || (!f->group.active && !f->pending)) return fail(EINVAL);
+    if(!f || f->owner != thd_get_current() || !update || f->closing || (!f->group.active && !f->pending)) return fail(EINVAL);
     if(f->fault) return fail(EIO);
     if(f->ticking) return fail(EBUSY);
     frame_slot_t *slot = NULL;
-    if(collect(f, &slot) < 0 || advance(f) < 0) return -1;
-    if(!slot || !f->group.active) return 2;
     f->ticking = true;
-    int status = submit(f, slot, update, data);
+    int status = -1;
+    if(!collect(f, &slot) && !advance(f))
+        status = slot && f->group.active ? submit(f, slot, update, data) : 2;
     f->ticking = false;
     return status;
 }
@@ -234,10 +372,19 @@ int pvr_bank_frames_run(pvr_bank_frames_t *f, pvr_bank_update_fn update, void *d
 }
 
 int pvr_bank_frames_close(pvr_bank_frames_t **frames) {
-    if(!frames || !*frames) return fail(EINVAL);
+    if(!frames || !*frames || (*frames)->owner != thd_get_current()) return fail(EINVAL);
     pvr_bank_frames_t *f = *frames;
     if(f->ticking) return fail(EBUSY);
     f->closing = true;
+    if(f->worker) {
+        {
+            irq_disable_scoped();
+            f->stop = true;
+            if(f->reading) return fail(EAGAIN);
+        }
+        thd_worker_destroy(f->worker);
+        f->worker = NULL;
+    }
     if(f->pending && ovl_bank_retire(&f->pending) < 0) return -1;
     if(f->fault) return fail(EIO);
     frame_slot_t *unused = NULL;

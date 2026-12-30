@@ -31,7 +31,7 @@ struct ovl_bank {
     file_t fd;
     cdrom_request_t *request;
     uint8_t *scratch;
-    size_t current, transferred, pending;
+    size_t current, buffered, transferred, pending;
     bank_item_t items[];
 };
 
@@ -174,7 +174,8 @@ static int reap(ovl_bank_t *b, bool discard) {
     return 1;
 }
 
-static int load_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item) {
+static int read_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item,
+                     size_t extra) {
     if(!item->data) return 1; /* Already resident. */
     if(b->request) {
         int status = reap(b, false);
@@ -184,11 +185,79 @@ static int load_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item
         bool direct = b->transferred < item->direct;
         size_t offset = a->offset + b->transferred;
         if(fs_seek(b->fd, offset, SEEK_SET) != (off_t)offset) return fail(EIO);
-        b->pending = direct ? item->direct : a->span - item->direct;
+        b->pending = direct ? item->direct + extra : a->span - item->direct;
         b->request = fs_iso9660_read_direct_async(b->fd, direct ? item->data : b->scratch,
             b->pending / SECTOR, b->options.timeout_ms, NULL, NULL);
         return b->request ? 0 : -1;
     }
+    return 1;
+}
+
+/* A run is contiguous in BOTH the file and reserved texture memory. Never
+   absorb CPU allocations, shared records, staged tails or compressed data.
+   Limit batching to 64 sectors so other drive users get a turn. */
+static size_t direct_run(const ovl_bank_t *b, size_t first, size_t *extra) {
+    const ovl_bank_asset_t *assets = b->catalog->assets;
+    const bank_item_t *start = &b->items[first];
+    size_t end = first + 1;
+    *extra = 0;
+    if(!start->cookie || !start->data || start->direct != assets[first].span)
+        return end;
+    size_t span = start->direct;
+    while(end < b->catalog->count && span < 64 * SECTOR) {
+        const bank_item_t *next = &b->items[end];
+        if(!next->cookie || !next->data || next->direct != assets[end].span ||
+           next->direct > 64 * SECTOR - span ||
+           assets[end].offset != assets[first].offset + span ||
+           (uintptr_t)next->data != (uintptr_t)start->data + span)
+            break;
+        span += next->direct;
+        ++end;
+    }
+    *extra = span - start->direct;
+    return end;
+}
+
+int ovl_bank_read_ahead(ovl_bank_t *b, bool (*stop)(void *), void *data) {
+    if(!b || b->state != PREPARING || b->request || b->transferred ||
+       b->buffered != b->current)
+        return fail(EINVAL);
+    if(irq_inside_int() || (thd_current && (thd_current->flags & THD_SERVICE_EXECUTOR)))
+        return fail(EDEADLK);
+    while(b->buffered < b->catalog->count) {
+        size_t i = b->buffered, extra;
+        const ovl_bank_asset_t *asset = &b->catalog->assets[i];
+        bank_item_t *item = &b->items[i];
+        size_t end = direct_run(b, i, &extra);
+        for(;;) {
+            if(stop && stop(data)) {
+                ovl_bank_cancel(b);
+                return fail(ECANCELED);
+            }
+            int rc = read_item(b, asset, item, extra);
+            if(rc < 0) goto failed;
+            if(rc) break;
+            /* A short wait bounds cancellation latency. The drive request
+               keeps its own execution deadline across these waits. */
+            if(cdrom_request_wait(b->request, stop ? 10 : 0, NULL) < 0 &&
+               errno != ETIMEDOUT)
+                goto failed;
+        }
+        b->transferred = 0;
+        b->buffered = end;
+        /* One scratch buffer. Hand control back before reusing its bytes. */
+        if(item->data && item->direct < asset->span)
+            break;
+    }
+    return 0;
+failed:
+    b->state = DRAINING;
+    b->error = errno ? errno : EIO;
+    return fail(b->error);
+}
+
+static int finish_item(ovl_bank_t *b, const ovl_bank_asset_t *a, bank_item_t *item) {
+    if(!item->data) return 1;
     size_t prefix = item->direct < a->encoded ? item->direct : a->encoded;
     const void *staged = b->scratch;
     if(a->compressed) {
@@ -214,11 +283,19 @@ int ovl_bank_poll(ovl_bank_t *b) {
     if(!b) return fail(EINVAL);
     if(b->state == READY) return 1;
     if(b->state != PREPARING) return fail(b->error ? b->error : EINVAL);
-    int result = load_item(b, &b->catalog->assets[b->current], &b->items[b->current]);
-    if(result < 0) goto failed;
-    if(!result) return 0;
-    b->transferred = 0;
-    if(++b->current < b->catalog->count) return 0;
+    if(b->current == b->buffered) {
+        int result = read_item(b, &b->catalog->assets[b->current], &b->items[b->current], 0);
+        if(result < 0) goto failed;
+        if(!result) return 0;
+        b->transferred = 0;
+        ++b->buffered;
+    }
+    while(b->current < b->buffered) {
+        if(finish_item(b, &b->catalog->assets[b->current], &b->items[b->current]) < 0)
+            goto failed;
+        ++b->current;
+    }
+    if(b->current < b->catalog->count) return 0;
     file_t fd = b->fd;
     b->fd = FILEHND_INVALID;
     if(fs_close(fd) < 0) goto failed;

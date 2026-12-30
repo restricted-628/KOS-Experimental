@@ -91,6 +91,13 @@ typedef struct ovl_bank_view {
 int ovl_bank_prepare_async(ovl_bank_t **out, const char *path,
                            const ovl_bank_catalog_t *catalog,
                            const ovl_bank_options_t *options);
+/** Optional blocking I/O phase on an ordinary worker with exclusive custody
+    of a newly prepared bank. Reads consecutive direct assets and stops at a
+    staged item or end. Does not invoke any target or decoder. After success
+    the owner must poll once to publish this batch before another read-ahead.
+    stop may request cancellation. On error retire the bank on its owner.
+    Never poll, cancel, query or retire concurrently with this function. */
+int ovl_bank_read_ahead(ovl_bank_t *bank, bool (*stop)(void *), void *data);
 /** 0 pending, 1 ready, -1 failed. A failure never activates the bank. */
 int ovl_bank_poll(ovl_bank_t *bank);
 /** Blocking convenience for ordinary threads outside a service carrier. */

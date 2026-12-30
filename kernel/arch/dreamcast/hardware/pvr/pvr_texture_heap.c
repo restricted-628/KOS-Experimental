@@ -29,6 +29,7 @@ int pvr_texture_heap_open(pvr_texture_heap_t *heap, size_t bytes,
     if(pvr_mem_reservation_alloc(&heap->reservation, bytes) < 0)
         return -1;
     memset(slots, 0, count * sizeof(*slots));
+    heap->fragmented = heap->compact_deferred = false;
     heap->slots = slots;
     heap->count = count;
     return 0;
@@ -80,8 +81,18 @@ int pvr_texture_heap_alloc(pvr_texture_heap_t *heap,
     while(i < heap->count && heap->slots[i].generation)
         ++i;
     size_t span = (layout->byte_size + 31u) & ~(size_t)31;
-    if(i == heap->count || !first_fit(heap, heap->reservation.capacity, span, &offset))
+    heap->fragmented = false;
+    if(i == heap->count)
         return fail(ENOSPC);
+    if(!first_fit(heap, heap->reservation.capacity, span, &offset)) {
+        /* Only fragmentation can benefit from waiting on render tickets. */
+        size_t available = heap->reservation.capacity;
+        for(size_t j = 0; j < heap->count; ++j)
+            if(heap->slots[j].generation)
+                available -= heap->slots[j].span;
+        heap->fragmented = available >= span;
+        return fail(ENOSPC);
+    }
     pvr_texture_heap_slot_t slot = { .surface = *layout, .offset = offset,
                                      .span = span, .fixed = fixed };
     if(pvr_txr_surface_bind_reservation(&slot.surface, &heap->reservation, offset) < 0)
@@ -223,9 +234,8 @@ int pvr_texture_heap_retire(pvr_texture_heap_t *heap, pvr_texture_handle_t handl
     return 0;
 }
 
-/* Uncached 64-bit aperture, naturally aligned SH-4 word accesses. A read
-   from each destination verifies it after all stores. This path never owns
-   the DMA engine and cannot leave a transfer in flight on an error. */
+/* Uncached 64-bit aperture, naturally aligned SH-4 word accesses.
+   This synchronous path never borrows the DMA engine. */
 static void copy_words(volatile uint32_t *dst, const volatile uint32_t *src,
                          size_t span) {
     size_t words = span / sizeof(*dst);
@@ -237,12 +247,17 @@ static int compact_step(pvr_texture_heap_t *heap, pvr_texture_move_t *move,
                         void (*copy)(volatile uint32_t *, const volatile uint32_t *, size_t)) {
     if(!heap || !heap->slots || !move)
         return fail(EINVAL);
+    heap->compact_deferred = false;
     for(size_t i = 0; i < heap->count; ++i) {
         pvr_texture_heap_slot_t *s = &heap->slots[i];
         size_t offset;
-        if(!s->ready || s->fixed || s->pinned || s->upload ||
+        if(!s->ready || s->fixed || s->upload ||
            !first_fit(heap, s->offset, s->span, &offset))
             continue;
+        if(s->pinned) {
+            heap->compact_deferred = true;
+            continue;
+        }
         if(heap->serial == UINT64_MAX)
             return fail(EOVERFLOW);
         pvr_txr_surface_t dest = s->surface;

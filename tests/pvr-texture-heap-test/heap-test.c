@@ -103,6 +103,7 @@ static void check_vq(unsigned entries) {
     assert((uintptr_t)old_storage - (uintptr_t)old_base == (256u - entries) * 8);
 
     assert(pvr_texture_heap_compact_step(&heap, &m) == 0);
+    assert(heap.compact_deferred);
     pvr_render_ticket_t ticket = {.id = 19};
     assert(pvr_texture_heap_track(&heap, h, &ticket) == 0);
     assert(pvr_texture_heap_discard(&heap, h) < 0);
@@ -134,6 +135,7 @@ static void check_vq(unsigned entries) {
     assert(!memcmp(view->vram, input, layout.byte_size));
     assert(!m.after.generation && pvr_texture_heap_discard(&heap, h) == 0);
     assert(pvr_texture_heap_compact_step(&heap, &m) == 1);
+    assert(!heap.compact_deferred);
     assert(m.before.generation == h.generation && m.after.generation != h.generation);
     assert(pvr_texture_heap_pin(&heap, h, &view) < 0 && errno == ESTALE);
     assert(pvr_texture_heap_pin(&heap, m.after, &view) == 0);
@@ -165,9 +167,12 @@ static void fragmented(void) {
         assert(pvr_texture_heap_alloc(&heap, &small, false, &h[i]) == 0);
         assert(pvr_texture_heap_upload(&heap, h[i], input, small.byte_size, false) == 0);
     }
+    assert(pvr_texture_heap_alloc(&heap, &big, false, &large) < 0 && errno == ENOSPC);
+    assert(!heap.fragmented); /* Full heap, no ticket wait can help. */
     for(unsigned i = 0; i < 32; i += 2)
         assert(pvr_texture_heap_free(&heap, h[i]) == 0);
     assert(pvr_texture_heap_alloc(&heap, &big, false, &large) < 0 && errno == ENOSPC);
+    assert(heap.fragmented);
     int moved, count = 0;
     while((moved = pvr_texture_heap_compact_step(&heap, &m)) == 1) {
         h[m.before.slot] = m.after;

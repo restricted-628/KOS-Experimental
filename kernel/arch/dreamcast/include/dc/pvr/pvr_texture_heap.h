@@ -22,6 +22,8 @@ typedef struct pvr_texture_heap {
     pvr_texture_heap_slot_t *slots;
     size_t count;
     uint64_t serial;
+    bool fragmented;       /**< Last allocation had enough free bytes but no suitable hole. */
+    bool compact_deferred; /**< A lower fit was blocked by a live pin on the last scan. */
 } pvr_texture_heap_t;
 
 typedef struct pvr_texture_handle {

@@ -173,6 +173,13 @@ backend and exclude unrelated device transfers such as Holly readback.
    useful tail is copied from RAM. Publish follows exact transfer and request
    retirement. Decode and staged upload run per asset. Split large
    assets if that work would exceed a frame. `ovl_bank_prepare` pumps to completion.
+   For continuous loading, hand the pending bank exclusively to an ordinary
+   worker for `ovl_bank_read_ahead`. This can combine adjacent direct texture
+   reads when the file and destination ranges both touch. After it returns,
+   poll once on the owner to publish the batch and process staged bytes.
+   Repeat if still pending. Never poll or retire while the worker owns it.
+   The [libPVR loop](../libPVR/README.md#movable-bank-textures) handles this
+   handoff automatically.
 3. At a scene boundary save A's pointer and activate B. Acquire a token before
    resolving IDs with `ovl_bank_get`. Keep it stationary through the last CPU,
    callback or DMA use, then release it. Old tokens still resolve A. Never store

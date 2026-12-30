@@ -1013,9 +1013,11 @@ pvr_fog_table_exp
 pvr_fog_table_linear
 pvr_fog_table_custom
 pvr_init
+pvr_init_defaults
 pvr_init_multipass
 pvr_init_multipass_depth
 pvr_init_multipass_ex
+pvr_init_multipass_routed
 pvr_shutdown
 pvr_mem_malloc
 pvr_mem_reservation_alloc
@@ -1072,6 +1074,7 @@ pvr_user_clip_submit
 pvr_scene_finish
 pvr_scene_finish_tracked
 pvr_frame_submit
+pvr_frame_submit_passes
 pvr_render_ticket_get_stage
 pvr_render_ticket_wait
 pvr_wait_ready
@@ -1093,6 +1096,9 @@ pvr_texture_heap_close
 pvr_texture_heap_alloc
 pvr_texture_heap_free
 pvr_texture_heap_upload
+pvr_texture_heap_begin_write
+pvr_texture_heap_commit_write
+pvr_texture_heap_abort_write
 pvr_texture_heap_pin
 pvr_texture_heap_track
 pvr_texture_heap_discard

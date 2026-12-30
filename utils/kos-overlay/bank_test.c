@@ -14,7 +14,7 @@ static unsigned char *vram, *mapping;
 static size_t page, protected_bytes;
 static bool protect, full_span;
 static cdrom_request_t req;
-static size_t cursor;
+static size_t cursor, reads, stride, reserved;
 static int opens, releases, publishes, fail_release, delayed, fault;
 static bool running, owned;
 static struct thread thread;
@@ -35,6 +35,7 @@ cdrom_request_t *fs_iso9660_read_direct_async(file_t fd, void *data, size_t n,
                                               unsigned timeout, void *cb, void *arg) {
     assert(!req.data && fd && n && !cb && !arg && timeout == 17);
     assert(!((uintptr_t)data & 31) && cursor + n * 2048 <= sizeof(file));
+    ++reads;
     req.data = data;
     req.bytes = n * 2048;
     return &req;
@@ -55,6 +56,10 @@ int cdrom_request_get_status(cdrom_request_t *r, cdrom_request_status_t *s) {
         .completed_bytes = r->bytes, .data_bytes = r->bytes,
         .io_completed_bytes = r->bytes - (fault == 1), .error = fault == 2 ? ETIMEDOUT : 0
     };
+    return 0;
+}
+int cdrom_request_wait(cdrom_request_t *r, uint32_t ms, cdrom_request_status_t *s) {
+    assert(r == &req && r->data && !running && !ms && !s);
     return 0;
 }
 int cdrom_request_destroy(cdrom_request_t *r) {
@@ -90,6 +95,28 @@ static int release(void *ctx, void *key) {
     return 0;
 }
 
+static int reserve_pair(void *ctx, const ovl_bank_catalog_t *c, const ovl_bank_asset_t *a,
+                        void **cookie, void **dst, size_t *capacity) {
+    assert(!ctx && c->count == 2 && a == &c->assets[reserved]);
+    *cookie = *dst = mapping + stride * reserved++;
+    *capacity = 2048;
+    return 0;
+}
+static int publish_pair(void *ctx, void *key) {
+    assert(!ctx && !req.data && reserved == 2 && key == mapping + stride * publishes);
+    ++publishes;
+    return 0;
+}
+static int release_pair(void *ctx, void *key) {
+    assert(!ctx && !req.data && reserved && (key == mapping || key == mapping + stride));
+    --reserved;
+    return 0;
+}
+static bool cancel_read(void *data) {
+    (void)data;
+    return true;
+}
+
 int main(void) {
     ovl_bank_options_t opts = {.ram_limit = 16384, .timeout_ms = 17,
         .textures = {NULL, reserve, copy, publish, release}};
@@ -97,7 +124,7 @@ int main(void) {
         .bytes = 2050, .encoded = 2050, .alignment = 32};
     memset(file, 0x5a, 2050);
     long pagesize = sysconf(_SC_PAGESIZE);
-    assert(pagesize >= 2048);
+    assert(pagesize >= 4096);
     page = (size_t)pagesize;
     mapping = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -170,13 +197,40 @@ int main(void) {
     /* Also cover an allocation large enough for all sector padding. */
     full_span = true;
     protected_bytes = 0;
-    assert(!ovl_bank_prepare(&b, "/cd/b", &next, &opts));
+    assert(!ovl_bank_prepare_async(&b, "/cd/b", &next, &opts));
+    assert(!ovl_bank_read_ahead(b, NULL, NULL) && publishes == 1);
+    assert(ovl_bank_poll(b) == 1);
     ovl_bank_stats_t stats;
     assert(!ovl_bank_get_stats(b, &stats) && stats.direct_bytes == 2050 &&
            !stats.scratch_bytes && !stats.staged_bytes && stats.sectors == 2);
     assert(publishes == 2 && !ovl_bank_retire(&b) && !opens && !owned);
     assert(protected_bytes == 2 * page && !mprotect(mapping, 2 * page, PROT_READ));
     assert(!memcmp(vram, file, sizeof(file)));
+    assert(!mprotect(mapping, 2 * page, PROT_READ | PROT_WRITE));
+    protect = false;
+    opts.textures = (ovl_bank_target_t){NULL, reserve_pair, copy, publish_pair, release_pair};
+    ovl_bank_asset_t pair[2] = {texture, texture};
+    for(unsigned i = 0; i < 2; ++i) {
+        pair[i].id += i;
+        pair[i].offset = 2048 * i;
+        pair[i].span = pair[i].encoded = pair[i].bytes = 2048;
+    }
+    next = (ovl_bank_catalog_t){pair, 2, sizeof(file)};
+    for(stride = 2048; stride <= 2080; stride += 32) {
+        reads = publishes = 0;
+        memset(mapping, 0xcc, 2 * page);
+        assert(!ovl_bank_prepare_async(&b, "/cd/b", &next, &opts));
+        assert(!ovl_bank_read_ahead(b, NULL, NULL) && !publishes);
+        assert(reads == (stride == 2048 ? 1 : 2));
+        assert(ovl_bank_poll(b) == 1 && publishes == 2);
+        assert(!memcmp(mapping, file, 2048) && !memcmp(mapping + stride, file + 2048, 2048));
+        if(stride != 2048) assert(mapping[2048] == 0xcc);
+        assert(!ovl_bank_retire(&b) && !reserved);
+    }
+    reads = publishes = 0;
+    assert(!ovl_bank_prepare_async(&b, "/cd/b", &next, &opts));
+    assert(ovl_bank_read_ahead(b, cancel_read, NULL) < 0 && errno == ECANCELED);
+    assert(!reads && !publishes && !ovl_bank_retire(&b) && !reserved && !opens);
     assert(!munmap(mapping, 2 * page));
     puts("PASS bank preflight, split and full DMA without readback, guards, short read, timeout and drain");
 }
