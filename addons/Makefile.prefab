@@ -32,9 +32,14 @@ all: defaultall
 check-inputs:
 	@:
 
+# A second project may already be linking the installed archive. Assemble a
+# fresh member list beside it and publish only after ar succeeds.
 linklib: $(OBJS) $(LIB_OBJS)
-	rm -f $(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET)
-	$(KOS_AR) rcs $(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET) $(OBJS) $(LIB_OBJS)
+	@set -e; out="$(KOS_BASE)/addons/lib/$(KOS_ARCH)/$(TARGET)"; \
+	    tmp=$$(mktemp -d "$$out.XXXXXX"); \
+	    trap 'rm -f "$$tmp/archive.a"; rmdir "$$tmp"' EXIT; \
+	    $(KOS_AR) rcs "$$tmp/archive.a" $(OBJS) $(LIB_OBJS); \
+	    mv -f "$$tmp/archive.a" "$$out"
 
 clean: defaultclean
          
