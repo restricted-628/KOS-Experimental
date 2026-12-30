@@ -1,7 +1,6 @@
 # G1, direct GD-ROM and optical filesystem I/O
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Storage/direct I/O**.
+Owning lane: **Storage/direct I/O**.
 
 ## Scope and entry points
 

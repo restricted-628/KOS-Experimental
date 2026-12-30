@@ -1,7 +1,6 @@
 # AICA, SPU transfers, DSP and audio streams
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **AICA audio**.
+Owning lane: **AICA audio**.
 
 ## Scope and entry points
 

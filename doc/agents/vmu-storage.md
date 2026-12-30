@@ -1,7 +1,6 @@
 # VMU storage, packages and display
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Kernel/platform + storage**.
+Owning lane: **Kernel/platform + storage**.
 
 ## Scope and entry points
 

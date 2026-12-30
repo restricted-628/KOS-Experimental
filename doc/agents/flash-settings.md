@@ -1,7 +1,6 @@
 # Flash configuration and persistent settings
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Kernel/platform + networking**.
+Owning lane: **Kernel/platform + networking**.
 
 ## Scope and entry points
 

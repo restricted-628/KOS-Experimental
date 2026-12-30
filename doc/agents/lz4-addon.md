@@ -1,6 +1,6 @@
 # LZ4 Dreamcast addon
 
-Read root `AGENTS.md` and relevant `notes.md` decisions first. Owning lane:
+See the LZ4 decisions in `notes.md`. Owning lane:
 **LZ4 addon**. This guide routes work; it is not a blanket redesign assignment.
 
 ## Scope and entry points

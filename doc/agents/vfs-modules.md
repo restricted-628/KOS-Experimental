@@ -1,7 +1,6 @@
 # VFS, name manager and module lifetimes
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Storage + kernel**.
+Owning lane: **Storage + kernel**.
 
 ## Scope and entry points
 

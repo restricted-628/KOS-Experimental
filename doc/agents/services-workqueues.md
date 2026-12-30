@@ -1,7 +1,6 @@
 # Service Executor, workqueues and deferred events
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Fibers/services**.
+Owning lane: **Fibers/services**.
 
 ## Scope and entry points
 

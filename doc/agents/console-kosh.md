@@ -1,6 +1,6 @@
 # Kosh, Conio and KUI
 
-Read root `AGENTS.md` and `notes.md` D15 first. Owning lane:
+See `notes.md` D15. Owning lane:
 **Kosh addon**, including Conio integration.
 
 ## Addon boundaries

@@ -1,7 +1,6 @@
 # GAPS SRAM and resident-loader handoff
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Networking/BBA + storage**.
+Owning lane: **Networking/BBA + storage**.
 
 ## Scope and entry points
 

@@ -1,7 +1,6 @@
 # Video modes and the low-level PVR pipeline
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Graphics**.
+Owning lane: **Graphics**.
 
 ## Scope and entry points
 

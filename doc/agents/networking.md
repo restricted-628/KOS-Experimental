@@ -1,7 +1,6 @@
 # Network drivers and NetBSD stack adaptation
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Networking/BBA**.
+Owning lane: **Networking/BBA**.
 
 ## Scope and entry points
 

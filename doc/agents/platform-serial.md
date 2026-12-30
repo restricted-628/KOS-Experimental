@@ -1,7 +1,6 @@
 # Startup, expansion probes and serial/debug paths
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Kernel/platform**.
+Owning lane: **Kernel/platform**.
 
 ## Scope and entry points
 

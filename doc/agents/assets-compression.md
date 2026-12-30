@@ -1,7 +1,6 @@
 # Assets, textures, compression and host converters
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Graphics + storage**.
+Owning lane: **Graphics + storage**.
 
 ## Scope and entry points
 

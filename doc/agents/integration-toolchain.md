@@ -1,7 +1,6 @@
 # Integration, builds and upstream maintenance
 
-Task guide for KOS Experimental. Read root `AGENTS.md` first; this is a
-routing aid, not permission for broad changes. Owning lane: **Integration**.
+Owning lane: **Integration**.
 
 ## Scope and entry points
 

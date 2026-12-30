@@ -1,13 +1,10 @@
 # Component task guides — KOS Experimental
 
-Read root `AGENTS.md` first. Choose the smallest relevant guide below, then
-read related guides only when the assigned change crosses an interface.
-Do not load the entire guide collection into every chat or treat a guide as permission to
-implement a broad roadmap.
-
-[Programmer’s manual](../README.md) covers application use. The guides below
-locate implementation files, tests and cross-component review points. Check
-[earlier audit results](../history/README.md) against the selected revision.
+For application code, use the [programmer’s manual](../README.md) and
+[drop-in examples](../../examples/dreamcast/drop-in/README.md).
+These development notes locate source files, tests and related interfaces.
+The original work assignments and [audit results](../history/README.md)
+are historical. Check paths and counts against the selected revision.
 
 ## Choose a component
 
@@ -49,7 +46,7 @@ without claiming a new per-path recount.
 
 For example:
 
-> Read AGENTS.md, relevant decisions in notes.md, and
+> Read the relevant decisions in notes.md and
 > doc/agents/disc-g1.md. In the assigned isolated checkout/base, investigate the
 > named direct-stream cancellation/retirement issue. Complete the source gate,
 > implement the smallest justified correction within the existing contract, and
@@ -119,7 +116,3 @@ component, update the appropriate guide and routing inventory. If a task spans
 areas, record one primary owner and required reviewers before editing. Keep the
 accepted decision in root `notes.md`, the shipped iteration in
 `CHANGELOG.fork.md`, and private evidence/paths in the external control folder.
-
-Do not create nested AGENTS files for every source directory merely to duplicate
-these guides. The root routing rule deliberately makes instruction loading
-selective while leaving the source tree intact.
