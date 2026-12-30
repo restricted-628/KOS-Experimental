@@ -98,6 +98,11 @@ static const char *verify_skin_weight_plan(const pvr_skin_palette_t *palette,
 
     for(unsigned in_place = 0; in_place < 2; ++in_place)
     for(unsigned failure = 0; failure < 5; ++failure) {
+#ifdef __sh__
+        /* Only the host checks for nonfinite inputs and arithmetic overflow. */
+        if(failure == 1)
+            continue;
+#endif
         int status[2], errors[2];
         for(unsigned admitted = 0; admitted < 2; ++admitted) {
             memcpy(input, original, sizeof(input));
@@ -148,6 +153,10 @@ static const char *verify_skin_weight_plan(const pvr_skin_palette_t *palette,
     }
 
     for(unsigned failure = 0; failure < 11; ++failure) {
+#ifdef __sh__
+        if(failure == 0 || failure == 4)
+            continue;
+#endif
         pvr_skin_influences_t saved = source[2].value;
         if(failure == 0) source[2].value.weight[0] = NAN;
         if(failure == 1) source[2].value.weight[0] = -1;
@@ -191,6 +200,7 @@ static const char *verify_skin_weight_plan(const pvr_skin_palette_t *palette,
             return "weight plan admission/overlap rejection";
     }
 
+#ifndef __sh__
     /* Small positive weight rounds to zero after normalization. It still
        participates: overflow * zero must not be silently skipped. */
     matrix_t extreme_positions[2] = { { { 0 } }, { { 0 } } };
@@ -223,6 +233,7 @@ static const char *verify_skin_weight_plan(const pvr_skin_palette_t *palette,
     }
     if(memcmp(output[0], output[1], sizeof(output[0])))
         return "weight plan underflow output";
+#endif
     return NULL;
 }
 
@@ -322,6 +333,10 @@ static const char *verify_skin_matrices(bool (*state_unchanged)(void),
         }
         /* Invalid active indices and nonfinite matrices reject publication. */
         for(unsigned invalid_matrix = 0; invalid_matrix < 2; ++invalid_matrix) {
+#ifdef __sh__
+            if(invalid_matrix)
+                continue;
+#endif
             memcpy(input, original, sizeof(input));
             memset(output, 0x5a, sizeof(output));
             memcpy(before, output, sizeof(output));
@@ -363,6 +378,10 @@ static const char *verify_skin_matrices(bool (*state_unchanged)(void),
        weights remain mutable and are still validated before publication. */
     for(unsigned general = 0; general < 2; ++general)
     for(unsigned failure = 0; failure < 7; ++failure) {
+#ifdef __sh__
+        if(failure == 0 || failure == 3)
+            continue;
+#endif
         pvr_deform_vertex_t checked[4];
         pvr_deform_result_t results[2];
         int status[2], errors[2];
@@ -413,6 +432,10 @@ static const char *verify_skin_matrices(bool (*state_unchanged)(void),
 
     /* Preparation must be transactional, even when a late joint is invalid. */
     for(unsigned failure = 0; failure < 7; ++failure) {
+#ifdef __sh__
+        if(failure < 2)
+            continue;
+#endif
         pvr_skin_prepared_palette_t saved;
         memset(imported, 0x5a, sizeof(imported));
         memcpy(import_before, imported, sizeof(imported));

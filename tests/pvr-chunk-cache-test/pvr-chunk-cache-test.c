@@ -8,7 +8,7 @@
 #include <dc/pvr_chunk_cache_asset.h>
 #include <dc/pvr_chunk_toon.h>
 #include <dc/pvr_chunk_wire.h>
-#include "wire-draw-fixtures.h"
+#include "../../examples/dreamcast/sh4zam/integration/wire-draw-fixtures.h"
 #include <dc/pvr_chunk_uv.h>
 
 #include <assert.h>
@@ -19,8 +19,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "toon-draw-fixtures.h"
-#include "two-volume-toon-fixtures.h"
+#include "../../examples/dreamcast/sh4zam/integration/toon-draw-fixtures.h"
+#include "../../examples/dreamcast/sh4zam/integration/two-volume-toon-fixtures.h"
 
 #define VERTEX_HEADER(type, size) ((uint32_t)(type) | \
                                    ((uint32_t)(size) << 16))

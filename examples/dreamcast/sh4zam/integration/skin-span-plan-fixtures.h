@@ -53,6 +53,11 @@ static const char *verify_skin_span_plan(const pvr_skin_palette_t *palette,
 
     for(unsigned in_place = 0; in_place < 2; ++in_place)
     for(unsigned failure = 0; failure < 5; ++failure) {
+#ifdef __sh__
+        /* Only the host checks for nonfinite inputs and arithmetic overflow. */
+        if(failure == 1)
+            continue;
+#endif
         int status[2], errors[2];
         for(unsigned admitted = 0; admitted < 2; ++admitted) {
             memcpy(input, original, sizeof(input));
@@ -99,6 +104,10 @@ static const char *verify_skin_span_plan(const pvr_skin_palette_t *palette,
     }
 
     for(unsigned failure = 0; failure < 18; ++failure) {
+#ifdef __sh__
+        if(failure == 4 || failure == 8)
+            continue;
+#endif
         pvr_skin_span_t saved_span = spans[2].span;
         pvr_skin_weight_t originals[7];
         pvr_skin_span_stream_t trial = stream;
@@ -180,6 +189,7 @@ static const char *verify_skin_span_plan(const pvr_skin_palette_t *palette,
        results[0].deformed_vertices)
         return "empty span plan";
 
+#ifndef __sh__
     /* Active source weights remain active after normalization underflows. */
     matrix_t extreme_positions[2] = { { { 0 } }, { { 0 } } };
     pvr_normal_matrix_t extreme_normals[2] = { { { { 0 } } }, { { { 0 } } } };
@@ -211,6 +221,7 @@ static const char *verify_skin_span_plan(const pvr_skin_palette_t *palette,
     }
     if(memcmp(output[0], output[1], sizeof(output[0])))
         return "span plan underflow output";
+#endif
     return NULL;
 }
 #endif

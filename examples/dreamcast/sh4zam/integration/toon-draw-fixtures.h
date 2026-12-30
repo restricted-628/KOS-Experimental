@@ -171,6 +171,11 @@ static bool toon_draw_fixtures(void) {
         /* 72 successful combinations plus dynamic failures per strip mode. */
         for(unsigned scenario = 0; scenario < 84; ++scenario) {
             unsigned failure = scenario < 72 ? 0 : scenario - 71;
+#ifdef __sh__
+            /* Only the host checks for nonfinite inputs and arithmetic overflow. */
+            if(failure == 4 || failure == 5 || failure == 12)
+                continue;
+#endif
             unsigned mask = failure ? 7 : scenario % 8;
             unsigned region = failure ? 0 : scenario / 24;
             pvr_chunk_clip_policy_t policy = failure ? PVR_CHUNK_CLIP_ASSUME_VISIBLE :

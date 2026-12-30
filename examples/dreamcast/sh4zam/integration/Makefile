@@ -11,16 +11,9 @@ all: rm-elf $(TARGET).elf u16-trig-test.elf fast-trig-probe.elf compose-bench.el
 
 include $(KOS_BASE)/Makefile.rules
 
-KOS_CFLAGS += -I$(KOS_BASE)/tests/animation-test
-KOS_CFLAGS += -I$(KOS_BASE)/tests/pvr-chunk-cache-test
-KOS_CFLAGS += -I$(KOS_BASE)/tests/pvr-deform-test
-$(OBJS): $(KOS_BASE)/tests/pvr-deform-test/skin-fixtures.h
-$(OBJS): $(KOS_BASE)/tests/pvr-deform-test/skin-span-plan-fixtures.h
 $(OBJS): $(KOS_BASE)/addons/include/dc/pvr_skin_prepared.h
-$(OBJS): $(KOS_BASE)/tests/animation-test/matrix-fixtures.h
-$(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/toon-draw-fixtures.h
-$(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/wire-draw-fixtures.h
-$(OBJS): $(KOS_BASE)/tests/pvr-chunk-cache-test/two-volume-toon-fixtures.h
+$(OBJS): skin-fixtures.h skin-span-plan-fixtures.h matrix-fixtures.h
+$(OBJS): toon-draw-fixtures.h wire-draw-fixtures.h two-volume-toon-fixtures.h
 $(OBJS): release-fixtures.h fft-fixtures.h
 $(OBJS): rotation-fixtures.h
 

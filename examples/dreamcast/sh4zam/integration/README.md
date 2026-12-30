@@ -18,7 +18,14 @@ matrix/vector types and SH4ZAM types. New performance-sensitive graphics code
 should keep SH4ZAM types throughout its transform pipeline and convert only at
 an established API boundary.
 
-The shared `tests/animation-test/matrix-fixtures.h` fixture also checks:
+The Dreamcast graphics paths expect finite inputs and intermediate results.
+The shared skinning, wire and toon fixtures test NaN and overflow rejection on
+the development PC. Run them from the SDK root with `make -C tests/pvr-deform-test test`
+and `make -C tests/pvr-chunk-cache-test test`. On Dreamcast, the example
+checks errors such as invalid joint indices, callback failures and unusable
+projection depths without adding floating-point checks to the runtime.
+
+The shared [matrix fixture](matrix-fixtures.h) also checks:
 
 - Non-unit quaternions, rotation order, nonuniform/negative/zero scales, and
   translation against independently tabulated TRS matrices.
@@ -37,12 +44,12 @@ possible inputs. Success prints an additional line:
 SH4ZAM TRS, rolled camera, compose aliasing, XMTRX: PASS
 ```
 
-The shared `tests/pvr-deform-test/skin-fixtures.h` tests fixed-four and
+The shared [skin fixture](skin-fixtures.h) tests fixed-four and
 variable-span skinning against independent double-precision arithmetic.
 It covers nonsymmetric position/normal matrices, normalized weight blending,
 in-place output, inactive weights, output guards, rejected inputs, and XMTRX
 preservation. It exercises both checked and prepared palettes, verifies that
-preparation copies the original matrices, and rejects late invalid joints
+preparation copies the original matrices and checks invalid joint indices
 without modifying the prior snapshot or storage. Checked/prepared results
 match byte-for-byte for dynamic vertex/weight failures and valid-prefix
 publication. Capacity, overlapping output, invalid descriptors and storage
@@ -51,8 +58,8 @@ on host.
 
 The same fixture also tests the fixed-four immutable weight plan. It compares
 checked/prepared output, errors and progress with strided weights and in-place
-vertices, checks copied ownership and failed preparation transactions, and
-preserves the overflow behavior of active weights that normalize to zero.
+vertices. It also checks copied ownership and failed preparation transactions.
+The host checks overflow when active weights normalize to zero.
 Success adds:
 
 ```text
@@ -64,15 +71,11 @@ overlapping/shared spans with different normalization totals, repeated joints,
 omitted zero slots, unreferenced malformed weights, empty plans, copied input
 ownership, exact query capacities, transactional failures, output overlap and
 dynamic valid-prefix errors. Prepared output matches the checked span path
-byte-for-byte and the independent scalar oracle. Active weights rounded to
-zero retain checked overflow rejection. Every apply is checked for XMTRX
+byte-for-byte and the independent scalar oracle. The host verifies overflow rejection
+for active weights rounded to zero. Every apply is checked for XMTRX
 preservation on target.
 
-On 2026-09-19 this skin fixture and the full integration example passed
-Flycast interpreter and dynarec after the skinning host-backend consolidation.
-No hardware performance or numerical certification is implied.
-
-Finally, it attaches the current thread with
+The example attaches the current thread with
 `KFIBER_ATTACH_MATH_CONTEXT` and proves that the main fiber and a child fiber
 retain independent XMTRX matrices across two cooperative transfers. Lightweight
 fibers remain the default for applications that do not need this preservation.
@@ -84,8 +87,8 @@ matrix is restored after complete and rejected geometry projection and remains
 untouched by Chunk model and one-off camera/frustum operations.
 
 It additionally builds and admits an ordinary draw cache, compares its output
-byte-for-byte with the checked immediate path, and rejects both a NaN produced
-by a per-frame callback and zero homogeneous W without publishing a strip.
+byte-for-byte with the checked immediate path, and confirms that a callback returning
+`ECANCELED` or a zero homogeneous W stops publication of the strip.
 XMTRX is checked after each successful or rejected admitted draw. Success adds:
 
 ```text
@@ -95,7 +98,7 @@ Admitted Chunk draw, rejection, XMTRX: PASS
 The shared wire fixture compares checked/admitted output, callback counts,
 progress, errno and output guards across every clip policy, topology, color
 mode, and resolver/vertex/profile callback combination. It checks callback
-errors, NaN output, zero projection W, capacity and overlap rejection, and
+errors, zero projection W, capacity and overlap rejection, and
 verifies deformation scratch is not written when no resolver is supplied.
 XMTRX is preserved after successful and rejected wire calls. Success adds:
 
@@ -116,17 +119,17 @@ instrumentation or extra caller workspace is introduced.
 The same reuse checks now include SPLIT/DROP's original homogeneous X/Y/W
 cache. Two near-plane-crossing edges share an endpoint but require different
 intersections and interpolated colors; independent expectations check both.
-Begin-time mutation, degenerate edges and late transform overflow retain
-checked output/progress/error behavior across all clip policies. Host probes
-count requested homogeneous cache misses (not completed instructions on error)
-as well as ASSUME_VISIBLE projection requests. Per-edge clipping is never
+Begin-time mutation and degenerate edges retain checked output, progress
+and errors across all clip policies. The host also checks late transform
+overflow. Host probes count homogeneous cache misses and ASSUME_VISIBLE
+projection requests, including requests that end in errors. Per-edge clipping is never
 replaced by reuse of an intersection or a perspective-divided endpoint.
 
 The two-volume fixture covers both 32-byte color and 64-byte textured caches,
 with and without a prepare callback. It compares checked/admitted output,
 including buffer guards, and verifies the full temporary-union callback
-contract for packed color packets. NaN callback output and zero W are rejected
-without sink publication; XMTRX remains unchanged. Success adds:
+contract for packed color packets. Callback cancellation and zero W both
+prevent publication and preserve XMTRX. Success adds:
 
 ```text
 Admitted two-volume color/textured draws, rejection, XMTRX: PASS
@@ -134,8 +137,8 @@ Admitted two-volume color/textured draws, rejection, XMTRX: PASS
 
 The modifier fixture compares checked/admitted 64-byte triangles with and
 without a policy callback, including user words, packet fields, buffer guards,
-and numeric positions. It rejects NaN and zero W independently at each of the
-three corners of the second triangle. The first triangle remains published,
+and numeric positions. It tests invalid depth independently at each
+of the three corners of the second triangle. The first triangle remains published,
 the unfinished volume is not counted, the failing workspace matches the
 checked path, and XMTRX remains unchanged after every draw. Success adds:
 
@@ -143,13 +146,13 @@ checked path, and XMTRX remains unchanged after every draw. Success adds:
 Admitted modifier triangles, rejection, XMTRX: PASS
 ```
 
-The shared `tests/pvr-chunk-cache-test/toon-draw-fixtures.h` compares ordinary
+The shared [toon fixture](toon-draw-fixtures.h) compares ordinary
 toon and outline checked/admitted paths across smooth, flat, and IGNORE_LIGHT
 strips, all three clipping policies, inside/intersecting/outside geometry, and
 all resolver/vertex-policy/profile-policy combinations. It checks output bytes,
 buffer guards, callback counts, progress and errno on success and partial
-failure, including capacity, overlap, malformed dynamic profiles, callback
-NaNs, and unusable W. No-resolver admitted draws leave deformation scratch
+failure, including capacity, overlap, malformed dynamic profiles and
+unusable W. No-resolver admitted draws leave deformation scratch
 untouched. Every target draw must preserve XMTRX. Success adds:
 
 ```text
@@ -160,7 +163,7 @@ The shared two-volume toon packet regression exercises both 32-byte color
 and 64-byte textured formats with smooth, flat and unlit strips; all three
 clipping policies; shade-band subdivision; and inside/crossing triangles.
 It checks packed commands, both color/UV sets, exact unlit positions and
-clipped area, output guards, and NaN/zero-W/capacity rejection. It also compares
+clipped area, output guards, and zero-W and capacity rejection. It also compares
 checked emission against the admitted two-volume toon entry point, including
 resolver/prepare combinations, filtering, callback errors, invalid profiles
 and workspace overlap. Output bytes, errno, progress and callback counts must
@@ -203,25 +206,9 @@ RESULT: PASS (SH4ZAM 0.11.0 camera, frustum, geometry, and fibers)
 The same result is shown on a green framebuffer for emulator or hardware
 validation that does not provide a debug console.
 
-On 2026-08-23, the camera, frustum, geometry, and fiber paths produced the
-expected result in Flycast with both the SH-4 interpreter and dynarec. The
-Chunk model extension subsequently passed in Flycast on 2026-09-08 with
-explicit interpreter and dynarec selections after the clean GCC 16.2.0 KOS
-build incorporating official master through `33c6e0ba`. Both runs printed the
-then-current 0.8 result, covering model emission and matrix restoration as well as the
-earlier checks. This is an emulator correctness fixture, not a physical-device
-numerical or performance certification.
-
-The 0.8.1 upgrade was force-rebuilt with SH-4 GCC 16.2.0 on 2026-09-19.
-Interpreter and dynarec runs passed the complete integration fixture including
-the new release probes. The optional fast-math diagnostic failed in both
-modes; that failure is documented separately below rather than counted as a
-passing integration result.
-
-The subsequent temporary PR #70 pin was force-rebuilt on the same date.
-The main integration fixture and direct fast-math probe both passed in
-Flycast interpreter and dynarec modes; the helper's full-angle sweep passed
-all four lanes on GCC 14 host and Flycast dynarec. Hardware remains untested.
+Run the same ELF under the Flycast interpreter and dynamic recompiler to
+compare the serial results. These checks cover correctness in the emulator.
+Use hardware for performance measurements.
 
 ## Skinning workload benchmark
 
@@ -362,13 +349,9 @@ selected until hardware measurements establish the tradeoff.
 
 After sourcing `environ.sh`, build `make fast-trig-probe.elf` in this directory.
 Only `fast-trig-call.c` is compiled with `-ffast-math`; the validator is strict.
-This diagnostic fails with the originally tested 0.8.1 commit because its new
-u16-angle fast path uses the wrong angle conversion. KOS now pins official
-v0.9.0, which uses inline FSCA for runtime SH-4 u16 calls even with fast-math.
-The default example build includes the probe and it
-must now report `RESULT: PASS (SH4ZAM fast-math u16 trig)`. Expected values
-and tolerance are unchanged. See the [adapter documentation](../../../../addons/libsh4zam/README.md)
-for source provenance and the policy if reverting to the original 0.8.1 commit.
+Run the probe and look for `RESULT: PASS (SH4ZAM fast-math u16 trig)`.
+The default example build includes this probe. See the [adapter documentation](../../../../addons/libsh4zam/README.md)
+for the current source revision.
 
 ## Upstream and KOS u16 regression
 

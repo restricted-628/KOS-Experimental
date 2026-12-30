@@ -24,7 +24,7 @@ SOURCES = pvr-chunk-cache-test.c \
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) toon-draw-fixtures.h wire-draw-fixtures.h two-volume-toon-fixtures.h \
+$(TARGET): $(SOURCES) ../../examples/dreamcast/sh4zam/integration/toon-draw-fixtures.h ../../examples/dreamcast/sh4zam/integration/wire-draw-fixtures.h ../../examples/dreamcast/sh4zam/integration/two-volume-toon-fixtures.h \
            ../../addons/libPVR/src/pvr_chunk_wire.c
 $(TARGET): ../../addons/libPVR/src/pvr_frustum_internal.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
@@ -34,7 +34,7 @@ test: $(TARGET)
 
 dreamcast: $(DREAMCAST_TARGET)
 
-$(DREAMCAST_TARGET): pvr-chunk-cache-test.c toon-draw-fixtures.h wire-draw-fixtures.h two-volume-toon-fixtures.h
+$(DREAMCAST_TARGET): pvr-chunk-cache-test.c ../../examples/dreamcast/sh4zam/integration/toon-draw-fixtures.h ../../examples/dreamcast/sh4zam/integration/wire-draw-fixtures.h ../../examples/dreamcast/sh4zam/integration/two-volume-toon-fixtures.h
 	kos-cc $(KOS_CSTD) -Wall -Wextra $< -lm -o $@
 
 clean:

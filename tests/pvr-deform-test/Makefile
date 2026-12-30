@@ -13,7 +13,7 @@ SOURCES = pvr-deform-test.c \
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) skin-fixtures.h skin-span-plan-fixtures.h \
+$(TARGET): $(SOURCES) ../../examples/dreamcast/sh4zam/integration/skin-fixtures.h ../../examples/dreamcast/sh4zam/integration/skin-span-plan-fixtures.h \
           ../../addons/include/dc/pvr_skin_prepared.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 

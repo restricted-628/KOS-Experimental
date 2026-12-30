@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "matrix-fixtures.h"
+#include "../../examples/dreamcast/sh4zam/integration/matrix-fixtures.h"
 
 static int close_enough(float actual, float expected) {
     return isfinite(actual) && fabsf(actual - expected) <= 0.00003f;

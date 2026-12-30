@@ -111,6 +111,12 @@ static bool two_volume_toon_draw_compare(
     for(unsigned crossing = 0; crossing < 2; ++crossing)
     for(unsigned callbacks = 0; callbacks < 4; ++callbacks)
     for(unsigned failure = 0; failure < 10; ++failure) {
+#ifdef __sh__
+        /* Only the host checks for nonfinite inputs and arithmetic overflow. */
+        if((failure == 1 && (callbacks & 2)) ||
+           (failure == 4 && (callbacks & 1)))
+            continue;
+#endif
         pvr_frustum_t frustum;
         pvr_chunk_toon_profile_t p = *profile;
         pvr_chunk_toon_result_t results[2] = { { 0 }, { 0 } };
@@ -263,6 +269,10 @@ static bool two_volume_toon_fixtures(void) {
         for(unsigned policy = 0; policy < 3; ++policy)
         for(unsigned crossing = 0; crossing < 2; ++crossing)
         for(unsigned failure = 0; failure < 4; ++failure) {
+#ifdef __sh__
+            if(failure == 1)
+                continue;
+#endif
             pvr_geometry_vertex_sink_t sink;
             pvr_chunk_toon_result_t result;
             float x[3] = { 0 }, y[3] = { 0 };

@@ -137,7 +137,7 @@ static bool close_enough(float actual, float expected) {
 #include "fft-fixtures.h"
 #include "rotation-fixtures.h"
 
-static int invalid_cached_position(const pvr_chunk_render_state_t *state,
+static int reject_cached_vertex(const pvr_chunk_render_state_t *state,
                                    uint16_t index,
                                    const pvr_deform_vertex_t *deformation,
                                    pvr_vertex_t *vertex, void *data) {
@@ -145,8 +145,9 @@ static int invalid_cached_position(const pvr_chunk_render_state_t *state,
     (void)index;
     (void)deformation;
     (void)data;
-    vertex->x = NAN;
-    return 0;
+    (void)vertex;
+    errno = ECANCELED;
+    return -1;
 }
 
 static int prepare_two_volume_probe(const pvr_chunk_render_state_t *state,
@@ -155,8 +156,8 @@ static int prepare_two_volume_probe(const pvr_chunk_render_state_t *state,
     void *data) {
     (void)state; (void)index; (void)deformation;
     if(data) {
-        vertex->color.x = NAN;
-        return 0;
+        errno = ECANCELED;
+        return -1;
     }
     if(format == PVR_GEOMETRY_VERTEX_TWO_VOLUME_COLOR) {
         unsigned char *bytes = (unsigned char *)vertex;
@@ -241,7 +242,8 @@ static bool verify_two_volume_draws(const pvr_chunk_model_t *base) {
             if(pvr_chunk_model_two_volume_cache_draw_emit(&draw, &matrix, &sink,
                    workspace, 3, NULL, NULL, NULL,
                    rejection ? NULL : prepare_two_volume_probe, &kind, &result) != -1 ||
-               errno != EDOM || sink.emitted_vertices || result.emitted_vertices ||
+               errno != (rejection ? EDOM : ECANCELED) ||
+               sink.emitted_vertices || result.emitted_vertices ||
                memcmp(expected, actual, sizeof(expected)))
                 return false;
             shz_xmtrx_store_4x4(&observed);
@@ -270,12 +272,9 @@ static int prepare_modifier_probe(
     triangle->d1 = 0x12340000 | indices[2];
     if(probe->calls++ == 1) {
         switch(probe->rejection) {
-            case 0: triangle->ax = NAN; break;
-            case 1: triangle->by = NAN; break;
-            case 2: triangle->cz = NAN; break;
-            case 3: triangle->az = -1; break;
-            case 4: triangle->bz = -1; break;
-            case 5: triangle->cz = -1; break;
+            case 0: triangle->az = -1; break;
+            case 1: triangle->bz = -1; break;
+            case 2: triangle->cz = -1; break;
         }
     }
     return 0;
@@ -315,8 +314,8 @@ static bool verify_modifier_draws(const pvr_chunk_model_t *base) {
                                              NULL, NULL, &cache) < 0 ||
        pvr_chunk_model_modifier_cache_draw_prepare(&cache, &draw) < 0)
         return false;
-    /* -2: no callback; -1: successful callback; 0..5: bad A/B/C or W. */
-    for(int rejection = -2; rejection < 6; ++rejection) {
+    /* -2: no callback; -1: successful callback; 0..2: invalid depth at A, B or C. */
+    for(int rejection = -2; rejection < 3; ++rejection) {
         memset(output, 0x5a, sizeof(output));
         for(unsigned admitted = 0; admitted < 2; ++admitted) {
             modifier_probe_t probe = { 0, rejection };
@@ -608,8 +607,8 @@ int main(int argc, char **argv) {
             errno = 0;
             if(pvr_chunk_model_cache_draw_emit(&draw, &established, &compact_sink,
                    compact_workspace, 3, NULL, NULL, NULL,
-                   rejection ? NULL : invalid_cached_position, NULL, &result) != -1 ||
-               errno != EDOM || compact_sink.emitted_vertices ||
+                   rejection ? NULL : reject_cached_vertex, NULL, &result) != -1 ||
+               errno != (rejection ? EDOM : ECANCELED) || compact_sink.emitted_vertices ||
                memcmp(expected, compact_output, sizeof(expected)))
                 FAIL("admitted compact rejection");
             shz_xmtrx_store_4x4(&observed);

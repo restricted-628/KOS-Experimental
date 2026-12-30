@@ -14,7 +14,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "skin-fixtures.h"
+#include "../../examples/dreamcast/sh4zam/integration/skin-fixtures.h"
 
 static int close_enough(float actual, float expected) {
     return isfinite(actual) && fabsf(actual - expected) <= 0.00002f;

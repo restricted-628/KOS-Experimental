@@ -14,7 +14,7 @@ SOURCES = animation-test.c $(MATH_DIR)/animation.c \
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) matrix-fixtures.h
+$(TARGET): $(SOURCES) ../../examples/dreamcast/sh4zam/integration/matrix-fixtures.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
 test: $(TARGET)

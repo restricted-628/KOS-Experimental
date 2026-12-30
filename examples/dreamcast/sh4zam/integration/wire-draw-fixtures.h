@@ -135,6 +135,11 @@ static bool wire_reuse_boundaries(const pvr_chunk_model_cache_t *cache) {
     WIRE_CHECK(capacity <= 128 && cache->maximum_strip_vertices <= 8);
     for(unsigned policy = 0; policy < 3; ++policy)
     for(unsigned scenario = 0; scenario < 8; ++scenario) {
+#ifdef __sh__
+        /* Only the host checks for nonfinite inputs and arithmetic overflow. */
+        if(scenario == 3 || scenario == 7)
+            continue;
+#endif
         if(scenario == 6 && policy == PVR_CHUNK_CLIP_ASSUME_VISIBLE) continue;
         for(unsigned admitted = 0; admitted < 2; ++admitted) {
             matrix_t matrix = {
@@ -239,6 +244,11 @@ static bool wire_draw_fixtures(const pvr_chunk_model_cache_t *cache) {
     for(unsigned color = 0; color < 2; ++color)
     for(unsigned callbacks = 0; callbacks < 16; ++callbacks)
     for(unsigned failure = 0; failure < 10; ++failure) {
+#ifdef __sh__
+        if((failure == 4 && (callbacks & 1)) || (failure == 5 && (callbacks & 2)) ||
+           (failure == 6 && (callbacks & 4)))
+            continue;
+#endif
         pvr_chunk_wire_result_t result[2];
         wire_probe_t probe[2] = { { 0 }, { 0 } };
         int rc[2] = { -1, -1 }, errors[2] = { 0, 0 };
