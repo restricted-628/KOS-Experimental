@@ -32,30 +32,56 @@ For a voice bank, copy `voice-bank`. The example decodes a silent clip and repor
 
 The [bank and service example](../../examples/dreamcast/pvr/overlay_banks/)
 runs a complete frame loop with direct disc reads. Start with the ordinary
-game thread. Add cooperative jobs when you have bounded work that can run
-between frames. Include [game_services.h](../../include/kos/game_services.h)
-and declare only the presets you use in static storage.
+game thread. Enable [independent workers](../../include/kos/game_worker.h)
+for tasks that need their own scheduling or blocking waits. Each one sleeps
+until a message arrives and processes it on its own persistent fiber.
+The SH-4 executes one thread at a time. Each additional worker costs an
+8 KiB thread stack plus the task stack, mailbox and runtime state.
 
-| Work | Owner and handoff | Preset stack |
+| Work | Owner and handoff | Task fiber stack |
 | --- | --- | --- |
-| Controller input and game rules | Snapshot Maple on the owner. Send values or a retained snapshot to simulation. | `game_simulation_t` 8 KiB |
-| Animation and visibility | Prepare the next pose in a free buffer. Publish it to the renderer when complete. | `game_animation_t` 16 KiB |
-| Streaming and media | Plan requests or decode bounded slices. Send asset IDs to the owner. | `game_stream_t` 16 KiB |
+| Controller input and game rules | Snapshot Maple on the owner. Send values or a retained snapshot to simulation. | `PVR_GAME_SIMULATION` 8 KiB |
+| Animation and visibility | Prepare the next pose in a free buffer. Publish it to the renderer when complete. | `PVR_GAME_ANIMATION` 16 KiB |
+| Streaming and media | Plan requests or decode bounded slices. Send asset IDs to the owner. | `PVR_GAME_STREAM` 16 KiB |
 | GD-ROM | The direct SPI driver owns commands and DMA. The game thread can run [a disc task](../../include/kos/game_disc.h) that awaits those requests. | `game_disc_task_t` 8 KiB |
 | PVR and resource banks | The game thread owns libOVL, texture allocation, scene submission and ticket retirement. | Game thread |
-| Audio | Prepare commands on a fiber. Keep blocking stream callbacks and DMA on [the sound polling thread](../../kernel/arch/dreamcast/include/dc/sound/stream_service.h) or a dedicated audio owner. | `game_audio_t` 8 KiB |
-| Saves | Serialize a stable snapshot incrementally. Hand off VMU I/O to the storage owner. | `game_save_t` 8 KiB |
-| Networking | Process queued packets and game state. Leave blocking sockets and protocol timers with their network owners. | `game_network_t` 8 KiB |
+| Audio | Prepare commands on a fiber. Keep blocking stream callbacks and DMA on [the sound polling thread](../../kernel/arch/dreamcast/include/dc/sound/stream_service.h) or a dedicated audio owner. | `PVR_GAME_AUDIO` 8 KiB |
+| Saves | Serialize a stable snapshot incrementally. Hand off VMU I/O to the storage owner. | `PVR_GAME_SAVE` 8 KiB |
+| Networking | Process queued packets and game state. Leave blocking sockets and protocol timers with their network owners. | `PVR_GAME_NETWORK` 8 KiB |
 
-All six mailbox presets share one game-owned [service executor](../../include/kos/fiber_service.h).
-Register them together before starting it. Each handler processes one copied
-pair of words and yields. A pointer in a message remains borrowed. Keep its
-storage live until the consumer is done. On `EAGAIN` retain required work
-and retry later. For expendable input snapshots you can keep only the newest.
-Avoid blocking waits on this thread. Use the math-context executor option if
-a handler must preserve XMTRX across a cooperative switch. The listed sizes
-are starting budgets. Keep large workspaces outside the stack and measure
-your own handlers before shipping.
+To let the SDK own setup, use [pvr_game.h](../../addons/include/dc/pvr_game.h).
+Set the handlers you need and pass the optional disc entry, render preparation
+callbacks and bank configuration together. The [two-pass example](../../examples/dreamcast/pvr/overlay_banks/runtime.c)
+runs simulation and render preparation on different workers. The preparation
+fiber defaults to 16 KiB and uses one input and two CPU output buffers.
+Each worker preserves XMTRX across fiber switches. Set `priority` per role
+if a subsystem needs a different scheduling priority. The default bank
+reader uses a separate 16 KiB thread for blocking waits. The direct drive
+driver owns commands and DMA. Select `frames.manual_io` for owner polling.
+
+Worker handlers receive a copied pair of words. A pointer in a message
+remains borrowed. Keep its storage live until the consumer finishes.
+On `EAGAIN` retain required work and retry later. Stop external producers
+and finish required jobs before shutdown. Signal all dependent workers
+before joining. A handler must eventually return for its thread to exit.
+
+### Shared add-on services
+
+Reserve the single [fiber service executor](../../include/kos/fiber_service.h)
+for bounded add-on work. Use `register_jobs` to register services during game
+startup or leave it NULL when the application manages the executor. The
+[mailbox presets](../../include/kos/game_services.h) remain available for
+custom cooperative services. The ADX player supports a shared worker through
+`kosdec_adx_worker_register` and `kosdec_adx_player_bind_worker`. LZ4 block
+encode and decode each use `lz4_block_service_add`. Keep file and device
+waits outside these handlers.
+
+For custom movie and AHX adapters, supply resident input and perform bounded
+decode steps. Keep playback and device ownership with the player. The SH-4
+VQ encoder runs a whole encode synchronously. A large job on the executor
+can delay every audio service. Schedule small encodes during slack time
+or use a separate worker for expensive jobs. Registration alone does not
+move synchronous calls onto another thread.
 
 Direct disc tasks use the attached application thread. Call `fiber_attach`
 once and create a `fiber_disc_t`. Use `game_disc_start` and poll from the

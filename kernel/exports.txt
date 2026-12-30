@@ -64,6 +64,7 @@ __stack_chk_guard
 ######################################
 
 include kos.h
+include kos/game_worker.h
 
 # Name Manager
 nmmgr_lookup
@@ -224,6 +225,11 @@ fiber_service_yield
 fiber_service_stop_requested
 fiber_service_get_state
 fiber_service_executor_get_thread
+game_worker_create
+game_worker_post
+game_worker_request_stop
+game_worker_stopping
+game_worker_destroy
 
 # Threaded work queues
 workqueue_create

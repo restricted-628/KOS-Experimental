@@ -50,7 +50,7 @@ uses one scene producer and KOS-owned event handlers and transfers.
 
 ## Movable bank textures
 
-For a direct single-pass game, include `<dc/pvr_bank_frames.h>` and link
+For direct rendering, include `<dc/pvr_bank_frames.h>` and link
 `-lPVR -lOVL`. See the [complete disc example](../../examples/dreamcast/pvr/overlay_banks/bank-frames.c).
 Call `pvr_bank_frames_open` with layouts, a VRAM budget, a live texture count
 and per-bank loading options. Budget for the current and incoming generation
@@ -62,16 +62,87 @@ Schedule the first bank with `pvr_bank_frames_load`. Pass an update callback
 to `pvr_bank_frames_run`, or call `pvr_bank_frames_tick` from your own loop.
 The callback selects the current recipe and draw functions. It can request
 a replacement while the old bank stays visible. An occupied loading slot
-returns `EBUSY`. Retry on a later update. The owner polls transfers, activates
-ready banks between frames and releases the old generation after its last
-ticket completes. Enable `compact` to try one relocation per tick after a
-generation drains. Fixed and held textures stay put.
+returns `EBUSY`. Retry on a later update. The game thread publishes completed
+reads, runs staged conversions and activates ready banks between frames.
+It releases the old generation after its last ticket completes.
+
+The default read-ahead thread uses a 16 KiB stack. It reads into reserved
+storage through the existing direct drive queue. Contiguous native texture
+runs can share a transfer of up to 64 sectors. An individual larger asset
+keeps its own transfer. Staged assets yield to the owner before scratch is
+reused. Call `pvr_bank_frames_pump` between ticks to publish batches sooner.
+With `manual_io = true` the owner also submits and reaps reads. Pump often
+in that mode to avoid pacing I/O by the display.
+
+Enable `compact` to move at most one texture on a maintenance tick after
+a generation drains. A pin blocking a lower fit defers the scan until a
+physical pin drops. When an allocation fails from fragmentation the load
+can wait for submitted scenes, compact synchronously and retry once.
+Budget for that pause at transitions. Fixed textures never move, no live
+hold is forcibly dropped, and a real capacity shortfall still returns
+`ENOSPC`.
+
+### Direct tile-major multipass
+
+Set `config.multipass` to a `pvr_bank_multipass_t` with the driver's init
+parameters, pass array and count. Depth policies and tile routes are
+optional. A borrowed direct driver needs only its matching count. Supply
+`frame->draw_pass` and one `frame->masks[p]` per pass. List the sorted
+union of texture IDs used across all passes once. The driver opens each
+list and calls the draw function with the pass index and list type. All
+passes share one table and one tracked scene. Leave single-pass callbacks
+unset. Buffered vertex DMA and explicit render targets use the lower-level
+scene API.
 
 Stop by returning zero from update. Call `pvr_bank_frames_close` even on
 errors. Yield and retry on `EAGAIN`. A stopped draw submits a valid prefix,
 reports `ECANCELED` and retires normally. If the driver loses a ticket after
 drawing, the loop retains its allocations and reports `EIO` on close.
 Keep the driver and resources alive in that case.
+
+### Add game services
+
+Include [pvr_game.h](../include/dc/pvr_game.h) and put the frame configuration
+in `pvr_game_config_t.frames`. [runtime.c](../../examples/dreamcast/pvr/overlay_banks/runtime.c)
+shows setup, a direct disc task, simulation, render preparation and shutdown.
+Call `pvr_game_open`, `pvr_game_load` and `pvr_game_run` or `pvr_game_tick`.
+During a pause or loading screen, `pvr_game_pump` progresses the disc task,
+retires tickets and pumps bank I/O without drawing or switching generations.
+
+Each enabled game role has a joinable KOS thread, a persistent child fiber
+and a bounded mailbox. Set its `handle`, `data`, `depth`, `stack_bytes` and
+optional `priority`. Zero depth selects four messages. Zero stack size
+selects the [role preset](../../doc/manual/projects.md#choose-where-game-work-runs).
+Each thread adds an 8 KiB dispatch stack. Disabled roles allocate nothing.
+Post two copied words with `pvr_game_post`. Retry required messages on
+`EAGAIN`. Use `game_worker_stopping(self)` to end long operations promptly.
+The worker can yield with `fiber_switch(fiber_main())` at a safe point.
+
+Render preparation has its own thread and a 16 KiB task fiber by default.
+The owner takes a snapshot. The preparation worker writes the next CPU
+result. Budget one input and two outputs, individually rounded to
+32 bytes. The owner can reuse the last completed result for that generation.
+Expect a NULL result until ready and after a switch. Keep driver calls,
+texture binding, palette changes and TA submission on the owner. A prepared
+buffer is valid through draw only. Copy any data needed after that.
+
+The optional `register_jobs` callback is exclusively for add-ons. With it,
+the loop creates the single shared executor, calls the callback to register
+one or more services and starts it. Without it, the game leaves the executor
+available to another owner. An application that already has a running executor
+must leave this callback NULL. The demo uses it for raw LZ4 compression and
+decompression of the cue. Bank decoding through `loading.decode` remains
+synchronous on the owner.
+
+Stop external producers and complete application work that must run before
+calling `pvr_game_close`. Unread mailbox entries may be abandoned during
+shutdown. The loop signals all workers, drains the optional disc task,
+joins game workers, destroys only its own add-on executor,
+releases any pending snapshot and closes the frame loop. Retry on `EAGAIN`
+until the handle clears. Keep the caller's disc, catalogs, callback data
+and external service storage alive through close.
+
+### Manual binding
 
 For manual scene control include `<dc/pvr_bank.h>`. Give
 `pvr_bank_target` a dedicated heap, zeroed records and immutable

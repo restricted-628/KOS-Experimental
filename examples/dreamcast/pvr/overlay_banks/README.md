@@ -18,11 +18,25 @@ SDK and `mkdcdisc` on your path, run these commands from the SDK root.
 
 Boot `bank-frames.cdi`. [bank-frames.c](bank-frames.c) reads a one-sector
 timing cue using a direct disc fiber. Simulation asks the stream planner
-for the next scene. Both services share a single executor. The main thread
+for the next scene. Each worker has a thread and task fiber. No service
+executor is needed. The main thread
 uses the [libPVR loop](../../../../addons/libPVR/README.md) to stream the two
 banks, draw the panels and retire each frame. The yellow panel's fixed VRAM
 address stays constant across eight swaps. Look for `FRAMES PASS` on serial.
 See [thread and stack budgets](../../../../doc/manual/projects.md#choose-where-game-work-runs).
+
+## Run two tile-major passes with managed services
+
+Build `"$KOS_MAKE" -C examples/dreamcast/pvr/overlay_banks runtime-disc` and
+boot `runtime.cdi`. [runtime.c](runtime.c) reads the same timing cue from
+an application fiber. Its shared executor compresses and decompresses the
+cue with the LZ4 block services. Simulation and render preparation each
+run on a dedicated thread and child fiber. The sample checks all four
+thread identities, including the owner. The game thread binds both textures
+once and submits both passes with one ticket. Rows may be blank while the
+first transform for a bank is being prepared. Look for `RUNTIME PASS` with
+twice as many passes as frames. The sample checks the generation of every
+prepared transform and releases every accepted snapshot before shutdown.
 
 ## Exercise manual scene control
 

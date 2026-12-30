@@ -1,12 +1,10 @@
 /* KallistiOS ##version##
-   Two cooperative services choose the next scene. The owner streams it
+   Two independent workers choose the next scene. The owner streams it
    from /cd and draws the current scene until its replacement is ready. */
 #include <kos.h>
-#include <kos/game_services.h>
+#include <kos/game_worker.h>
 #include <kos/game_disc.h>
-#include <dc/fs_iso9660.h>
 #include <dc/pvr_bank_frames.h>
-#include <dc/pvr_chunk_asset.h>
 #include <lz4.h>
 #include <errno.h>
 #include "assets.h"
@@ -17,36 +15,18 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
     arch_panic("bank-frames"); \
 } } while(0)
 
-/* The separate cue file is a full sector of CPU data. Only the application
-   fiber waits for it. The same drive worker also services both banks. */
+#include "panels.h"
+
 static game_disc_task_t cues;
-static uint8_t timing[2048] __attribute__((aligned(32)));
-static uint32_t timing_fad;
-static gdrom_direct_sector_type_t format;
-static unsigned dwell;
-
-static void read_cues(fiber_disc_t *disc, void *data) {
-    (void)data;
-    cdrom_request_status_t status;
-    fiber_disc_read_t *read = fiber_disc_read_dma(disc, timing, timing_fad, 1, format, 5000);
-    CHECK(read && !fiber_disc_await(read, &status));
-    CHECK(status.state == CDROM_REQUEST_COMPLETE &&
-          status.backend == CDROM_REQUEST_BACKEND_DIRECT);
-    CHECK(!fiber_disc_read_destroy(read));
-    CHECK(timing[0] == 4);
-    dwell = timing[0];
-}
-
-static game_simulation_t simulation;
-static game_stream_t stream;
+static game_worker_t *simulation, *stream;
 static volatile unsigned requested;
 static pvr_bank_frames_t *loop;
 static unsigned frames, generation, load, ticks, shared;
 static void *fixed_address;
 
 /* One outstanding scene request. No driver calls or borrowed bank pointers
-   on the carrier. The owner reads the one-word result under the IRQ lock. */
-static void plan(fiber_service_t *self, fiber_service_message_t msg, void *data) {
+   on the workers. The owner reads the one-word result under the IRQ lock. */
+static void plan(game_worker_t *self, game_worker_message_t msg, void *data) {
     (void)self;
     (void)data;
     int irq = irq_disable();
@@ -54,11 +34,11 @@ static void plan(fiber_service_t *self, fiber_service_message_t msg, void *data)
     irq_restore(irq);
 }
 
-static void simulate(fiber_service_t *self, fiber_service_message_t msg, void *data) {
+static void simulate(game_worker_t *self, game_worker_message_t msg, void *data) {
     (void)self;
     (void)data;
     if(msg.value == dwell)
-        CHECK(!game_service_send(&stream.service, 0, msg.tag + 1));
+        CHECK(!game_worker_post(stream, 0, msg.tag + 1));
 }
 
 static const matrix_t identity __attribute__((aligned(32))) = {
@@ -71,26 +51,7 @@ static int draw(void *data, const ovl_bank_token_t *token,
     void *address = table->table.bindings[1].surface->vram;
     if(!fixed_address) fixed_address = address;
     CHECK(address == fixed_address);
-    ovl_bank_view_t bytes;
-    CHECK(!ovl_bank_get(token, 11, &bytes));
-    pvr_chunk_asset_view_t asset;
-    pvr_chunk_model_view_t model;
-    CHECK(!pvr_chunk_asset_open(bytes.data, bytes.asset->bytes, &asset));
-    CHECK(!pvr_chunk_asset_load(&asset, NULL, NULL, NULL, 0, &model));
-
-    pvr_poly_cxt_t context;
-    pvr_poly_cxt_col(&context, PVR_LIST_OP_POLY);
-    context.gen.culling = PVR_CULLING_NONE;
-    pvr_chunk_material_binding_t material;
-    CHECK(!pvr_chunk_material_binding_init(&material, &context, table,
-                                          PVR_GEOMETRY_SINK_CURRENT_LIST));
-    pvr_geometry_sink_t sink;
-    CHECK(!pvr_geometry_sink_init_current(&sink));
-    pvr_vertex_t vertices[8];
-    pvr_chunk_render_result_t result;
-    CHECK(!pvr_chunk_model_emit(&model, &identity, &sink, vertices, 8,
-        pvr_chunk_material_binding_begin_strip, NULL, &material, &result));
-    CHECK(result.emitted_strips == 2 && result.emitted_vertices == 8);
+    emit_panels(token, table, &identity);
     ++frames;
     return 0;
 }
@@ -112,7 +73,7 @@ static int update(void *data, const ovl_bank_token_t *token, pvr_bank_frame_t *f
     if(dwell) {
         CHECK(++ticks < 300);
         if(ticks <= dwell && generation < 9)
-            CHECK(!game_service_send(&simulation.service, generation, ticks));
+            CHECK(!game_worker_post(simulation, generation, ticks));
     }
     int irq = irq_disable();
     unsigned next = requested;
@@ -151,26 +112,22 @@ int main(void) {
     };
     CHECK(fiber_attach());
     fiber_disc_t *disc = fiber_disc_create(1);
-    iso9660_file_info_t info;
-    gdrom_direct_probe_result_t probe;
-    CHECK(disc && !fs_iso9660_get_path_info("/cd/timing.bin", &info));
-    CHECK(info.size == sizeof(timing) && !gdrom_direct_probe(&probe, 4000));
-    timing_fad = info.extent_fad;
-    format = probe.status.disc_type == CD_CDROM_XA || probe.status.disc_type == CD_CDI
-        ? GDROM_DIRECT_SECTOR_MODE2_FORM1 : GDROM_DIRECT_SECTOR_MODE1;
+    CHECK(disc);
+    locate_cues();
     CHECK(!game_disc_start(&cues, disc, read_cues, NULL));
 
-    fiber_service_executor_t *executor = fiber_service_executor_create();
-    CHECK(executor);
-    CHECK(!game_service_add(executor, simulation, 8, simulate, NULL));
-    CHECK(!game_service_add(executor, stream, 2, plan, NULL));
-    CHECK(!fiber_service_executor_start(executor, NULL));
+    const game_worker_config_t planner = {.handle = plan, .depth = 2, .stack_bytes = 16384};
+    const game_worker_config_t sim = {.handle = simulate, .depth = 8};
+    stream = game_worker_create("[plan]", &planner);
+    simulation = game_worker_create("[sim]", &sim);
+    CHECK(stream && simulation);
 
     CHECK(!pvr_bank_frames_open(&loop, &config));
     CHECK(!pvr_bank_frames_load(loop, "/cd/a.bin", &bank_a));
     load = 1;
     CHECK(!pvr_bank_frames_run(loop, update, NULL));
-    CHECK(!fiber_service_executor_destroy(executor));
+    CHECK(!game_worker_destroy(&simulation));
+    CHECK(!game_worker_destroy(&stream));
     CHECK(!cues.fiber && !fiber_disc_shutdown(disc) && !fiber_disc_destroy(disc));
     close_loop();
     CHECK(!loop && generation == 9 && shared == 8 && frames >= 36);
