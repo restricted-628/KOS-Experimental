@@ -431,12 +431,19 @@ static void frame_dictionary_test(void) {
 
 /* Short linked blocks can reference the external dictionary and bytes
    produced by a previous block before a full 64 KiB window exists. */
-static void short_history_test(void) {
+static void short_history_test(bool raw_prefix) {
     uint8_t frame[1024], seed[128], data[192];
     for(unsigned i = 0; i < sizeof(seed); ++i)
         seed[i] = (uint8_t)(i * 73 + i / 3);
     memcpy(data, seed, sizeof(seed));
     memcpy(data + sizeof(seed), seed, 64);
+    /* A short stored block first needs dictionary history, then the next
+       compressed block can grow LZ4F's output buffer during a small step. */
+    if(raw_prefix) {
+        for(unsigned i = 0; i < 64; ++i)
+            data[i] = (uint8_t)i;
+        memcpy(data + 64, data, 64);
+    }
     pvr_chunk_asset_lz4_dictionary_t dictionary = {seed, sizeof(seed), 17};
     LZ4F_preferences_t prefs = LZ4F_INIT_PREFERENCES;
     prefs.frameInfo.blockMode = LZ4F_blockLinked;
@@ -452,6 +459,8 @@ static void short_history_test(void) {
         size_t n = LZ4F_compressUpdate(ctx, frame + bytes, sizeof(frame) - bytes,
                                       data + at, 64, NULL);
         assert(!LZ4F_isError(n) && n > 0);
+        if(raw_prefix && at < 128)
+            assert((frame_read32(frame + bytes) >> 31) == (at == 0));
         bytes += n;
     }
     size_t end = LZ4F_compressEnd(ctx, frame + bytes, sizeof(frame) - bytes, NULL);
@@ -463,11 +472,13 @@ static void short_history_test(void) {
         .decoded_crc32 = checksum(data, sizeof(data)), .dictionary_id = dictionary.id,
         .codec = PVR_CHUNK_ASSET_CODEC_LZ4_FRAME
     };
-    frame_case("short linked history", section, &dictionary, data, sizeof(data), 0, 1, 1);
+    frame_case(raw_prefix ? "stored prefix then linked match" : "short linked history",
+               section, &dictionary, data, sizeof(data), 0, 1, 1);
 }
 
 static void frame_cases_test(void) {
-    short_history_test();
+    short_history_test(false);
+    short_history_test(true);
     frame_boundary_test();
     frame_multiblock_test();
     frame_history_test();

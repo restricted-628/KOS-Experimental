@@ -43,7 +43,8 @@ typedef int (*lz4_block_consumer_t)(void *output, size_t bytes,
     source_bytes is the exact input length. destination_bytes is the encoder's
     capacity or the decoder's exact expected length. Use nonempty blocks.
     Buffers must be disjoint except for documented LZ4 in-place decompression
-    (compressed input at the end of a sufficiently oversized allocation).
+    (smaller compressed input at the end of an allocation sized with the
+    linked version's LZ4_DECOMPRESS_INPLACE_BUFFER_SIZE(destination_bytes)).
     For scratch-only decoding, omit destination and supply a consumer.
     Keep the request, buffers and callback data exclusively borrowed until
     poll reports retirement. Reuse only after that, with one owner per job.

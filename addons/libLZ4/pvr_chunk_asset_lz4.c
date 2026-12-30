@@ -75,6 +75,7 @@ struct pvr_chunk_asset_lz4_state {
     pvr_chunk_asset_section_t section;
     uint8_t *destination;
     LZ4F_dctx *context;
+    void *owned_scratch;
     uint8_t *scratch;
     size_t remaining;
     pvr_chunk_asset_lz4_dictionary_t dictionary;
@@ -126,8 +127,9 @@ static int frame_errno(size_t result) {
            ENOMEM : EILSEQ;
 }
 
-/* Keep sizing tied to the pinned upstream dstage_init implementation. Never
-   infer an opaque context size; the public estimate covers scratch only. */
+/* Reserve for a split input block, an output block and linked history.
+   With an external dictionary a short raw prefix can first allocate 128 KiB
+   of history before LZ4F grows it to hold a compressed block as well. */
 static int read_header(LZ4F_dctx *context,
                        const pvr_chunk_asset_section_t *section,
                        const pvr_chunk_asset_lz4_dictionary_t *dictionary,
@@ -160,7 +162,8 @@ static int read_header(LZ4F_dctx *context,
         .dictionary_bytes = section->dictionary_id ? dictionary->size : 0,
         .block_bytes = block_bytes,
         .scratch_bytes = 2 * block_bytes + 4 +
-                         (info.blockMode == LZ4F_blockLinked ? 131072u : 0),
+                         (info.blockMode == LZ4F_blockLinked ?
+                          (info.dictID ? 262144u : 131072u) : 0),
         .independent_blocks = info.blockMode == LZ4F_blockIndependent
     };
     if(frame)
@@ -199,9 +202,9 @@ int pvr_chunk_asset_lz4_get_requirements(
     return status;
 }
 
-/* The pinned codec allocates its small context first. Only the active
-   decoder enters dstage_init and claims its two byte buffers. No shared
-   bytes are touched by preparing or cancelling another queued job. */
+/* LZ4F 1.12 allocates its context first, then requests byte buffers lazily.
+   Only the active decoder may use the arena; preparing or cancelling a
+   queued job must leave the current job's bytes alone. */
 static void *arena_alloc(void *opaque, size_t bytes) {
     pvr_chunk_asset_lz4_state_t *state = opaque;
     if(!state->context)
@@ -228,7 +231,6 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
     void *scratch, size_t scratch_bytes) {
     pvr_chunk_asset_lz4_state_t *state;
     pvr_chunk_asset_lz4_requirements_t requirements;
-    size_t result;
 
     if(validate_buffers(section, destination, destination_bytes, dictionary) < 0)
         return NULL;
@@ -249,12 +251,7 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
     state->section = *section;
     state->destination = destination;
     state->crc = UINT32_MAX;
-    LZ4F_CustomMem memory = LZ4F_defaultCMem;
-    if(scratch) {
-        state->scratch = scratch;
-        state->remaining = scratch_bytes;
-        memory = (LZ4F_CustomMem){arena_alloc, NULL, arena_free, state};
-    }
+    LZ4F_CustomMem memory = {arena_alloc, NULL, arena_free, state};
     state->context = LZ4F_createDecompressionContext_advanced(memory, LZ4F_VERSION);
     if(!state->context) {
         free(state);
@@ -282,39 +279,21 @@ pvr_chunk_asset_lz4_state_t *pvr_chunk_asset_lz4_state_create_with_scratch(
         return NULL;
     }
 
-    if(scratch) {
-        if(section->dictionary_id)
-            state->dictionary = *dictionary;
-        state->hint = 1;
-        return state;
-    }
-
-    /* getFrameInfo() admits the header but leaves allocation to dstage_init.
-       Prime that stage without consuming payload or publishing output, so a
-       successfully created state cannot first discover ENOMEM on its fiber.
-       Keep non-NULL pointers even for these zero-sized buffers. */
-    {
-        size_t source_bytes = 0;
-        size_t output_bytes = 0;
-
-        /* Install the dictionary before leaving dstage_init: upstream only
-           accepts a new dictionary through that stage, not on later calls. */
-        result = LZ4F_decompress_usingDict(
-            state->context, destination, &output_bytes,
-            (const uint8_t *)section->stored_data + state->source_offset,
-            &source_bytes,
-            section->dictionary_id ? dictionary->data : NULL,
-            section->dictionary_id ? dictionary->size : 0, NULL);
-        if(LZ4F_isError(result)) {
-            int error = frame_errno(result);
-
+    if(!scratch) {
+        state->owned_scratch = malloc(requirements.scratch_bytes);
+        if(!state->owned_scratch) {
             LZ4F_freeDecompressionContext(state->context);
             free(state);
-            errno = error;
+            errno = ENOMEM;
             return NULL;
         }
+        scratch = state->owned_scratch;
     }
-    state->hint = result;
+    state->scratch = scratch;
+    state->remaining = requirements.scratch_bytes;
+    if(section->dictionary_id)
+        state->dictionary = *dictionary;
+    state->hint = 1;
     return state;
 }
 
@@ -386,6 +365,7 @@ void pvr_chunk_asset_lz4_state_destroy(
     if(!state)
         return;
     LZ4F_freeDecompressionContext(state->context);
+    free(state->owned_scratch);
     free(state);
 }
 

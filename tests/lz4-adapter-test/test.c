@@ -99,7 +99,7 @@ static void allocation_test(bool linked, size_t size, size_t budget) {
     state = pvr_chunk_asset_lz4_state_create(&section, output + 1, size, NULL);
     assert(state);
     creation_calls = test_alloc_calls;
-    assert(creation_calls == (KOS_ASSET_CHECKS ? 4u : 2u));
+    assert(creation_calls == (KOS_ASSET_CHECKS ? 3u : 2u));
     for(size_t i = 0; i < size + 2; ++i)
         assert(output[i] == 0xa5);
     assert(pvr_chunk_asset_lz4_state_get_progress(state, &progress) == 0);
@@ -179,7 +179,7 @@ static void service_test(int mode, bool stop, bool shared) {
         jobs[i] = pvr_chunk_asset_lz4_job_create_for_service(
             shared ? service : NULL, &section, destinations[i], 100, NULL,
             NULL, complete, NULL);
-        assert(test_alloc_calls - calls == (shared ? 3u : 5u));
+        assert(test_alloc_calls - calls == (shared ? 3u : 4u));
         assert(jobs[i]);
         if(i == 4) {
             errno = 0;
@@ -369,12 +369,12 @@ static void dictionary_test(bool linked, bool shared) {
     assert(pvr_chunk_asset_lz4_get_requirements(&section, &dict, &requirements) == 0);
     assert(requirements.dictionary_bytes == sizeof(dictionary_bytes));
     assert(requirements.independent_blocks == !linked);
-    assert(requirements.scratch_bytes == (KOS_ASSET_CHECKS ? 131076u + (linked ? 131072u : 0) :
+    assert(requirements.scratch_bytes == (KOS_ASSET_CHECKS ? 131076u + (linked ? 262144u : 0) :
                                           65536u + (linked ? 65536u : 0)));
     pvr_chunk_asset_lz4_limits_t limits = {
         requirements.block_bytes, requirements.scratch_bytes, !linked
     };
-    static uint32_t dictionary_arena[262148 / 4];
+    static uint32_t dictionary_arena[393220 / 4];
     pvr_chunk_asset_lz4_state_t *state = pvr_chunk_asset_lz4_state_create_with_scratch(
         &section, output + 1, sizeof(plain), &dict, &limits,
         shared ? dictionary_arena : NULL, shared ? requirements.scratch_bytes : 0);
@@ -482,16 +482,15 @@ static void limits_test(LZ4F_blockSizeID_t id, size_t block_bytes, bool linked) 
     test_alloc_calls = 0;
     state = pvr_chunk_asset_lz4_state_create_with_limits(
         &section, output + 1, 100, NULL, &limits);
-    assert(state && test_alloc_calls == 4);
-    /* Detect estimate drift if vendored allocation behavior ever changes. */
-    assert(test_alloc_sizes[2] + test_alloc_sizes[3] == requirements.scratch_bytes);
-    test_alloc_fail_at = 5;
+    assert(state && test_alloc_calls == 3);
+    assert(test_alloc_sizes[2] == requirements.scratch_bytes);
+    test_alloc_fail_at = 4;
     int result;
     do {
         result = pvr_chunk_asset_lz4_state_step(state, 7);
         assert(result >= 0);
     } while(result == PVR_CHUNK_ASSET_LZ4_MORE);
-    assert(test_alloc_calls == 4 && !memcmp(output + 1, plain, 100));
+    assert(test_alloc_calls == 3 && !memcmp(output + 1, plain, 100));
     assert(output[0] == 0xa5 && output[101] == 0xa5);
     pvr_chunk_asset_lz4_state_destroy(state);
     assert(!test_alloc_live);

@@ -8,6 +8,18 @@ iterations cannot be reconstructed completely from commit messages. The local
 control folder contains a generated index of pinned published-branch history;
 it is a historical index, not evidence that those changes passed tests.
 
+## 2026-12-28 — KOS and add-on updates
+
+- Merge KallistiOS through `8829b836d` for timer conversion, the racing
+  controller mask and NAOMI ATA status polling. Dreamcast keeps alternate
+  status polling. Keep the fork's TCP buffer handling and relocated tests.
+- Pin SH4DER `9403c44e` with KOSMOS Maths `b15ee4f1` and HACC `57dc1d7a`.
+  [Screen bloom](addons/libhacc/README.md) replaces retained and wide bloom.
+- Update [libLZ4](addons/libLZ4/README.md) to v1.12.0. Rebuild host tools,
+  the archive and in-place callers: the decode margin grew by 33 bytes.
+  Host Frame jobs reserve their arena before dispatch. The SH-4 Chunk
+  decoder's scratch requirements are unchanged.
+
 ## 2026-12-24 — PVM in Chunk models
 
 - Embed one [PVM in a Chunk model](doc/manual/chunk.md#embedded-pvm-textures)

@@ -106,7 +106,8 @@ typedef struct pvr_chunk_asset_lz4_progress {
     is consumed or output written during creation. Steps allocate nothing.
     SH-4 stages one block for partial output. Linked frames with a dictionary
     also reserve 64 KiB to combine dictionary and output history. The host
-    Frame decoder uses 2*block_size+4 bytes plus 128 KiB for linked blocks.
+    Frame decoder reserves 2*block_size+4 bytes plus 128 KiB for linked
+    blocks, or 256 KiB extra for linked blocks with an external dictionary.
     The unrestricted constructor accepts all block sizes. Use
     state_create_with_limits() for per-decoder block and scratch limits.
 */

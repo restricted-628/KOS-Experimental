@@ -9,21 +9,21 @@ Coverage:
 
 - Persistent Block services reuse the same requests and workspace across
   32 turns per direction without allocations. Tests cover direct and
-  scratch-only output, exact lengths, consumer failure, cancellation,
+  scratch-only output, in-place decoding, exact lengths, consumer failure, cancellation,
   backpressure and shutdown before first dispatch.
 - Eight service jobs use one arena, with heap allocations denied while
   stepping. Tests cover capacity, overlap, wrong-service admission,
   checksum failure, queue refill and cancellation.
 - VMU payload checks include multiple blocks, damaged and truncated input,
   a mismatched output size and a short destination.
-- Private state creation prepares both upstream scratch buffers without consuming
+- Private state creation reserves a scratch arena without consuming
   frame payload or writing the destination.
 - Every creation allocation can fail with ENOMEM, with no leaked allocations
   and no destination modification.
 - Small-budget and multi-block decoding perform no further allocations;
   linked and independent frames preserve byte budgets, CRCs, and output guards.
-- Dictionary-backed linked and independent multi-block frames survive setup
-  priming (upstream must receive the dictionary before leaving its init stage).
+- Dictionary-backed linked and independent multi-block frames receive the
+  dictionary on first use, including a stored prefix followed by a match.
 - One-step successful, failed, and cancelled jobs yield between jobs; a
   callback can refill the queue without bypassing a yield.
 - Queue-full handling, callback-time destruction protection, and executor
@@ -34,7 +34,7 @@ Coverage:
   callback. The owner destroys the job and frees output at the next yield,
   before service continuation, with no later access or post-setup allocation.
   The still-running service itself remains busy until its entry returns.
-- Header requirements match actual upstream scratch requests for all four
+- Header requirements match the reserved scratch allocation for all four
   advertised block sizes, in both independent and linked modes.
 - One-byte-below limits reject before scratch allocation; exact limits pass.
   The Chunk profile rejects linked/oversized blocks, while NULL/zero caps

@@ -1,5 +1,6 @@
 /* Independent blocks on the same service stack and workspace. */
 #include <kos/lz4_block_service.h>
+#define LZ4_STATIC_LINKING_ONLY
 #include <lz4.h>
 
 static lz4_block_service_t *blocks;
@@ -118,6 +119,21 @@ static void block_cases(void) {
     run_blocks(&e, 32);
     assert(consumed == 32);
     yield_observer = NULL;
+
+    /* Compressed input overlaps the tail of the output. The service takes
+       the exact raw size, not the allocation including the codec margin. */
+    uint8_t in_place[LZ4_DECOMPRESS_INPLACE_BUFFER_SIZE(4096)];
+    assert(packed_size < 4096 && packed_size > sizeof(in_place) - 4096);
+    uint8_t *tail = in_place + sizeof(in_place) - packed_size;
+    memcpy(tail, encoded, packed_size);
+    e = (fiber_service_executor_t){0};
+    blocks = lz4_block_service_add(&e, stack, sizeof(stack), LZ4_BLOCK_DECODE,
+                                   1, 4096, 0);
+    lz4_block_job_t overlap = { .source = tail, .source_bytes = packed_size,
+        .destination = in_place, .destination_bytes = 4096 };
+    assert(blocks && !lz4_block_submit(blocks, &overlap));
+    run_blocks(&e, 1);
+    assert(lz4_block_poll(&overlap, NULL) == 1 && !memcmp(in_place, plain, 4096));
 
     e = (fiber_service_executor_t){0};
     e.service.stop_after = 2;

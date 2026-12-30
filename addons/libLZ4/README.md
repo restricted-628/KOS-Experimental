@@ -8,8 +8,8 @@ before building the addon or its host tools:
 git submodule update --init addons/libLZ4/upstream
 ```
 
-`upstream/` points to [lz4/lz4](https://github.com/lz4/lz4) at v1.11.1
-(`aa4647fad575d01a874aaaadcdbe8e6a40e072f5`). The addon and host tools compile
+`upstream/` points to [lz4/lz4](https://github.com/lz4/lz4) at v1.12.0
+(`36f36d0f3e59668936da3d2b3a48e85cd1613062`). The addon and host tools compile
 the same files under `upstream/lib`. The public LZ4 block, high-compression,
 Frame and xxHash header paths in `addons/include` link to the pinned headers.
 
@@ -25,7 +25,9 @@ The generic upstream Frame and VMU save interfaces keep their own checks.
 Use `pvr_chunk_asset_lz4_get_requirements()` for the current platform. SH-4
 stepping needs one output block of scratch plus 64 KiB only when combining
 linked history with an external dictionary. The host Frame decoder needs
-`2*block_size+4` bytes plus 128 KiB for linked frames. A header query on
+`2*block_size+4` bytes plus 128 KiB for linked frames, or 256 KiB extra for
+linked frames with an external dictionary. The host adapter reserves one
+arena before stepping; v1.12.0 requests buffers lazily. A header query on
 Dreamcast allocates nothing. State and job constructors enforce any selected
 limits before allocating scratch. An exceeded limit returns `EFBIG`.
 
@@ -235,6 +237,12 @@ Use [the two-worker example](../../examples/dreamcast/basic/threading/lz4-block-
 for independent raw blocks. Include `<kos/lz4_block_service.h>` and link
 `-lLZ4`. This adapter is a separate archive member: plain LZ4 calls still
 run synchronously without a service dependency.
+
+For in-place decoding only, define `LZ4_STATIC_LINKING_ONLY` before including
+`<lz4.h>`. Allocate `LZ4_DECOMPRESS_INPLACE_BUFFER_SIZE(raw_bytes)` and place
+the smaller compressed block at the end. Set `destination_bytes` to the raw
+length, not the allocation size. The required margin grew by 33 bytes in
+v1.12.0. Rebuild callers; separate source and destination buffers need no padding.
 
 1. Before starting your executor, call `lz4_block_service_add()` once per
    direction you need. Give each worker a separate persistent fiber stack,
