@@ -34,43 +34,102 @@ static void sfd_mpeg2_picture(struct sfd_bits *header, unsigned type,
 /* The linear quantizer is twice the slice code. Truncate magnitudes
    toward zero, saturate, then enforce odd parity on the complete block.
    Keep the MPEG-1 oddification tables out of this path. */
+static inline int sfd_mpeg2_value(int level, unsigned scale, unsigned weight, bool intra) {
+    unsigned magnitude = level < 0 ? -level : level;
+    int value = ((2 * magnitude + !intra) * scale * weight) >> 4;
+    if(level < 0)
+        value = -value;
+    return value < -2048 ? -2048 : value > 2047 ? 2047 : value;
+}
+
 static __attribute__((noinline)) unsigned sfd_mpeg2_coefficients(
     struct sfd_slice *slice, float *coef, unsigned next, bool intra) {
     struct sfd_bits *bits = &slice->bits;
     const uint8_t *weights = intra ? slice->intra_weights : slice->inter_weights;
     int parity = (int)coef[0];
-    for(;;) {
-        unsigned run;
-        int level;
-        /* The short VLCs include the sign bit. Keep escapes, the tail
-           and a tight work budget on the bounded scalar reader. */
+    /* Reserve the worst case once per block. The last symbol is EOB
+       or a run past coefficient 63. Keep the scalar tail for short
+       reads and callers with a tight work limit. */
+    if(bits->context->work_limit - bits->context->stats.work >= 65 * 3) {
         size_t pos = bits->position;
-        if(bits->end - pos >= 9 &&
-           bits->context->work_limit - bits->context->stats.work >= 2) {
+        unsigned cost = 0;
+        unsigned scale = slice->scale;
+        bool flat_inter = !intra && slice->default_inter;
+        if(!next && bits->end - pos >= 9) {
             const uint8_t *p = bits->bytes + (pos >> 3);
-            unsigned pair = ((unsigned)p[0] << 8) + p[1];
-            unsigned prefix = (pair >> (7 - (pos & 7))) & 511;
-            if(!next && prefix >= 256) {
-                level = prefix & 128 ? -1 : 1;
-                run = 0;
-                bits->position += 2;
-                bits->context->stats.work += 2;
-                goto store;
+            unsigned pair = ((unsigned)p[0] << 8) | p[1];
+            unsigned code = (pair >> (14 - (pos & 7))) & 3;
+            if(code >= 2) {
+                int value = (int)(3 * scale * weights[0] >> 4);
+                parity = code == 2 ? value : -value;
+                coef[0] = (float)parity;
+                pos += 2;
+                cost += 2;
+                next = 1;
             }
+        }
+        while(bits->end - pos >= 25) {
+            const uint8_t *p = bits->bytes + (pos >> 3);
+            unsigned pair = ((unsigned)p[0] << 8) | p[1];
+            unsigned prefix = (pair >> (7 - (pos & 7))) & 511;
+            unsigned run;
+            int level;
             if(prefix >= 16) {
                 unsigned field = slice->signed_coeff[prefix];
                 if(!field) {
-                    bits->position += 2;
-                    ++bits->context->stats.work;
-                    break;
+                    bits->position = pos + 2;
+                    bits->context->stats.work += cost + 1;
+                    goto complete;
                 }
                 level = (int8_t)field;
                 run = (field >> 8) & 15;
-                bits->position += field >> 12;
-                bits->context->stats.work += 2;
-                goto store;
+                pos += field >> 12;
+            } else {
+                unsigned window = ((pair << 16) | ((unsigned)p[2] << 8) | p[3]) << (pos & 7);
+                if(prefix >= 8) {
+                    unsigned escape = (window >> 8) & 4095;
+                    if(!(escape & 2047))
+                        break;
+                    run = (window >> 20) & 63;
+                    level = (int)escape - (escape >= 2048 ? 4096 : 0);
+                    pos += 24;
+                    ++cost;
+                } else {
+                    unsigned word = window >> 16;
+                    if(word < 16)
+                        break;
+                    unsigned field = sfd_coeff_codes[sfd_long_coeff(word)].field;
+                    unsigned len = (field >> 12) + 2;
+                    run = (field >> 6) & 63;
+                    level = field & 63;
+                    if((window >> (32 - len)) & 1)
+                        level = -level;
+                    pos += len;
+                }
             }
+            cost += 2;
+            next += run;
+            if(next >= 64) {
+                bits->context->stats.work += cost;
+                media_mpeg_fail(bits->context, KOSDEC_SFD_MPEG_INVALID);
+            }
+            unsigned index = slice->scan[next++];
+            /* Unit inter matrix (16) cancels the divisor. The largest
+               magnitude in this range gives 65 * 31, below saturation. */
+            int value;
+            if(flat_inter && (unsigned)(level + 32) <= 64)
+                value = (2 * level + (level < 0 ? -1 : 1)) * (int)scale;
+            else
+                value = sfd_mpeg2_value(level, scale, weights[index], intra);
+            coef[index] = (float)value;
+            parity ^= value;
         }
+        bits->position = pos;
+        bits->context->stats.work += cost;
+    }
+    for(;;) {
+        unsigned run;
+        int level;
         int word;
         if(!next && sfd_take_one(bits))
             word = 1;
@@ -93,25 +152,22 @@ static __attribute__((noinline)) unsigned sfd_mpeg2_coefficients(
             if(sfd_bits_take(bits, 1))
                 level = -level;
         }
-store:
         if(next + run >= 64)
             media_mpeg_fail(bits->context, KOSDEC_SFD_MPEG_INVALID);
         unsigned index = slice->scan[next + run];
-        int magnitude = level < 0 ? -level : level;
-        int value = ((2 * magnitude + !intra) * (int)slice->scale * weights[index]) >> 4;
-        if(level < 0)
-            value = -value;
-        value = value < -2048 ? -2048 : value > 2047 ? 2047 : value;
+        int value = sfd_mpeg2_value(level, slice->scale, weights[index], intra);
         coef[index] = (float)value;
         parity ^= value;
         next += run + 1;
     }
-    /* Eight-bit intra DC is a multiple of eight. The mismatch term
-       adds less than 0.25 to an integral pixel and cannot affect rounding.
-       Keep the actual coefficients when a block observer is installed. */
-    if(intra && next == 1 && !bits->context->block)
-        return next;
+complete:
     if(!(parity & 1)) {
+        /* A DC-only block has an even coefficient here. Toggling the
+           last AC term changes any pixel by at most cos(pi/16)^2 / 4,
+           strictly below 1/4. Only a half-integral DC result can round
+           differently. Observers always get the actual coefficients. */
+        if(next == 1 && (parity & 7) != 4 && !bits->context->block)
+            return next;
         coef[63] = (float)((int)coef[63] ^ 1);
         next = 64;
     }
