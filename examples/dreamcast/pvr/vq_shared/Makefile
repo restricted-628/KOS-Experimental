@@ -19,7 +19,8 @@ $(VQ_LIB): refresh-vq
 $(TARGET): $(OBJS) $(VQ_LIB) $(KOS_BASE)/lib/$(KOS_ARCH)/libkallisti.a
 	kos-cc -o $@ $(OBJS) $(VQ_LIB)
 
-vq_shared.o: assets.h
+vq_shared.o: assets.h $(VQ_DIR)/vq_animation.h $(VQ_DIR)/../include/dc/pvr_image.h \
+    $(VQ_DIR)/../include/dc/pvr_image_sequence.h $(VQ_DIR)/../include/dc/pvr_image_extent.h
 
 assets.h: pack.c $(VQ_DIR)/vq_shared.c $(VQ_DIR)/vq_shared.h $(VQ_DIR)/vq_encode.h
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -I$(VQ_DIR) pack.c $(VQ_DIR)/vq_shared.c -o pack-host

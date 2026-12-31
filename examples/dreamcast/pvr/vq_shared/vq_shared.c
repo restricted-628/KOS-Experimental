@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <kos.h>
-#include "vq_shared_dc.h"
+#include "vq_animation.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
@@ -61,9 +61,20 @@ static void capture(const pvr_txr_surface_t *rtt, const pvr_txr_surface_t pair[2
     CHECK(pvr_list_begin(PVR_LIST_OP_POLY) == 0);
     vq_shared_dc_view_t views[2];
     for (unsigned i = 0; i < 2; ++i) {
-        if (group)
-            CHECK(vq_shared_dc_sample(group, i, &views[i]) == 0);
-        else {
+        if (group) {
+            /* Draw consecutive animation frames beside one another. Keep
+               the independent reference path below for comparison. */
+            pvr_image_view_t view;
+            CHECK(vq_animation_sample(group, 0, 2, i, PVR_IMAGE_LOOP, &view) == 0);
+            alignas(32) pvr_image_batch_t batch;
+            pvr_image_point_t corners[4];
+            pvr_image_rect(corners, i*SIDE, 0, SIDE, SIDE, 1, 0, 0, SIDE, SIDE, 0xffffffff, 0);
+            CHECK(pvr_image_prepare(&batch, &view, NULL, PVR_IMAGE_OPAQUE, filter, 0) == 0);
+            pvr_image_build(&batch, corners);
+            CHECK(pvr_prim(batch.packets, sizeof(batch.packets[0])) == 0);
+            continue;
+        }
+        {
             pvr_ptr_t address;
             CHECK(pvr_txr_surface_get_texture_address(&pair[i], &address) == 0);
             views[i] = (vq_shared_dc_view_t){address, SIDE, SIDE,

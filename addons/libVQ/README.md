@@ -211,3 +211,15 @@ mode. To check compact files against source pixels, run
 `python3 addons/libVQ/texture_test.py utils/pvrtex/pvrtex-libvq`.
 To test full and compact PAL4/PAL8 files with generated or supplied mipmaps,
 run `python3 utils/pvrtex/approvaltest/pal-vq-mips.py utils/pvrtex/pvrtex-libvq`.
+
+## Shared-book animation
+
+Use [vq_animation.h](vq_animation.h) for consecutive frames packed into
+an exact shared group. `vq_animation_sample(group, first, count, tick,
+PVR_IMAGE_LOOP, &image)` selects a borrowed libPVR image view with the
+correct sampling address. Use `PVR_IMAGE_ONCE` to hold the last frame or
+`PVR_IMAGE_PING_PONG` to reverse at the ends. A successful sample pins the
+group even if a later draw fails. Use the shared finish and retire calls
+above. The [comparison example](../../examples/dreamcast/pvr/vq_shared/vq_shared.c)
+submits two frames beside each other against independently stored images.
+This path needs a packable RGB565 group and does not transcode SAN data.
