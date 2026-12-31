@@ -430,19 +430,32 @@ enum kosdec_adx_status started = kosdec_adx_sequence_start(&sequence);
 Each read performs at most one stream step and returns PCM from one entry, with
 its user tag and first source-frame position. Sources may be resident, VFS,
 direct-disc or indexed member views. Descriptions are copied; their contexts and
-immutable data remain borrowed. Duplicate entries are supported. The current
-entry occupies a queue slot; a full queue returns `NEED_OUTPUT` without mutation.
+immutable data remain borrowed. Duplicate entries are supported. A full
+queue returns `NEED_OUTPUT` without mutation.
 Additional entries can be enqueued while decoding, until the sequence is terminal.
 An empty start returns `NEED_INPUT` without starting; a second start is invalid.
 
-An entry completes only after its footer is validated through logical EOF. Then
-it is removed, and repeating mode appends its description to the queue tail.
-Disabling repeat lets all already queued entries finish. The queue advances at
-decoded EOF, not when compressed data is read ahead, so these counters intentionally
-do not duplicate the legacy interface's input-service queue timing. `completed_entries`, `requeues`
-and `returned_frames` are modulo-2^64 software counters, never playback clocks.
-`count` includes the active entry. Keep providers alive through all duplicate and
-repeated references, and retire any transport requests separately before freeing.
+For a resident AFS directory, include `<kosdec/adx_partition.h>` and use
+`kosdec_adx_sequence_enqueue_afs(&sequence, &registry, partition_id, file_id, &view, tag)`.
+Supply an idle `struct kosdec_adx_view` for each registration. The call resolves
+sparse overlays once without reading payload bytes. On `MORE`, keep that view
+and its backing provider alive through every repeat. Later directory changes
+leave the queued source bound to its original data.
+
+Choose the registration timing when starting a sequence.
+
+- `kosdec_adx_sequence_start` keeps each entry until validated decoded EOF.
+- `kosdec_adx_sequence_start_input_queue` releases its slot at the final
+  compressed read. This also works with separate file and decode steps.
+  The active decoder keeps its tag while the producer can reuse that slot.
+  The service and player can report zero queued sources with PCM still pending.
+
+Both modes append a registration to the tail if repeat is on at the chosen
+boundary. Disabling repeat lets existing registrations finish. Footer validation
+still gates `completed_entries` and the next decode. Errors stop the sequence
+even if a repeat was already registered. Keep providers alive until all users
+join and retire outstanding transport requests before freeing them. Rebuild
+callers embedding sequence state. The counters wrap modulo 2^64.
 
 Each file starts with zero predictor history. Padding in its final compressed
 group is never returned; no silence, overlap or crossfade is inserted. Embedded
@@ -1083,9 +1096,11 @@ space. The producer still filters before publication. Wrapped writes use
 scratch, and partial reads or groups crossing a loop end keep the PCM tail
 so releasing a loop does not lose samples.
 
-The reviewed scalar math uses SH4ZAM definitions and a narrow native FMAC
-primitive. A generic multiply-add expression is not substituted for one-round
-FMAC. Strict compiler flags are enforced after caller optimization flags.
+The SH-4 kernel decodes full visible blocks in nibble pairs using a 2 KiB
+residual table. The predictor retains floating history while FTRC saturates
+the output and comparisons count clips. Partial and hidden samples use
+the bounded C path with native one-round FMAC. Strict compiler flags are
+enforced after caller optimization flags.
 Target assumptions are the normal KOS single-precision profile (PR/FR/SZ/RM=0,
 DN=1, traps masked). Control bits and XMTRX are preserved; FPUL and arithmetic
 status flags are scratch. No cache/MMU mode is changed or assumed by the API.

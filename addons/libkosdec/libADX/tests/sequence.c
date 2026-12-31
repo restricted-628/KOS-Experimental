@@ -1,6 +1,7 @@
 /* Original ordered PCM/queue regressions with independent rational vectors. */
 #include <kosdec/adx_sequence.h>
 #include <kosdec/adx_index.h>
+#include <kosdec/adx_partition.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +130,71 @@ static void lifecycle(void) {
     CHECK(drain(&s)==KOSDEC_ADX_INVALID && s.returned_frames==65 && !s.completed_entries && !s.requeues && !q.calls);
     free(p.data);free(q.data);
 }
+static void input_queue(void) {
+    struct input p=fixture(65,1,44100,false);
+    struct kosdec_adx_source a=source(&p,77);
+    struct kosdec_adx_sequence s;
+    int16_t pcm[32];
+    kosdec_adx_sequence_init(&s,true);
+    CHECK(kosdec_adx_sequence_start_input_queue(&s)==KOSDEC_ADX_NEED_INPUT);
+    CHECK(kosdec_adx_sequence_enqueue(&s,&a)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_start_input_queue(&s)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_start(&s)==KOSDEC_ADX_BAD_ARGUMENT);
+    CHECK(kosdec_adx_sequence_read(&s,pcm,1).status==KOSDEC_ADX_MORE);
+    CHECK(s.count==1 && s.requeues==1 && !s.completed_entries && !s.returned_frames);
+    kosdec_adx_sequence_repeat(&s,false);
+    CHECK(drain(&s)==KOSDEC_ADX_DONE && s.completed_entries==2 && s.returned_frames==130);
+    CHECK(!s.count && s.requeues==1);
+
+    /* Reuse the just-freed slot while the original's PCM is pending. */
+    kosdec_adx_sequence_init(&s,false);
+    for(unsigned i=0;i<KOSDEC_ADX_SEQUENCE_CAPACITY;++i)
+        CHECK(kosdec_adx_sequence_enqueue(&s,&a)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_start_input_queue(&s)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_read(&s,pcm,1).tag==77);
+    a.tag=88;
+    CHECK(kosdec_adx_sequence_enqueue(&s,&a)==KOSDEC_ADX_MORE);
+    CHECK(s.queue[0].tag==88 && s.count==KOSDEC_ADX_SEQUENCE_CAPACITY);
+    CHECK(kosdec_adx_sequence_read(&s,pcm,1).tag==77);
+    CHECK(drain(&s)==KOSDEC_ADX_DONE && s.completed_entries==17);
+
+    /* A queued repeat must never play past a bad footer. */
+    p.data[p.bytes-1]=1;
+    kosdec_adx_sequence_init(&s,true);
+    CHECK(kosdec_adx_sequence_enqueue(&s,&a)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_start_input_queue(&s)==KOSDEC_ADX_MORE);
+    CHECK(drain(&s)==KOSDEC_ADX_INVALID && !s.completed_entries && s.requeues==1);
+    CHECK(drain(&s)==KOSDEC_ADX_INVALID && s.returned_frames==65);
+    free(p.data);
+}
+static void resident(struct input *p) {
+    struct kosdec_adx_partition part;
+    struct kosdec_adx_range entry;
+    struct kosdec_adx_partition_registry registry;
+    struct kosdec_adx_view view={0},unused={0};
+    struct kosdec_adx_sequence s;
+    kosdec_adx_sequence_init(&s,false);
+    CHECK(kosdec_adx_partition_init(&part,provider,p,p->bytes,&entry,1)==KOSDEC_ADX_MORE);
+    enum kosdec_adx_status status=KOSDEC_ADX_MORE;
+    for(unsigned i=0;i<50 && status<KOSDEC_ADX_DONE;++i)
+        status=kosdec_adx_partition_step(&part);
+    CHECK(status==KOSDEC_ADX_DONE);
+    kosdec_adx_partition_registry_init(&registry);
+    CHECK(kosdec_adx_partition_bind(&registry,3,&part)==KOSDEC_ADX_PARTITION_OK);
+    unsigned before=p->calls;
+    CHECK(kosdec_adx_sequence_enqueue_afs(&s,&registry,3,1,&view,77)==KOSDEC_ADX_NOT_FOUND);
+    CHECK(!s.count && !view.read_at);
+    CHECK(kosdec_adx_sequence_enqueue_afs(&s,&registry,3,0,&view,77)==KOSDEC_ADX_MORE);
+    CHECK(p->calls==before && s.count==1 && s.queue[0].tag==77);
+    for(unsigned i=1;i<KOSDEC_ADX_SEQUENCE_CAPACITY;++i)
+        CHECK(kosdec_adx_sequence_enqueue(&s,&s.queue[0])==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_enqueue_afs(&s,&registry,3,0,&unused,99)==KOSDEC_ADX_NEED_OUTPUT);
+    CHECK(!unused.read_at && p->calls==before);
+    CHECK(kosdec_adx_partition_registry_close(&registry)==KOSDEC_ADX_PARTITION_OK);
+    CHECK(kosdec_adx_partition_close(&part)==KOSDEC_ADX_PARTITION_OK);
+    CHECK(kosdec_adx_sequence_start_input_queue(&s)==KOSDEC_ADX_MORE);
+    CHECK(drain(&s)==KOSDEC_ADX_DONE && s.returned_frames==65*KOSDEC_ADX_SEQUENCE_CAPACITY);
+}
 static void indexed(void) {
     for(unsigned afs=0;afs<2;++afs) {
         struct input p=fixture(65,2,44100,false);uint32_t bytes=p.bytes;
@@ -137,6 +203,7 @@ static void indexed(void) {
         uint32_t fields[]={1,37,bytes};
         for(unsigned f=0;f<3;++f)for(unsigned j=0;j<4;++j)raw[4+f*4+j]=(uint8_t)(fields[f]>>(afs?j*8:24-j*8));
         memcpy(raw+37,p.data,bytes);free(p.data);p.data=raw;p.bytes=37+bytes;p.fragment=7;p.wait=1;
+        if(afs) resident(&p);
         struct kosdec_adx_index x;kosdec_adx_index_init(&x,provider,&p,p.bytes,afs?KOSDEC_ADX_AFS:KOSDEC_ADX_ACX,0);
         enum kosdec_adx_status status=KOSDEC_ADX_MORE;
         for(unsigned i=0;i<100;++i){status=kosdec_adx_index_step(&x);if(status>=KOSDEC_ADX_DONE)break;}
@@ -153,4 +220,4 @@ static void indexed(void) {
         CHECK(status==KOSDEC_ADX_DONE && frames==195 && s.completed_entries==3);free(p.data);
     }
 }
-int main(void) { combinations();lifecycle();indexed();printf("ADX_SEQUENCE cases=%u failures=%u\n",cases,failures);return failures?1:0; }
+int main(void) { combinations();lifecycle();input_queue();indexed();printf("ADX_SEQUENCE cases=%u failures=%u\n",cases,failures);return failures?1:0; }

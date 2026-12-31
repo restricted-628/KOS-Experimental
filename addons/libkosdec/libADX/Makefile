@@ -82,7 +82,7 @@ HOST_CFLAGS ?= -O2
 SAN_CFLAGS ?= -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 STRICT = -std=gnu17 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-lto
 INCLUDES = -Iinclude -isystem $(SHZ_INCLUDE)
-NAMES = container compat_service compat_file sfa source loader spsd aiff au wave request partition amplitude joint joint_reader joint_sector decoder adx_math adx_setup adx_pitch memory stream index sequence pipe service
+NAMES = container compat_service compat_file sfa source loader spsd aiff au wave request partition amplitude joint joint_reader joint_sector decoder adx_math adx_setup adx_pitch memory stream index sequence sequence_afs pipe service
 SH_OBJS = $(BUILD)/sh4/auto.o $(BUILD)/sh4/recovery.o $(BUILD)/sh4/compat_recovery.o $(BUILD)/sh4/group.o $(BUILD)/sh4/files.o $(BUILD)/sh4/named_file.o $(BUILD)/sh4/player.o $(BUILD)/sh4/disc.o $(BUILD)/sh4/file.o $(addprefix $(BUILD)/sh4/,$(addsuffix .o,$(NAMES)))
 HOST_OBJS = $(addprefix $(BUILD)/host-test/,$(addsuffix .o,$(NAMES)))
 SAN_OBJS = $(addprefix $(BUILD)/sanitize/,$(addsuffix .o,$(NAMES)))

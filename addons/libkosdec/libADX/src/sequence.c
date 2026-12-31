@@ -40,6 +40,11 @@ enum kosdec_adx_status kosdec_adx_sequence_start(struct kosdec_adx_sequence *s) 
     s->started = true;
     return KOSDEC_ADX_MORE;
 }
+enum kosdec_adx_status kosdec_adx_sequence_start_input_queue(struct kosdec_adx_sequence *s) {
+    enum kosdec_adx_status status = kosdec_adx_sequence_start(s);
+    if(status == KOSDEC_ADX_MORE) s->input_queue = true;
+    return status;
+}
 void kosdec_adx_sequence_pause(struct kosdec_adx_sequence *s, bool paused) {
     if(valid(s) && !s->terminal) s->paused = paused;
 }
@@ -52,10 +57,31 @@ void kosdec_adx_sequence_cancel(struct kosdec_adx_sequence *s) {
         s->terminal = KOSDEC_ADX_CANCELLED;
     }
 }
+static void advance_queue(struct kosdec_adx_sequence *s) {
+    unsigned head = s->head;
+    s->head = (head + 1) % KOSDEC_ADX_SEQUENCE_CAPACITY;
+    --s->count;
+    if(s->repeat) {
+        s->queue[(s->head + s->count) % KOSDEC_ADX_SEQUENCE_CAPACITY] = s->queue[head];
+        ++s->count;
+        ++s->requeues;
+    }
+}
+/* Both combined and phased reads can stage the last byte. Keep the
+   reader and its tag independent of a slot the producer may now reuse. */
+static void check_input_queue(struct kosdec_adx_sequence *s) {
+    const struct kosdec_adx_stream *r = &s->reader;
+    if(s->input_queue && !s->input_complete &&
+       r->input_bytes - r->byte_position == r->input_count - r->input_used) {
+        advance_queue(s);
+        s->input_complete = true;
+    }
+}
 enum kosdec_adx_status media_adx_sequence_step_file(struct kosdec_adx_sequence *s) {
     if(s->terminal) return s->terminal;
     if(!s->active || s->paused) return KOSDEC_ADX_NEED_OUTPUT;
     enum kosdec_adx_status status = media_adx_stream_step_file(&s->reader);
+    check_input_queue(s);
     if(status >= KOSDEC_ADX_DONE) s->terminal = status;
     return status;
 }
@@ -64,7 +90,8 @@ struct kosdec_adx_sequence_result media_adx_sequence_read(
     struct kosdec_adx_sequence_result r = {.status = KOSDEC_ADX_BAD_ARGUMENT};
     if(!valid(s) || (!output && capacity) ||
        (output && (uintptr_t)output % _Alignof(int16_t))) return r;
-    if(s->count) r.tag = s->queue[s->head].tag;
+    if(s->active) r.tag = s->active_tag;
+    else if(s->count) r.tag = s->queue[s->head].tag;
     if(s->active) r.source_frame = s->reader.source_frame;
     if(s->terminal) { r.status = s->terminal; return r; }
     if(!s->started) return r;
@@ -75,10 +102,13 @@ struct kosdec_adx_sequence_result media_adx_sequence_read(
         const struct kosdec_adx_source *source = &s->queue[s->head];
         kosdec_adx_stream_init(&s->reader, source->read_at, source->context,
                               source->bytes, false);
+        s->active_tag = source->tag;
+        s->input_complete = false;
         s->active = true;
     }
     struct kosdec_adx_stream_result step = media_adx_stream_read(
         &s->reader, output, capacity, separate_transport, false);
+    check_input_queue(s);
     r.status = step.status;
     r.frames = step.frames;
     if(!s->admitted && s->reader.prepared && r.status < KOSDEC_ADX_DONE) {
@@ -98,15 +128,8 @@ struct kosdec_adx_sequence_result media_adx_sequence_read(
     s->returned_frames += r.frames;
     media_adx_filter_pcm(s->filter, s->filter_context, s->channels, output, r.frames);
     if(r.status == KOSDEC_ADX_DONE) {
-        struct kosdec_adx_source completed = s->queue[s->head];
-        s->head = (s->head + 1) % KOSDEC_ADX_SEQUENCE_CAPACITY;
-        --s->count;
+        if(!s->input_complete) advance_queue(s);
         ++s->completed_entries;
-        if(s->repeat) {
-            s->queue[(s->head + s->count) % KOSDEC_ADX_SEQUENCE_CAPACITY] = completed;
-            ++s->count;
-            ++s->requeues;
-        }
         s->active = s->admitted = false;
         if(s->count) r.status = KOSDEC_ADX_MORE;
     }

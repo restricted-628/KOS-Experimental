@@ -16,6 +16,8 @@ struct kosdec_adx_sequence {
     uint32_t magic, sample_rate;
     unsigned head, count, channels;
     bool started, active, admitted, format_ready, repeat, paused;
+    bool input_queue, input_complete;
+    uint32_t active_tag;
     enum kosdec_adx_status terminal;
     uint64_t returned_frames, completed_entries, requeues;
     struct kosdec_adx_source queue[KOSDEC_ADX_SEQUENCE_CAPACITY];
@@ -46,13 +48,29 @@ enum kosdec_adx_status kosdec_adx_sequence_set_filter(struct kosdec_adx_sequence
    Descriptors require non-null read_at and nonzero bytes. */
 enum kosdec_adx_status kosdec_adx_sequence_enqueue(
     struct kosdec_adx_sequence *, const struct kosdec_adx_source *);
+struct kosdec_adx_partition_registry;
+struct kosdec_adx_view;
+/* Resolve a resident AFS member, including overlays, without I/O. Supply
+   separate, idle view storage per entry. MORE binds it to the selected
+   provider. Keep both alive through every use, including repeats. Registry
+   changes do not redirect queued entries. Missing IDs return NOT_FOUND,
+   empty members UNSUPPORTED. Only MORE changes the view or queue. */
+enum kosdec_adx_status kosdec_adx_sequence_enqueue_afs(
+    struct kosdec_adx_sequence *, const struct kosdec_adx_partition_registry *,
+    unsigned partition_id, uint32_t file_id, struct kosdec_adx_view *, uint32_t tag);
 /* Explicit start; no source calls. Empty queue returns NEED_INPUT, stays unstarted.
    A second start is BAD_ARGUMENT; terminals remain sticky. */
 enum kosdec_adx_status kosdec_adx_sequence_start(struct kosdec_adx_sequence *);
+/* Alternate start with input-timed registration. At the last compressed
+   byte read, remove the active registration and append it if repeat is
+   enabled then. count may be zero while PCM or footer checks remain.
+   completed_entries still requires validated EOF. A read-ahead requeue
+   cannot bypass a later sticky error. All provider lifetimes still apply. */
+enum kosdec_adx_status kosdec_adx_sequence_start_input_queue(struct kosdec_adx_sequence *);
 void kosdec_adx_sequence_pause(struct kosdec_adx_sequence *, bool paused);
 /* Repeat appends each completed entry to the queue tail. Disabling it leaves
-   already queued entries to finish. Requeue happens at validated decoded EOF,
-   not compressed-read completion or hardware playback completion. */
+   already queued entries to finish. Default start requeues at validated
+   decoded EOF. Neither mode waits for hardware playback completion. */
 void kosdec_adx_sequence_repeat(struct kosdec_adx_sequence *, bool repeat);
 void kosdec_adx_sequence_cancel(struct kosdec_adx_sequence *);
 /* At most one stream step: one provider call<=512 bytes and one32-frame group
@@ -68,7 +86,7 @@ void kosdec_adx_sequence_cancel(struct kosdec_adx_sequence *);
    arguments do not mutate state. DONE means all queued footers validated, not
    output consumed or provider/DMA retirement. Errors and cancel are sticky.
    Counters wrap modulo2^64 and count returned PCM, validated entries/requeues.
-   count includes the active entry. Format is valid only after format_ready.
+   Default count includes the active entry. Format is valid only after format_ready.
    tag is caller metadata; duplicates need not have distinct tags. */
 struct kosdec_adx_sequence_result kosdec_adx_sequence_read(
     struct kosdec_adx_sequence *, int16_t *output, size_t capacity);

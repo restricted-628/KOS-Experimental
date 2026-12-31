@@ -96,8 +96,9 @@ int kosdec_adx_service_enable_decode_progress(struct kosdec_adx_service *);
 int kosdec_adx_service_get_decode_progress(const struct kosdec_adx_service *,
                                           struct kosdec_adx_decode_progress *);
 
-/* Any thread: pending sequence decode entries or pending linked-loader reads.
-   Each count includes the active entry at its own stage.
+/* Any thread: pending sequence registrations or pending linked-loader reads.
+   Default sequences include the active entry through validated decode.
+   Input queues release it after the final compressed byte is staged.
    Updated at initialization and after producer commands/steps. Zero for other
    source kinds. Independent snapshot, not a transaction with PCM or mailbox;
    a collected ENQUEUE receipt includes its count publication. Cancel retains

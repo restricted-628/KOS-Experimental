@@ -1,5 +1,6 @@
 /* Original command ownership, terminal races and PCM continuity regressions. */
 #include <kosdec/adx_service.h>
+#include "../src/adx_service_internal.h"
 #include <pthread.h>
 #include <errno.h>
 #include <sched.h>
@@ -256,7 +257,35 @@ static void races(void) {
     }
     printf("SERVICE_RACES_PASS trials=200 commands=%zu frames=%zu\n",commands,frames);
 }
+static void phased_queue(void) {
+    struct fixture f={0};
+    f.in.data=stream(50,18,1,0,1,&f.in.bytes);
+    memset(f.in.data+20,0,24);
+    f.in.fragment=7;
+    f.in.wait=true;
+    kosdec_adx_sequence_init(&f.sequence,false);
+    struct kosdec_adx_source item=source(&f);
+    CHECK(kosdec_adx_sequence_enqueue(&f.sequence,&item)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_sequence_start_input_queue(&f.sequence)==KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_service_init(&f.service,NULL,&f.sequence,f.storage,128,64)==KOSDEC_ADX_MORE);
+    pause(&f,false);
+    CHECK(media_adx_service_step_limited(&f.service,32,false,true).status==KOSDEC_ADX_NEED_INPUT);
+    uint32_t count=1;
+    for(unsigned i=0;i<50 && count;++i) {
+        CHECK(media_adx_service_step_transport(&f.service,true)<KOSDEC_ADX_DONE);
+        CHECK(kosdec_adx_service_get_queue_count(&f.service,&count));
+    }
+    CHECK(!count && f.sequence.active && !f.sequence.completed_entries && !f.sequence.returned_frames);
+    CHECK(media_adx_service_step_transport(&f.service,true)==KOSDEC_ADX_NEED_OUTPUT);
+    CHECK(!f.sequence.count);
+    command(&f,(struct kosdec_adx_command){.kind=KOSDEC_ADX_ENQUEUE,.source=item},KOSDEC_ADX_MORE);
+    CHECK(kosdec_adx_service_get_queue_count(&f.service,&count) && count==1);
+    kosdec_adx_service_request_cancel(&f.service);
+    CHECK(kosdec_adx_service_step(&f.service).status==KOSDEC_ADX_CANCELLED);
+    free(f.in.data);
+}
 int main(void) {
+    phased_queue();
     combinations();lifecycle();loop_release();seek_progress();races();
     puts("SERVICE_PASS controls, PCM continuity, close/cancel and concurrent receipts");
     return 0;
