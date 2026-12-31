@@ -17,7 +17,7 @@ struct kosdec_sfd_info {
 };
 /* NULL output performs validated sizing only. Otherwise capacity is checked
    before every write. Accepts the fixed outer Sofdec header or a program
-   with the private Sofdec metadata marker. Input/output must not overlap.
+   with the private Sofdec or KOSdec movie marker. Input/output must not overlap.
    No retained pointers. */
 enum kosdec_sfd_result kosdec_sfd_video_extract(const uint8_t *input, size_t bytes,
                                   uint8_t *output, size_t capacity,
@@ -29,6 +29,7 @@ struct kosdec_sfd_packet {
     uint16_t offset, payload_bytes;
     uint8_t stream_id;
     bool has_pts, has_dts;
+    bool mpeg2; /* KOSdec progressive MPEG-2 program, explicitly marked. */
     uint64_t scr, pts, dts; /* Raw 33-bit values in 90 kHz ticks. */
 };
 
@@ -44,7 +45,7 @@ struct kosdec_sfd_demux {
     enum kosdec_sfd_demux_result terminal;
     uint16_t sector_offset, remaining, payload_bytes;
     uint8_t header[10], have, code, state;
-    bool has_pack, has_system, has_video, has_std, has_pts, has_dts;
+    bool has_pack, has_system, has_video, has_std, has_pts, has_dts, mpeg2;
 };
 
 void kosdec_sfd_demux_init(struct kosdec_sfd_demux *demux);

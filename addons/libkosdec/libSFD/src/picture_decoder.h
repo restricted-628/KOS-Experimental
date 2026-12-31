@@ -22,7 +22,7 @@ struct sfd_picture_decoder {
     uint8_t intra_weights[64], inter_weights[64];
     /* Newest decoded reference is withheld until its B pictures drain. */
     int older, newest;
-    bool default_inter;
+    bool default_inter, mpeg2;
 };
 
 struct sfd_bits {
@@ -39,7 +39,7 @@ enum {
 
 struct sfd_motion {
     int x, y;
-    unsigned residual_bits;
+    unsigned residual_bits, vertical_bits;
     bool full_pixel;
 };
 
@@ -54,7 +54,7 @@ struct sfd_slice {
     float dc[3];
     unsigned scale, direction, cached_scale;
     const float (*intra_values)[64];
-    bool default_inter;
+    bool default_inter, mpeg2;
     unsigned column, row;
 };
 
@@ -148,8 +148,9 @@ static unsigned sfd_advance_mb(struct sfd_bits *bits, unsigned remaining) {
 
 static void sfd_read_vector(struct sfd_bits *bits, struct sfd_motion *mv) {
     int *coords[2] = {&mv->x, &mv->y};
-    const int unit = 1 << mv->residual_bits;
     for(unsigned axis = 0; axis < 2; ++axis) {
+        unsigned bits_count = axis ? mv->vertical_bits : mv->residual_bits;
+        const int unit = 1 << bits_count;
         if(sfd_take_one(bits))
             continue;
         /* Nonzero magnitudes 1, 2 and 3 are 01, 001 and 0001.
@@ -172,7 +173,7 @@ static void sfd_read_vector(struct sfd_bits *bits, struct sfd_motion *mv) {
         if(symbol < 0)
             media_mpeg_fail(bits->context, KOSDEC_SFD_MPEG_INVALID);
         bool negative = sfd_bits_take(bits, 1);
-        int residual = unit == 1 ? 0 : (int)sfd_bits_take(bits, mv->residual_bits);
+        int residual = unit == 1 ? 0 : (int)sfd_bits_take(bits, bits_count);
         int delta = 1 + (symbol - 1) * unit + residual;
         int coord = *coords[axis] + (negative ? -delta : delta);
         const int limit = 16 * unit;
@@ -505,6 +506,8 @@ struct sfd_macroblock_work {
     unsigned count;
 };
 
+#include "mpeg2_profile.h"
+
 static __attribute__((noinline)) void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
     unsigned plane, bool intra, struct sfd_macroblock_work *work) {
     struct sfd_bits *b = &slice->bits;
@@ -536,6 +539,10 @@ static __attribute__((noinline)) void sfd_block(struct sfd_slice *slice, uint8_t
             media_mpeg_fail(b->context, KOSDEC_SFD_MPEG_COEFFICIENT);
         slice->dc[plane] = coef[0] * 0.125f;
         next = 1;
+    }
+    if(slice->mpeg2) {
+        next = sfd_mpeg2_coefficients(slice, coef, next, intra);
+        goto complete;
     }
     /* At most 64 coefficients plus one terminating or invalid symbol.
        Charge complete run/level pairs together. A normal escape costs
@@ -739,7 +746,7 @@ static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_pic
     bool intra = (mode & SFD_INTRA) != 0;
     slice->direction = (unsigned)mode & (SFD_FORWARD | SFD_BACKWARD);
     if(intra) {
-        if(!b->context->intra_scale)
+        if(!slice->mpeg2 && !b->context->intra_scale)
             sfd_cache_intra(b->context, slice->intra_weights, slice->scale);
         slice->cached_scale = b->context->intra_scale;
         slice->vector[0].x = slice->vector[0].y = 0;
@@ -930,11 +937,13 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
         unsigned f_code = sfd_bits_take(&header, 3);
         if(!f_code)
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
-        config[i].residual_bits = f_code - 1;
+        config[i].vertical_bits = config[i].residual_bits = f_code - 1;
     }
     while(sfd_bits_take(&header, 1))
         (void)sfd_bits_take(&header, 8);
 
+    if(dec->mpeg2)
+        sfd_mpeg2_picture(&header, type, config);
     size_t next_slice = sfd_start(ctx, b, first_slice + 4);
     struct kosdec_sfd_mpeg_timing timing = picture_timing(ctx);
     if((type == SFD_B && ((ctx->skip_before_enabled && picture_before(ctx, ctx->skip_before_pts)) ||
@@ -968,7 +977,7 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
             .inter_values = ctx->inter_values, .intra_values = ctx->intra_values,
             .vector = {config[0], config[1]},
             .intra_weights = dec->intra_weights,
-            .default_inter = dec->default_inter,
+            .default_inter = dec->default_inter, .mpeg2 = dec->mpeg2,
             .inter_weights = dec->inter_weights
         };
         next = sfd_decode_slice(dec, image, &slice, row, next, type);
@@ -1021,6 +1030,14 @@ static struct sfd_picture *sfd_picture_next(struct context *ctx, struct sfd_pict
             if(available < header_bytes)
                 break;
             b->consumed = pos + 4 + header_bytes;
+            if(dec->mpeg2) {
+                if(b->length - b->consumed < 10) {
+                    b->consumed = pos;
+                    break;
+                }
+                sfd_mpeg2_sequence(ctx, b->data + b->consumed);
+                b->consumed += 10;
+            }
             if(dec->width)
                 continue;
             struct sfd_bits sequence = sfd_payload(ctx, b, pos + 4, b->consumed);
@@ -1057,6 +1074,22 @@ static struct sfd_picture *sfd_picture_next(struct context *ctx, struct sfd_pict
                 b->consumed = b->length;
             break;
         }
+        if(dec->mpeg2 && code == 0xb5) {
+            /* Optional sequence display metadata, including colour tags.
+               Pixel storage and presentation geometry use the coded size. */
+            if(b->length - pos < 5)
+                break;
+            const uint8_t *ext = b->data + pos + 4;
+            if(!dec->width || (ext[0] >> 4) != 2)
+                media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
+            size_t bytes = (ext[0] & 1) ? 12 : 9;
+            if(b->length - pos < bytes)
+                break;
+            if(!(b->data[pos + bytes - 3] & 2))
+                media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
+            b->consumed = pos + bytes;
+            continue;
+        }
         if(code != 0) {
             b->consumed = pos + 4;
             continue;
@@ -1064,6 +1097,8 @@ static struct sfd_picture *sfd_picture_next(struct context *ctx, struct sfd_pict
         if(!dec->width)
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
         size_t first = sfd_start(ctx, b, pos + 4);
+        if(dec->mpeg2 && first < b->length && b->data[first + 3] == 0xb5)
+            first = sfd_start(ctx, b, first + 4);
         while(first < b->length && b->data[first + 3] == 0xb2)
             first = sfd_start(ctx, b, first + 4);
         if(first == b->length)

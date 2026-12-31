@@ -4,6 +4,9 @@
 #include <string.h>
 
 static const char outer_marker[] = "Sofdec Stream                   ";
+/* Private stream 2, exact length and version. Never infer the profile
+   from a file name or a stray extension in an ordinary MPEG-1 movie. */
+static const char km2_marker[] = "KOSdecM2\x01";
 enum { OUTER_BYTES = 8192 };
 
 static int timestamp(const uint8_t *p, unsigned prefix, uint64_t *value) {
@@ -67,6 +70,8 @@ enum kosdec_sfd_result kosdec_sfd_video_extract(const uint8_t *input, size_t byt
         }
         else if(code == 0xbf) {
             /* Bounded profile identification, not a general metadata parser. */
+            if(length == sizeof(km2_marker) - 1 && !memcmp(input + pos, km2_marker, length))
+                metadata = 1;
             static const char marker[] = "SofdecStream";
             for(size_t i = pos; i + sizeof(marker) - 1 <= end; ++i)
                 if(!memcmp(input + i, marker, sizeof(marker) - 1)) metadata = 1;
@@ -115,7 +120,7 @@ enum demux_state {
     DEMUX_FIRST_CODE, DEMUX_OUTER_MARKER, DEMUX_OUTER_SKIP,
     DEMUX_CODE, DEMUX_PACK, DEMUX_LENGTH, DEMUX_SKIP,
     DEMUX_PES_START, DEMUX_PES_STD, DEMUX_PES_TIME, DEMUX_PAYLOAD,
-    DEMUX_PADDING, DEMUX_EOF
+    DEMUX_PADDING, DEMUX_EOF, DEMUX_PROFILE
 };
 
 struct demux_input {
@@ -222,8 +227,21 @@ static enum kosdec_sfd_demux_result demux_next(struct kosdec_sfd_demux *d,
                 d->has_std = d->has_pts = d->has_dts = false;
                 d->pts = d->dts = 0;
                 d->state = DEMUX_PES_START;
-            } else
+            } else if(d->code == 0xbf && d->remaining == sizeof(km2_marker) - 1)
+                d->state = DEMUX_PROFILE;
+            else
                 d->state = DEMUX_SKIP;
+            break;
+        case DEMUX_PROFILE:
+            if(!take_header(d, in, sizeof(km2_marker) - 1))
+                return KOSDEC_SFD_DEMUX_NEED_INPUT;
+            if(!memcmp(d->header, km2_marker, sizeof(km2_marker) - 1)) {
+                if(d->has_video || d->mpeg2)
+                    return KOSDEC_SFD_DEMUX_INVALID;
+                d->mpeg2 = true;
+            }
+            d->remaining = d->have = 0;
+            d->state = DEMUX_CODE;
             break;
         case DEMUX_SKIP: {
             size_t bytes = available(in, d->remaining);
@@ -288,7 +306,7 @@ static enum kosdec_sfd_demux_result demux_next(struct kosdec_sfd_demux *d,
                 .bytes = bytes,
                 .offset = d->payload_bytes - d->remaining,
                 .payload_bytes = d->payload_bytes,
-                .stream_id = d->code,
+                .stream_id = d->code, .mpeg2 = d->mpeg2,
                 .has_pts = d->has_pts, .has_dts = d->has_dts,
                 .scr = d->scr, .pts = d->pts, .dts = d->dts
             };

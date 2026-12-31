@@ -762,7 +762,9 @@ static enum kosdec_sfd_mpeg_stream_result admit_byte(struct kosdec_sfd_mpeg_stre
         s->header_needed = 2;
         break;
     case 0x000001b5u:
-        return KOSDEC_SFD_MPEG_STREAM_INVALID;
+        if(!s->video.mpeg2)
+            return KOSDEC_SFD_MPEG_STREAM_INVALID;
+        break;
     case 0x000001b7u:
         s->saw_end = true;
         return segment ? KOSDEC_SFD_MPEG_STREAM_DONE : KOSDEC_SFD_MPEG_STREAM_OK;
@@ -809,6 +811,12 @@ static enum kosdec_sfd_mpeg_stream_result write_coded(
         return s->terminal;
     if(s->sealed)
         return bytes ? KOSDEC_SFD_MPEG_STREAM_INVALID : KOSDEC_SFD_MPEG_STREAM_OK;
+    if(packet && bytes) {
+        if(!s->elementary_bytes)
+            s->video.mpeg2 = packet->mpeg2;
+        else if(s->video.mpeg2 != packet->mpeg2)
+            return s->terminal = KOSDEC_SFD_MPEG_STREAM_INVALID;
+    }
     if(packet && s->saw_end)
         return consume_end_padding(s, packet, 0, consumed);
 

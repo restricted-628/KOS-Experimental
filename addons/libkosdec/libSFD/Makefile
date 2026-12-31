@@ -232,3 +232,14 @@ $(BUILD)/sh4/decode-bench-640x480.elf: bench_flags = -DSFD_640X480
 $(BUILD)/sh4/decode-bench-qvga.elf: bench_flags = -DSFD_QVGA
 $(addprefix $(BUILD)/sh4/,decode-bench.elf decode-bench-qvga.elf decode-bench-640x448.elf decode-bench-640x480.elf): tests/decode_bench.c $(BUILD)/sh4/libSFD.a
 	$(SH_CC) $(SH_CFLAGS) $(STRICT) $(INCLUDES) $(bench_flags) $^ -o $@
+
+# Optional host comparison against FFmpeg, including marker and mode rejection.
+FFMPEG ?= ffmpeg
+.PHONY: ksfd-test
+ksfd-test: $(BUILD)/host/shz.o
+	$(HOST_CC) $(HOST_FLAGS) tests/ksfd.c src/decoder.c src/demux.c src/idct.c \
+	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/ksfd-test
+	python3 -B tests/queue_fixture.py "$(BUILD)/host" --mpeg2 --seconds 4 --video-kbps 2000 --ffmpeg "$(FFMPEG)"
+	"$(FFMPEG)" -nostdin -v error -y -i "$(BUILD)/host/wide.m2v" -map 0:v:0 -an \
+	    -fps_mode passthrough -pix_fmt yuv420p -f rawvideo "$(BUILD)/host/ksfd.yuv"
+	$(BUILD)/host/ksfd-test "$(BUILD)/host/wide.ksfd" "$(BUILD)/host/ksfd.yuv"

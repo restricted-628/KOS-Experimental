@@ -5,6 +5,9 @@ presentation, and optional synchronized ADX playback. Video-only consumers
 do not need libADX. The managed paths have host and SH-4 build coverage;
 the combined A/V profiles still need end-to-end runtime qualification.
 
+The [experimental KSFD profile](KSFD.md) adds progressive MPEG-2 I/P
+video with ADX through the streaming player and a separate file marker.
+
 ## Current profile
 
 - Resident MPEG-1 program-stream extraction with the SFD marker, E0 video,

@@ -35,6 +35,14 @@ enum { STRESS = 0, MOVIE_COUNT = 1 };
 enum { STRESS = 1, MOVIE_COUNT = 2 };
 #endif
 
+#ifdef SFD_KSFD
+#define MAIN_MOVIE "/cd/wide.ksfd"
+#define ALTERNATE_TRACK 0
+#else
+#define MAIN_MOVIE "/cd/wide.sfd"
+#define ALTERNATE_TRACK 0xc1
+#endif
+
 #ifndef SFD_VBLANK_LEAD
 #define SFD_VBLANK_LEAD 0
 #endif
@@ -107,7 +115,7 @@ static void prepare(struct movie *m, bool inset) {
         .pcm_frames = inset ? 1024 : 65536, .ring_frames = inset ? 1024 : 20480,
         .cadence = mode.cable_type == CT_VGA ? KOSDEC_SFD_VSYNC_VGA :
             (mode.flags & VID_PAL) ? KOSDEC_SFD_VSYNC_PAL : KOSDEC_SFD_VSYNC_NTSC,
-        .alternate_audio_id = inset ? 0 : 0xc1
+        .alternate_audio_id = inset ? 0 : ALTERNATE_TRACK
     };
     struct kosdec_sfd_workspace_requirements work;
     CHECK(kosdec_sfd_playback_measure(&config, &work));
@@ -149,7 +157,7 @@ static void prepare(struct movie *m, bool inset) {
             staging, sizeof(staging), 3000);
         CHECK(file && !kosdec_sfd_audio_stream_enable_gain(m->parts.stream));
         CHECK(!kosdec_sfd_audio_stream_enable_pan(m->parts.stream));
-        CHECK(kosdec_sfd_player_start_disc_file(m->parts.title.player, file, "/cd/wide.sfd") ==
+        CHECK(kosdec_sfd_player_start_disc_file(m->parts.title.player, file, MAIN_MOVIE) ==
               KOSDEC_SFD_PLAYER_OK);
     }
     /* Reserve a picture and a display field for 30 fps recovery. A longer
@@ -181,8 +189,13 @@ static void prepare(struct movie *m, bool inset) {
 static int visit(void *context, bool field) {
     (void)context;
     struct kosdec_sfd_playback_parts *p = &movies[0].parts;
-    if(kosdec_sfd_queue_visit(movies[0].queue, field))
+    if(kosdec_sfd_queue_visit(movies[0].queue, field)) {
+        struct kosdec_sfd_player_info info;
+        kosdec_sfd_player_get_info(p->title.player, &info);
+        printf("movie service failed at %zu demux=%d picture=%d source=%d\n",
+               info.video_frames, info.demux_error, info.picture_error, info.source_error);
         return -1;
+    }
     /* Avoid leaving pending device observations across two picture pulls. */
     int error = kosdec_sfd_system_service_audio(&system_state, p->playback);
     if(error) {
@@ -200,7 +213,7 @@ static int visit(void *context, bool field) {
     }
     if(!first_starve && a.starved_frames)
         first_starve = last_position;
-    if(!phase && a.source_frames >= 16000) {
+    if(ALTERNATE_TRACK && !phase && a.source_frames >= 16000) {
         CHECK(!kosdec_sfd_playback_select_audio(p->playback, 0xc1));
         CHECK(kosdec_sfd_playback_request_volume(p->playback, -60));
         CHECK(kosdec_sfd_playback_request_pan(p->playback, 0, -5));
@@ -454,10 +467,10 @@ int main(void) {
     printf("QUEUE flip mean-lag-us=%lu fields one=%u two=%u longer=%u max=%lu\n",
         (unsigned long)(total_lag * 100 / 9 / displayed_scenes),
         one_field, two_fields, longer, (unsigned long)longest_hold);
-    CHECK(!status.failures && scenes && controlled && phase == 5 && audio.codec_end);
+    CHECK(!status.failures && scenes && (!ALTERNATE_TRACK || (controlled && phase == 5)) && audio.codec_end);
     size_t pictures = kosdec_sfd_player_decoded_pictures(movies[0].parts.title.player) +
         kosdec_sfd_player_skipped_pictures(movies[0].parts.title.player);
-    CHECK(pictures && pictures % 30 == 0 && audio.source_frames ==
+    CHECK(pictures && (!ALTERNATE_TRACK || pictures % 30 == 0) && audio.source_frames ==
         (uint64_t)pictures * STEP * 32000 / 90000);
     for(unsigned i = 0; i < MOVIE_COUNT; ++i) {
         struct movie *m = &movies[i];
