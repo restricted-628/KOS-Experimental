@@ -8,6 +8,8 @@ admitted attempt releases ownership.
 
 Cases include delayed publication of either queue, a queue that never
 becomes ready, malformed headers and timeouts before query admission.
-The test checks the budget left for a single query, preserves the original
-error during cleanup and rejects a retry after an admitted query returns
+After the initial 10 ms scheduling delay, the queues and one status query
+share 200 ms. The query itself is capped at 100 ms. The test includes queue
+publication after 114 ms and a query with just 1 ms left. It checks that
+cleanup preserves the error and rejects a retry after an admitted query returns
 `ENODEV`. ARM boot timing requires a separate target measurement.

@@ -526,11 +526,11 @@ static int snd_driver_init_in_transition(void) {
         initted = 1;
         driver_features = 0;
         service_ticket = 0;
-        /* Firmware initialization can outlast the initial scheduling delay.
-           Wait for both queues before admitting one status request, sharing
-           the existing budget with that request. ENODEV after admission is
-           not a safe retry signal, so the general query is never retried. */
-        deadline = timer_ms_gettime64() + 100;
+        /* Cold firmware startup can take over 100 ms before both queues
+           are ready. Bound the whole handshake and cap the single status
+           request separately. ENODEV after admission is not safe to retry. */
+        enum { startup_ms = 200, status_ms = 100 };
+        deadline = timer_ms_gettime64() + startup_ms;
         for(;;) {
             remaining = remaining_timeout(deadline);
             if(!remaining) {
@@ -548,7 +548,8 @@ static int snd_driver_init_in_transition(void) {
             if(status_result == 0) {
                 remaining = remaining_timeout(deadline);
                 if(remaining)
-                    status_result = snd_driver_get_status(&status, remaining);
+                    status_result = snd_driver_get_status(&status,
+                        remaining < status_ms ? remaining : status_ms);
                 else {
                     errno = ETIMEDOUT;
                     status_result = -1;

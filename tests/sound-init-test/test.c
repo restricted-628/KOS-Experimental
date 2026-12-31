@@ -55,7 +55,7 @@ static size_t snd_stream_drv_size=3;
 #define C(x) do { ++checks;if(!(x)) { fprintf(stderr,"line %d: %s\n",__LINE__,#x);abort(); } } while(0)
 static uint64_t timer_ms_gettime64(void) { return now; }
 static void thd_sleep(unsigned n) { now+=n; }
-static void thd_pass(void) { ++now;++passes;C(passes<=100); }
+static void thd_pass(void) { ++now;++passes;C(passes<=200); }
 static uint32_t g2_read_32_raw(uint32_t address) {
     uint32_t offset=address-SPU_RAM_UNCACHED_BASE;
     bool response=offset>=AICA_MEM_RESP_QUEUE;
@@ -200,15 +200,20 @@ int main(void) {
     C(snd_init()==0 && query_count==1 && now==10);
     for(unsigned which=0;which<2;which++) {
         reset();if(which) response_ready=75;else command_ready=75;
-        C(snd_init()==0);C(query_count==1 && query_budget==35 && now==75 && passes==65);
+        C(snd_init()==0);C(query_count==1 && query_budget==100 && now==75 && passes==65);
         reset();if(which) response_ready=UINT64_MAX;else command_ready=UINT64_MAX;
-        C(snd_init()<0 && errno==ETIMEDOUT);C(now==110 && query_count==0 && shutdown_count==1 && !initted);
+        C(snd_init()<0 && errno==ETIMEDOUT);C(now==210 && query_count==0 && shutdown_count==1 && !initted);
         reset();malformed=which+1;C(snd_init()<0 && errno==EPROTO);
         C(query_count==0 && passes==0 && shutdown_count==1);
     }
     reset();command_ready=40;response_ready=70;query_cost=7;
-    C(snd_init()==0 && now==77 && query_budget==40 && query_count==1);
-    reset();advance_on_response=100;C(snd_init()<0 && errno==ETIMEDOUT);
+    C(snd_init()==0 && now==77 && query_budget==100 && query_count==1);
+    /* Delayed ARM startup still admits one query inside the shared budget. */
+    reset();command_ready=123;response_ready=124;
+    C(snd_init()==0 && now==124 && query_budget==86 && query_count==1);
+    reset();response_ready=209;
+    C(snd_init()==0 && query_budget==1 && query_count==1);
+    reset();advance_on_response=200;C(snd_init()<0 && errno==ETIMEDOUT);
     C(query_count==0 && shutdown_count==1);
     reset();query_error=ENODEV;C(snd_init()<0 && errno==ENODEV);
     C(query_count==1 && passes==0 && shutdown_count==1 && !initted);
