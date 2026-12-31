@@ -318,6 +318,18 @@ bool kosdec_sfd_mpeg_test_prefixes(void) {
     struct context ctx = {.work_limit = SIZE_MAX};
     for(unsigned word = 0; word <= 0xffff; ++word) {
         uint8_t input[] = {word >> 8, word & 255};
+        /* Include every bit alignment and the short final byte of a slice. */
+        for(unsigned pos = 0; pos < 16; ++pos) {
+            struct sfd_bits ref = {.bytes = input, .position = pos, .end = 16, .context = &ctx};
+            struct sfd_bits test = ref;
+            size_t before = ctx.stats.work;
+            int a = sfd_symbol(&ref, sfd_b_type_codes,
+                sizeof(sfd_b_type_codes) / sizeof(*sfd_b_type_codes));
+            size_t cost = ctx.stats.work - before;
+            int b = sfd_b_mode(&test);
+            if(a != b || ref.position != test.position || ctx.stats.work - before != cost * 2)
+                return false;
+        }
         for(unsigned book = 0; book < 3; ++book) {
             struct sfd_bits ref = {.bytes = input, .end = 16, .context = &ctx};
             struct sfd_bits test = ref;

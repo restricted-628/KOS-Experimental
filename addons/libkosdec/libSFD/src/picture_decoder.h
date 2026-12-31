@@ -845,12 +845,34 @@ static __attribute__((noinline)) void sfd_cache_intra(struct context *ctx,
     ctx->intra_scale = scale;
 }
 
+/* All B modes fit in six bits. Index the existing codebook directly,
+   including the rarely used quantized modes. A zero prefix is invalid. */
+static inline int sfd_b_mode(struct sfd_bits *bits) {
+    static const uint8_t index[64] = {
+        0, 0, 1, 2, 3, 3, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6,
+        7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
+        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+        10,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10
+    };
+    size_t pos = bits->position;
+    if(bits->end - pos < 9)
+        return SFD_SYMBOL(bits, b_type);
+    const uint8_t *p = bits->bytes + (pos >> 3);
+    unsigned prefix = (((unsigned)p[0] << 8) | p[1]) >> (10 - (pos & 7)) & 63;
+    if(!prefix)
+        return -1;
+    unsigned field = sfd_b_type_codes[index[prefix]].field;
+    bits->position += 1 + (field >> 12);
+    media_mpeg_tick(bits->context);
+    return field & 31;
+}
+
 static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_picture *target,
     struct sfd_slice *slice, unsigned type) {
     struct sfd_bits *b = &slice->bits;
     int mode;
     if(type == SFD_B)
-        mode = SFD_SYMBOL(b, b_type);
+        mode = sfd_b_mode(b);
     else if(sfd_take_one(b))
         mode = type == SFD_I ? SFD_INTRA : SFD_FORWARD | SFD_PATTERN;
     else
@@ -879,7 +901,9 @@ static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_pic
             sfd_read_vector(b, &slice->vector[1]);
         sfd_predict(b->context, dec, target, slice, type);
     }
-    int mask = mode & SFD_PATTERN ? sfd_pattern(b) : intra ? 63 : 0;
+    if(!(mode & (SFD_INTRA | SFD_PATTERN)))
+        return;
+    int mask = intra ? 63 : sfd_pattern(b);
     if(mask < 0)
         media_mpeg_fail(b->context, KOSDEC_SFD_MPEG_INVALID);
     struct sfd_macroblock_work work;
@@ -946,7 +970,12 @@ static unsigned sfd_decode_slice(const struct sfd_picture_decoder *dec,
         sfd_macroblock(dec, target, slice, type);
         sfd_next_mb(slice, dec->columns);
         sfd_video_checkpoint(bits->context, ++next);
-        if(next == count || (sfd_peek16(bits) >> 5) == 0)
+        if(next == count)
+            break;
+        /* Increment one is also proof that this is not slice padding. */
+        if(sfd_take_one(bits))
+            continue;
+        if((sfd_peek16(bits) >> 5) == 0)
             break;
         jump = sfd_advance_mb(bits, count - next);
         if(!jump)
@@ -970,7 +999,7 @@ static unsigned sfd_decode_slice(const struct sfd_picture_decoder *dec,
 }
 
 static bool sfd_zero_direction(struct sfd_bits *b) {
-    int mode = SFD_SYMBOL(b, b_type);
+    int mode = sfd_b_mode(b);
     return (mode == SFD_FORWARD || mode == SFD_BACKWARD) &&
         SFD_SYMBOL(b, motion) == 0 && SFD_SYMBOL(b, motion) == 0;
 }
