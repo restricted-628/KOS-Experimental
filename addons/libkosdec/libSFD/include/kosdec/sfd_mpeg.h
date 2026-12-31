@@ -79,6 +79,15 @@ enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie_workspace(const uint8_t
     size_t expected_frames, void *workspace, size_t workspace_bytes,
     kosdec_sfd_mpeg_block_fn block, kosdec_sfd_mpeg_frame_fn frame, void *user, struct kosdec_sfd_mpeg_stats *stats);
 
+/* Same lifetime as decode_movie_workspace, with two disjoint writable
+   regions, both using movie_workspace_alignment(). Only state needs the
+   selected cache index. Keep the reference and output images in pictures. */
+size_t kosdec_sfd_mpeg_movie_state_size(void);
+size_t kosdec_sfd_mpeg_movie_pictures_size(void);
+enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie_split(const uint8_t *input, size_t bytes,
+    size_t expected_frames, void *state, size_t state_bytes, void *pictures, size_t picture_bytes,
+    kosdec_sfd_mpeg_block_fn block, kosdec_sfd_mpeg_frame_fn frame, void *user, struct kosdec_sfd_mpeg_stats *stats);
+
 struct kosdec_sfd_mpeg_stream;
 enum kosdec_sfd_mpeg_stream_result {
     KOSDEC_SFD_MPEG_STREAM_OK, KOSDEC_SFD_MPEG_STREAM_NEED_INPUT,
@@ -133,6 +142,17 @@ size_t kosdec_sfd_mpeg_stream_workspace_size_for_profile(enum kosdec_sfd_picture
 struct kosdec_sfd_mpeg_stream *kosdec_sfd_mpeg_stream_init_profile(void *workspace,
     size_t workspace_bytes, uint8_t *coded, size_t coded_bytes,
     enum kosdec_sfd_picture_profile profile);
+
+/* Split placement for an externally mapped decoder. State includes the
+   block scratch and hot lookup tables. Pictures holds all three YUV frames.
+   Both spans use stream_workspace_alignment(). Keep them and coded disjoint
+   (including physical backing), writable and alive until the last release.
+   No cache configuration or alias conversion is performed by the decoder. */
+size_t kosdec_sfd_mpeg_stream_state_size(void);
+size_t kosdec_sfd_mpeg_stream_pictures_size(enum kosdec_sfd_picture_profile profile);
+struct kosdec_sfd_mpeg_stream *kosdec_sfd_mpeg_stream_init_split(void *state,
+    size_t state_bytes, void *pictures, size_t picture_bytes,
+    uint8_t *coded, size_t coded_bytes, enum kosdec_sfd_picture_profile profile);
 
 /* Copies an input prefix. FULL means some bytes remain to be written.
    Pull and release frames before retrying that suffix. The coded buffer

@@ -45,6 +45,7 @@ int kosdec_sfd_mpeg_test_dc(float p, int d, float *out) { return media_mpeg_dc_c
 #endif
 
 enum { TIMING_LOOKAHEAD = 4, PES_HISTORY = 4 };
+enum { SFD_INTRA_LEVEL = 3 };
 
 enum sfd_reference_recovery {
     SFD_REFS_VALID, SFD_REFS_NEED_INTRA, SFD_REFS_NEED_SECOND
@@ -72,10 +73,27 @@ struct context {
     bool has_temporal_offset;
     unsigned char *arena;
     size_t arena_size;
+    /* Six 8x8 blocks plus one float to align the SH-4 double stores.
+       Each decoder owns its staging area across cooperative checkpoints. */
+    float coefficients[6 * 64 + 1];
+    /* DC shortcuts and observers consume their residual synchronously.
+       Only the later, unobserved batch needs a transpose buffer. */
+    union {
+        int16_t residual[64];
+        float scratch[64];
+    };
+    /* Keep per-coefficient lookups in decoder state so their cache
+       placement is independent of the application's read-only data. */
+    uint8_t scan[64];
+    uint16_t signed_coeff[512];
+    float inter_values[32][13];
+    /* Indexed by signed level and natural coefficient position.
+       The middle row is unused because AC levels cannot be zero. */
+    float intra_values[2 * SFD_INTRA_LEVEL + 1][64];
+    unsigned intra_scale;
 };
 
-struct resident_context {
-    struct context decoder;
+struct resident_pictures {
     alignas(max_align_t) unsigned char arena[512 * 1024];
     uint8_t pixels[KOSDEC_SFD_MPEG_FRAME_BYTES];
 };
@@ -235,7 +253,54 @@ static void decoded_reference(struct context *ctx) {
 
 #include "picture_decoder.h"
 
+struct resident_state {
+    struct context decoder;
+    struct sfd_picture_decoder video;
+};
+
+struct resident_context {
+    struct resident_state state;
+    struct resident_pictures pictures;
+};
+
+static bool valid_split(void *state, size_t state_bytes, size_t state_needed,
+    void *pictures, size_t picture_bytes, size_t picture_needed, size_t alignment) {
+    const uintptr_t a = (uintptr_t)state, b = (uintptr_t)pictures;
+    return a && b && picture_needed && state_bytes >= state_needed &&
+        picture_bytes >= picture_needed && !(a % alignment) && !(b % alignment) &&
+        (a <= b ? b - a >= state_needed : a - b >= picture_needed);
+}
+
+static void init_block_tables(struct context *ctx) {
+    _Static_assert(sizeof(ctx->signed_coeff) == sizeof(sfd_signed_coeff), "VLC table size");
+    _Static_assert(sizeof(ctx->inter_values) == sizeof(sfd_inter_values), "inter table size");
+    _Static_assert(sizeof(ctx->scan) == sizeof(sfd_scan_order), "scan table size");
+    memcpy(ctx->scan, sfd_scan_order, sizeof(ctx->scan));
+    memcpy(ctx->signed_coeff, sfd_signed_coeff, sizeof(sfd_signed_coeff));
+    memcpy(ctx->inter_values, sfd_inter_values, sizeof(sfd_inter_values));
+}
+
 #ifdef MEDIA_MPEG_NUMERIC_TEST
+bool sfd_test_intra_values(void) {
+    struct context ctx;
+    uint8_t weights[64];
+    for(unsigned scale = 1; scale <= 31; ++scale) {
+        for(unsigned base = 0; base < 256; base += 64) {
+            for(unsigned i = 0; i < 64; ++i)
+                weights[i] = (uint8_t)(base + i);
+            sfd_cache_intra(&ctx, weights, scale);
+            for(int level = -SFD_INTRA_LEVEL; level <= SFD_INTRA_LEVEL; ++level) {
+                if(!level) continue;
+                for(unsigned i = 0; i < 64; ++i)
+                    if(ctx.intra_values[level + SFD_INTRA_LEVEL][i] !=
+                       media_mpeg_dequantize(level, scale, weights[i], true))
+                        return false;
+            }
+        }
+    }
+    return true;
+}
+
 float kosdec_sfd_mpeg_test_inter(unsigned scale, int level) {
     return sfd_inter_values[scale][6 + level];
 }
@@ -334,39 +399,23 @@ static enum kosdec_sfd_mpeg_status admit(const uint8_t *p, size_t n, size_t expe
     return KOSDEC_SFD_MPEG_OK;
 }
 
-static enum kosdec_sfd_mpeg_status decode_profile(const uint8_t *input, size_t bytes,
-                            size_t expected_frames, kosdec_sfd_mpeg_block_fn block,
-                            kosdec_sfd_mpeg_frame_fn frame, void *user,
-                            struct kosdec_sfd_mpeg_stats *stats, size_t byte_limit,
-                            size_t frame_limit, size_t work_limit, void *workspace) {
-    if(!stats) return KOSDEC_SFD_MPEG_INVALID;
-    memset(stats, 0, sizeof(*stats));
-    if(active) return stats->status = KOSDEC_SFD_MPEG_BUSY;
-    enum kosdec_sfd_mpeg_status status = admit(input, bytes, expected_frames, stats,
-                                    byte_limit, frame_limit);
-    if(status != KOSDEC_SFD_MPEG_OK) return stats->status = status;
-    struct resident_context *resident = workspace ? workspace : calloc(1, sizeof(*resident));
-    if(!resident) return stats->status = KOSDEC_SFD_MPEG_LIMIT;
-    if(workspace) memset(resident, 0, sizeof(*resident));
-    struct context *ctx = &resident->decoder;
-    ctx->stats = *stats; ctx->block = block; ctx->user = user;
-    ctx->frame_limit = frame_limit; ctx->work_limit = work_limit;
-    ctx->block_limit = frame_limit * (KOSDEC_SFD_MPEG_WIDTH / 16u) *
-        (KOSDEC_SFD_MPEG_HEIGHT / 16u) * 6u;
-    ctx->arena = resident->arena; ctx->arena_size = sizeof(resident->arena);
+/* The owner and its allocation stay outside the decoder escape frame. */
+static void decode_resident(const uint8_t *input, size_t bytes, size_t expected_frames,
+    kosdec_sfd_mpeg_frame_fn frame, void *user,
+    struct resident_state *state, struct resident_pictures *pictures) {
+    struct context *ctx = &state->decoder;
     active = ctx;
     if(!setjmp(ctx->escape)) {
         struct sfd_coded_buffer buffer = {.data = input, .length = bytes, .sealed = true};
-        struct sfd_picture_decoder video = {0};
         struct sfd_picture *f;
-        while((f = sfd_picture_next(ctx, &video, &buffer))) {
+        while((f = sfd_picture_next(ctx, &state->video, &buffer))) {
             if(ctx->stats.frames >= expected_frames) media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
-            if(video.width != 320 || video.height != 240) media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
+            if(state->video.width != 320 || state->video.height != 240) media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
             if(frame) {
-                memcpy(resident->pixels, f->plane[0], 320 * 240);
-                memcpy(resident->pixels + 320 * 240, f->plane[1], 160 * 120);
-                memcpy(resident->pixels + 320 * 240 + 160 * 120, f->plane[2], 160 * 120);
-                if(frame(resident->pixels, ctx->stats.frames, user))
+                memcpy(pictures->pixels, f->plane[0], 320 * 240);
+                memcpy(pictures->pixels + 320 * 240, f->plane[1], 160 * 120);
+                memcpy(pictures->pixels + 320 * 240 + 160 * 120, f->plane[2], 160 * 120);
+                if(frame(pictures->pixels, ctx->stats.frames, user))
                     media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_CALLBACK);
             }
             ++ctx->stats.frames;
@@ -374,9 +423,41 @@ static enum kosdec_sfd_mpeg_status decode_profile(const uint8_t *input, size_t b
         if(ctx->stats.frames != expected_frames || buffer.consumed != bytes)
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_TRUNCATED);
     }
-    *stats = ctx->stats;
     active = NULL;
-    if(!workspace) free(resident);
+}
+
+static enum kosdec_sfd_mpeg_status decode_profile(const uint8_t *input, size_t bytes,
+                            size_t expected_frames, kosdec_sfd_mpeg_block_fn block,
+                            kosdec_sfd_mpeg_frame_fn frame, void *user,
+                            struct kosdec_sfd_mpeg_stats *stats, size_t byte_limit,
+                            size_t frame_limit, size_t work_limit,
+                            struct resident_state *state, struct resident_pictures *pictures) {
+    if(!stats) return KOSDEC_SFD_MPEG_INVALID;
+    memset(stats, 0, sizeof(*stats));
+    if(active) return stats->status = KOSDEC_SFD_MPEG_BUSY;
+    enum kosdec_sfd_mpeg_status status = admit(input, bytes, expected_frames, stats,
+                                    byte_limit, frame_limit);
+    if(status != KOSDEC_SFD_MPEG_OK) return stats->status = status;
+    struct resident_context *owned = NULL;
+    if(!state) {
+        owned = calloc(1, sizeof(*owned));
+        if(!owned) return stats->status = KOSDEC_SFD_MPEG_LIMIT;
+        state = &owned->state;
+        pictures = &owned->pictures;
+    } else {
+        memset(state, 0, sizeof(*state));
+        memset(pictures, 0, sizeof(*pictures));
+    }
+    struct context *ctx = &state->decoder;
+    init_block_tables(ctx);
+    ctx->stats = *stats; ctx->block = block; ctx->user = user;
+    ctx->frame_limit = frame_limit; ctx->work_limit = work_limit;
+    ctx->block_limit = frame_limit * (KOSDEC_SFD_MPEG_WIDTH / 16u) *
+        (KOSDEC_SFD_MPEG_HEIGHT / 16u) * 6u;
+    ctx->arena = pictures->arena; ctx->arena_size = sizeof(pictures->arena);
+    decode_resident(input, bytes, expected_frames, frame, user, state, pictures);
+    *stats = ctx->stats;
+    free(owned);
     return stats->status;
 }
 
@@ -385,7 +466,7 @@ enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode(const uint8_t *input, size_t 
                             kosdec_sfd_mpeg_frame_fn frame, void *user,
                             struct kosdec_sfd_mpeg_stats *stats) {
     return decode_profile(input, bytes, frames, block, frame, user, stats,
-                          KOSDEC_SFD_MPEG_MAX_BYTES, KOSDEC_SFD_MPEG_MAX_FRAMES, 32u * KOSDEC_SFD_MPEG_MAX_BYTES, NULL);
+                          KOSDEC_SFD_MPEG_MAX_BYTES, KOSDEC_SFD_MPEG_MAX_FRAMES, 32u * KOSDEC_SFD_MPEG_MAX_BYTES, NULL, NULL);
 }
 
 enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie(const uint8_t *input, size_t bytes,
@@ -393,7 +474,7 @@ enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie(const uint8_t *input, s
                                   kosdec_sfd_mpeg_frame_fn frame, void *user,
                                   struct kosdec_sfd_mpeg_stats *stats) {
     return decode_profile(input, bytes, frames, block, frame, user, stats,
-                          4u * 1024u * 1024u, 360, 384u * 1024u * 1024u, NULL);
+                          4u * 1024u * 1024u, 360, 384u * 1024u * 1024u, NULL, NULL);
 }
 
 size_t kosdec_sfd_mpeg_movie_workspace_size(void) { return sizeof(struct resident_context); }
@@ -407,8 +488,25 @@ enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie_workspace(const uint8_t
         memset(stats, 0, sizeof(*stats));
         return stats->status = KOSDEC_SFD_MPEG_INVALID;
     }
+    struct resident_context *r = workspace;
     return decode_profile(input, bytes, frames, block, frame, user, stats,
-                          4u * 1024u * 1024u, 360, 384u * 1024u * 1024u, workspace);
+                          4u * 1024u * 1024u, 360, 384u * 1024u * 1024u, &r->state, &r->pictures);
+}
+
+size_t kosdec_sfd_mpeg_movie_state_size(void) { return sizeof(struct resident_state); }
+size_t kosdec_sfd_mpeg_movie_pictures_size(void) { return sizeof(struct resident_pictures); }
+
+enum kosdec_sfd_mpeg_status kosdec_sfd_mpeg_decode_movie_split(const uint8_t *input, size_t bytes,
+    size_t frames, void *state, size_t state_bytes, void *pictures, size_t picture_bytes,
+    kosdec_sfd_mpeg_block_fn block, kosdec_sfd_mpeg_frame_fn frame, void *user, struct kosdec_sfd_mpeg_stats *stats) {
+    if(!stats) return KOSDEC_SFD_MPEG_INVALID;
+    if(!valid_split(state, state_bytes, sizeof(struct resident_state), pictures, picture_bytes,
+                    sizeof(struct resident_pictures), alignof(struct resident_context))) {
+        memset(stats, 0, sizeof(*stats));
+        return stats->status = KOSDEC_SFD_MPEG_INVALID;
+    }
+    return decode_profile(input, bytes, frames, block, frame, user, stats,
+                          4u * 1024u * 1024u, 360, 384u * 1024u * 1024u, state, pictures);
 }
 
 struct pes_marker {
@@ -439,6 +537,7 @@ struct kosdec_sfd_mpeg_stream {
     bool has_sequence, saw_end, padding_seen, sealed, borrowed, mpv_rates;
     enum kosdec_sfd_mpeg_stream_result terminal;
     enum kosdec_sfd_picture_profile profile;
+    /* Contiguous callers append a max-aligned picture arena. */
     alignas(max_align_t) unsigned char pictures[];
 };
 
@@ -446,10 +545,18 @@ size_t kosdec_sfd_mpeg_stream_workspace_size(void) {
     return kosdec_sfd_mpeg_stream_workspace_size_for_profile(KOSDEC_SFD_PICTURE_320X240);
 }
 
-size_t kosdec_sfd_mpeg_stream_workspace_size_for_profile(enum kosdec_sfd_picture_profile profile) {
+size_t kosdec_sfd_mpeg_stream_state_size(void) {
+    return sizeof(struct kosdec_sfd_mpeg_stream);
+}
+
+size_t kosdec_sfd_mpeg_stream_pictures_size(enum kosdec_sfd_picture_profile profile) {
     const struct sfd_picture_layout layout = sfd_picture_layout(profile);
-    return layout.width ? sizeof(struct kosdec_sfd_mpeg_stream) +
-        3 * (size_t)layout.width * layout.coded_height * 3 / 2 : 0;
+    return 3 * (size_t)layout.width * layout.coded_height * 3 / 2;
+}
+
+size_t kosdec_sfd_mpeg_stream_workspace_size_for_profile(enum kosdec_sfd_picture_profile profile) {
+    const size_t pictures = kosdec_sfd_mpeg_stream_pictures_size(profile);
+    return pictures ? kosdec_sfd_mpeg_stream_state_size() + pictures : 0;
 }
 
 size_t kosdec_sfd_mpeg_stream_workspace_alignment(void) {
@@ -466,13 +573,26 @@ struct kosdec_sfd_mpeg_stream *kosdec_sfd_mpeg_stream_init_profile(void *workspa
     size_t workspace_bytes, uint8_t *coded, size_t coded_bytes,
     enum kosdec_sfd_picture_profile profile) {
     const size_t required = kosdec_sfd_mpeg_stream_workspace_size_for_profile(profile);
-    if(!workspace || !required || workspace_bytes < required ||
-       (uintptr_t)workspace % alignof(struct kosdec_sfd_mpeg_stream) ||
+    if(!workspace || !required || workspace_bytes < required)
+        return NULL;
+    size_t state = kosdec_sfd_mpeg_stream_state_size();
+    return kosdec_sfd_mpeg_stream_init_split(workspace, state,
+        (uint8_t *)workspace + state, required - state, coded, coded_bytes, profile);
+}
+
+struct kosdec_sfd_mpeg_stream *kosdec_sfd_mpeg_stream_init_split(void *state,
+    size_t state_bytes, void *pictures, size_t picture_bytes,
+    uint8_t *coded, size_t coded_bytes, enum kosdec_sfd_picture_profile profile) {
+    const size_t needed = kosdec_sfd_mpeg_stream_pictures_size(profile);
+    const size_t alignment = kosdec_sfd_mpeg_stream_workspace_alignment();
+    struct kosdec_sfd_mpeg_stream *s = state;
+    if(!valid_split(state, state_bytes, sizeof(*s), pictures, picture_bytes, needed, alignment) ||
        !coded || !sfd_mpeg_coded_capacity_valid(coded_bytes))
         return NULL;
 
-    struct kosdec_sfd_mpeg_stream *s = workspace;
-    memset(s, 0, required);
+    memset(s, 0, sizeof(*s));
+    memset(pictures, 0, needed);
+    init_block_tables(&s->picture);
     s->profile = profile;
     s->window = UINT32_MAX;
     const struct sfd_picture_layout layout = sfd_picture_layout(profile);
@@ -481,8 +601,8 @@ struct kosdec_sfd_mpeg_stream *kosdec_sfd_mpeg_stream_init_profile(void *workspa
     s->picture.block_limit = s->picture.frame_limit * (macroblocks * 6);
     s->picture.closed_group_starts = s->closed_group_starts;
     s->picture.temporal_pts = s->temporal_pts;
-    s->picture.arena = s->pictures;
-    s->picture.arena_size = required - sizeof(*s);
+    s->picture.arena = pictures;
+    s->picture.arena_size = needed;
     s->buffer.data = s->coded = coded;
     s->coded_capacity = coded_bytes;
     return s;

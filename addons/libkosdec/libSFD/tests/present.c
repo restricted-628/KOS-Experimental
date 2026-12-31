@@ -53,6 +53,7 @@ static void exercise(void *storage, size_t bytes) {
     assert(kosdec_sfd_present_pull(p, &output) == KOSDEC_SFD_PRESENT_NO_CLOCK);
     assert(kosdec_sfd_present_observe(p, true, 1471));
     assert(kosdec_sfd_present_pull(p, &output) == KOSDEC_SFD_PRESENT_FRAME);
+    assert(!(((uintptr_t)output.y | (uintptr_t)output.cb | (uintptr_t)output.cr) & 31u));
     assert(output.index == 5 && output.timing.has_pts && !output.timing.pts);
     assert(output.timing.has_dts && output.timing.dts == PTS_WRAP - 8);
     assert(output.y[0] == 1 && output.y[Y_BYTES - 1] == 1);
@@ -68,6 +69,7 @@ static void exercise(void *storage, size_t bytes) {
     input.timing.pts = PTS_WRAP - 3002; /* Earlier than the audio anchor. */
     assert(kosdec_sfd_present_stage(p, &input) == KOSDEC_SFD_PRESENT_OK);
     assert(kosdec_sfd_present_pull(p, &output) == KOSDEC_SFD_PRESENT_UNTIMED);
+    assert(!(((uintptr_t)output.y | (uintptr_t)output.cb | (uintptr_t)output.cr) & 31u));
     assert(output.index == 6 && !output.timing.has_pts && output.y[0] == 1);
     assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
     assert(kosdec_sfd_present_pull(p, &output) == KOSDEC_SFD_PRESENT_FRAME);
@@ -646,6 +648,16 @@ int main(void) {
     assert(!kosdec_sfd_present_init(storage, bytes - 1, 2));
     assert(!kosdec_sfd_present_init((uint8_t *)storage + 1, bytes, 2));
     exercise(storage, bytes);
+    /* Every legal base offset must work with exactly the advertised span. */
+    size_t alignment = kosdec_sfd_present_workspace_alignment();
+    uint8_t *span = aligned_alloc(32, (bytes + 63u) & ~(size_t)31u);
+    assert(span);
+    for(size_t offset = 0; offset < 32; offset += alignment) {
+        span[offset + bytes] = 0x5a;
+        exercise(span + offset, bytes);
+        assert(span[offset + bytes] == 0x5a);
+    }
+    free(span);
     check_long_deadline(storage, bytes);
     check_immediate(storage, bytes);
     check_vsync(storage, bytes);

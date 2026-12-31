@@ -19,6 +19,9 @@ struct kosdec_sfd_title_config {
     bool reserve_held_mask; /* Managed PVR capture of the last uploaded opacity mask. */
     uint8_t audio_stream_id; /* 0 selects C0; otherwise C0 through DF. */
     bool external_composition; /* Managed PVR color and opacity upload staging. */
+    /* Requires external_decoder. Keep YUV references in ordinary title RAM
+       and request only the decoder state in the external span. */
+    bool split_decoder;
 };
 
 struct kosdec_sfd_workspace_requirements {

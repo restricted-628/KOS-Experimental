@@ -16,6 +16,7 @@ static unsigned failures;
 #define REQUIRE(x) do { if(!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while(0)
 #ifndef MEDIA_COLOR_ONLY
 #include "../src/idct.h"
+#include "../src/mpeg_internal.h"
 static uint8_t *load(const char *dir, const char *name, size_t *size) {
     char path[1024];
     if(snprintf(path, sizeof(path), "%s/%s", dir, name) >= (int)sizeof(path)) return NULL;
@@ -223,6 +224,7 @@ static void check_half_pixels(void) {
 
 static void numeric_tests(void) {
     REQUIRE(kosdec_sfd_mpeg_test_prefixes());
+    REQUIRE(sfd_test_intra_values());
     check_signed_coefficients();
     check_half_pixels();
     for(unsigned q = 1; q <= 31; ++q)
@@ -368,7 +370,27 @@ static int compare_frame(const uint8_t *pixels, size_t index, void *opaque) {
     return 0;
 }
 
+struct matrix_probe {
+    shz_mat4x4_t expected;
+    unsigned visits;
+};
+
+static void check_matrix(const struct matrix_probe *probe) {
+    shz_mat4x4_t actual;
+    shz_xmtrx_store_4x4(&actual);
+    REQUIRE(!memcmp(&actual, &probe->expected, sizeof(actual)));
+}
+
+/* Simulate a drawing task replacing XMTRX between two macroblocks. */
+static void change_matrix(void *context) {
+    struct matrix_probe *probe = context;
+    check_matrix(probe);
+    probe->expected.elem[0] = (float)++probe->visits;
+    shz_xmtrx_load_4x4(&probe->expected);
+}
+
 struct stream_fixture {
+    const struct sfd_checkpoint *checkpoint;
     struct kosdec_sfd_mpeg_stream *stream;
     size_t pos, stride;
     int sealed;
@@ -378,7 +400,8 @@ static enum kosdec_sfd_mpeg_stream_result stream_frame(struct stream_fixture *f,
     const uint8_t *video, size_t bytes, struct kosdec_sfd_mpeg_frame *frame) {
     for(;;) {
         enum kosdec_sfd_mpeg_stream_result result =
-            kosdec_sfd_mpeg_stream_pull(f->stream, frame);
+            f->checkpoint ? sfd_mpeg_pull_checked(f->stream, frame, f->checkpoint)
+                          : kosdec_sfd_mpeg_stream_pull(f->stream, frame);
         if(result != KOSDEC_SFD_MPEG_STREAM_NEED_INPUT)
             return result;
         if(f->pos == bytes) {
@@ -419,13 +442,25 @@ static void check_picture_streams(const uint8_t *video, size_t bytes, uint64_t e
     size_t coded_bytes = 65536;
     void *ws[2] = { aligned_alloc(align, rounded), aligned_alloc(align, rounded) };
     uint8_t *coded[2] = { malloc(coded_bytes), malloc(coded_bytes) };
-    if(!ws[0] || !ws[1] || !coded[0] || !coded[1]) {
+    const size_t state = kosdec_sfd_mpeg_stream_state_size();
+    const enum kosdec_sfd_picture_profile profile = KOSDEC_SFD_PICTURE_320X240;
+    const size_t planes = kosdec_sfd_mpeg_stream_pictures_size(profile);
+    uint8_t *images = malloc(planes);
+    if(!ws[0] || !ws[1] || !coded[0] || !coded[1] || !images) {
         REQUIRE(0);
         goto cleanup;
     }
-    struct stream_fixture f[2] = { {.stride = 37}, {.stride = 4093} };
-    for(unsigned i = 0; i < 2; ++i)
-        f[i].stream = kosdec_sfd_mpeg_stream_init(ws[i], needed, coded[i], coded_bytes);
+    struct matrix_probe probe = {0};
+    for(unsigned i = 0; i < 16; ++i)
+        probe.expected.elem[i] = i + 0.25f;
+    const struct sfd_checkpoint checkpoint = { .run = change_matrix, .context = &probe };
+    struct stream_fixture f[2] = { {.stride = 37}, {.stride = 4093, .checkpoint = &checkpoint} };
+    REQUIRE(state <= 8192 && state + planes == needed);
+    REQUIRE(!kosdec_sfd_mpeg_stream_init_split(ws[1], state - 1, images, planes, coded[1], coded_bytes, profile));
+    REQUIRE(!kosdec_sfd_mpeg_stream_init_split(ws[1], state, images, planes - 1, coded[1], coded_bytes, profile));
+    REQUIRE(!kosdec_sfd_mpeg_stream_init_split(ws[1], state, ws[1], planes, coded[1], coded_bytes, profile));
+    f[0].stream = kosdec_sfd_mpeg_stream_init(ws[0], needed, coded[0], coded_bytes);
+    f[1].stream = kosdec_sfd_mpeg_stream_init_split(ws[1], state, images, planes, coded[1], coded_bytes, profile);
     REQUIRE(f[0].stream && f[1].stream);
     if(!f[0].stream || !f[1].stream)
         goto cleanup;
@@ -448,7 +483,9 @@ static void check_picture_streams(const uint8_t *video, size_t bytes, uint64_t e
                     written == KOSDEC_SFD_MPEG_STREAM_FULL);
             f[0].pos += used;
         }
+        shz_xmtrx_load_4x4(&probe.expected);
         enum kosdec_sfd_mpeg_stream_result b = stream_frame(f + 1, video, bytes, frame + 1);
+        check_matrix(&probe);
         REQUIRE(b == KOSDEC_SFD_MPEG_STREAM_FRAME);
         if(b != KOSDEC_SFD_MPEG_STREAM_FRAME) {
             fprintf(stderr, "picture stream B index=%zu bytes=%zu result=%d\n", i, f[1].pos, b);
@@ -456,6 +493,9 @@ static void check_picture_streams(const uint8_t *video, size_t bytes, uint64_t e
         }
         REQUIRE(hash_planes(hash[0], frame) == held);
         REQUIRE(frame[0].index == i && frame[1].index == i);
+        REQUIRE((uintptr_t)frame[1].y - (uintptr_t)images < planes);
+        REQUIRE((uintptr_t)frame[1].cb - (uintptr_t)images < planes);
+        REQUIRE((uintptr_t)frame[1].cr - (uintptr_t)images < planes);
         for(unsigned p = 0; p < 2; ++p) {
             hash[p] = hash_planes(hash[p], &frame[p]);
             REQUIRE(kosdec_sfd_mpeg_stream_release(f[p].stream) == KOSDEC_SFD_MPEG_STREAM_OK);
@@ -466,6 +506,7 @@ static void check_picture_streams(const uint8_t *video, size_t bytes, uint64_t e
         REQUIRE(stream_frame(&f[p], video, bytes, &frame) == KOSDEC_SFD_MPEG_STREAM_DONE);
         REQUIRE(hash[p] == expected);
     }
+    REQUIRE(probe.visits > 0);
     struct kosdec_sfd_mpeg_stream *reset =
         kosdec_sfd_mpeg_stream_init(ws[0], needed, coded[0], 140);
     REQUIRE(reset);
@@ -493,6 +534,7 @@ static void check_picture_streams(const uint8_t *video, size_t bytes, uint64_t e
     printf("KOSDEC_SFD_PICTURE_STREAM frames=360 hash=%016llx workspace=%zu interleaved=2 failures=%u\n",
            (unsigned long long)hash[0], needed, failures);
 cleanup:
+    free(images);
     for(unsigned i = 0; i < 2; ++i) {
         free(coded[i]);
         free(ws[i]);
@@ -677,6 +719,17 @@ int main(int argc, char **argv) {
             NULL, compare_frame, &reused, &stats) == KOSDEC_SFD_MPEG_OK);
     REQUIRE(reused.count == 360 && reused.hash == frames.hash);
     REQUIRE(fgetc(reused.reference) == EOF);
+    rewind(reused.reference);
+    struct frames split = {.dir = argv[1], .reference = reused.reference};
+    size_t state = kosdec_sfd_mpeg_movie_state_size(), pictures = kosdec_sfd_mpeg_movie_pictures_size();
+    void *hot = malloc(state);
+    REQUIRE(hot && state <= 8192 && pictures <= needed);
+    REQUIRE(kosdec_sfd_mpeg_decode_movie_split(video, bytes, 360, hot, state, workspace, pictures - 1,
+            NULL, NULL, NULL, &stats) == KOSDEC_SFD_MPEG_INVALID);
+    REQUIRE(kosdec_sfd_mpeg_decode_movie_split(video, bytes, 360, hot, state, workspace, pictures,
+            NULL, compare_frame, &split, &stats) == KOSDEC_SFD_MPEG_OK);
+    REQUIRE(split.count == 360 && split.hash == frames.hash);
+    free(hot);
     fclose(reused.reference);
     for(size_t i = 0; i < alignment; ++i) REQUIRE(backing[i] == 0xa5);
     for(size_t i = alignment + needed; i < allocated; ++i) REQUIRE(backing[i] == 0xa5);

@@ -10,7 +10,7 @@
 struct title_layout {
     struct kosdec_sfd_workspace_requirements work;
     size_t player, decoder, coded, queue, present, surfaces;
-    size_t decoder_bytes, present_bytes, surface_bytes;
+    size_t decoder_bytes, plane_bytes, present_bytes, surface_bytes;
 };
 
 static bool title_layout(const struct kosdec_sfd_title_config *config, struct title_layout *layout) {
@@ -29,6 +29,13 @@ static bool title_layout(const struct kosdec_sfd_title_config *config, struct ti
     if(!sfd_workspace_take(work, kosdec_sfd_player_workspace_size(),
        kosdec_sfd_player_workspace_alignment(), &layout->player))
         return false;
+    if(config->split_decoder) {
+        layout->plane_bytes = kosdec_sfd_mpeg_stream_pictures_size(config->profile);
+        layout->decoder_bytes = kosdec_sfd_mpeg_stream_state_size();
+        if(!config->external_decoder || !layout->plane_bytes ||
+           !sfd_workspace_take(work, layout->plane_bytes, 32, &layout->decoder))
+            return false;
+    }
     if(config->external_decoder) {
         work->decoder_bytes = layout->decoder_bytes;
         work->decoder_alignment = decoder_alignment;
@@ -68,6 +75,8 @@ bool kosdec_sfd_title_init(const struct kosdec_sfd_title_storage *storage,
     const struct kosdec_sfd_player_config player_config = {
         .picture_workspace = config->external_decoder ? storage->decoder_memory : base + layout.decoder,
         .picture_workspace_bytes = layout.decoder_bytes,
+        .picture_planes = layout.plane_bytes ? base + layout.decoder : NULL,
+        .picture_plane_bytes = layout.plane_bytes,
         .coded = base + layout.coded,
         .coded_bytes = config->video_coded_bytes,
         .input_queue = config->input_queue_bytes ? base + layout.queue : NULL,

@@ -76,6 +76,14 @@ size_t kosdec_sfd_player_workspace_alignment(void) {
     return alignof(struct kosdec_sfd_player);
 }
 
+static struct kosdec_sfd_mpeg_stream *init_decoder(const struct kosdec_sfd_player_config *c) {
+    if(c->picture_planes || c->picture_plane_bytes)
+        return kosdec_sfd_mpeg_stream_init_split(c->picture_workspace, c->picture_workspace_bytes,
+            c->picture_planes, c->picture_plane_bytes, c->coded, c->coded_bytes, c->profile);
+    return kosdec_sfd_mpeg_stream_init_profile(c->picture_workspace,
+        c->picture_workspace_bytes, c->coded, c->coded_bytes, c->profile);
+}
+
 struct kosdec_sfd_player *kosdec_sfd_player_init(void *workspace,
     size_t bytes, const struct kosdec_sfd_player_config *config) {
     if(!workspace || bytes < sizeof(struct kosdec_sfd_player) ||
@@ -84,8 +92,7 @@ struct kosdec_sfd_player *kosdec_sfd_player_init(void *workspace,
        (config->audio_stream_id && !sfd_audio_stream_id(config->audio_stream_id)))
         return NULL;
 
-    if(!kosdec_sfd_mpeg_stream_init_profile(config->picture_workspace,
-       config->picture_workspace_bytes, config->coded, config->coded_bytes, config->profile))
+    if(!init_decoder(config))
         return NULL;
 
     struct kosdec_sfd_player *p = workspace;
@@ -253,9 +260,7 @@ static enum kosdec_sfd_player_result start(struct kosdec_sfd_player *p,
     enum kosdec_sfd_player_result retired = retire_source(&p->run, false);
     if(retired != KOSDEC_SFD_PLAYER_OK)
         return retired;
-    struct kosdec_sfd_mpeg_stream *decoder = kosdec_sfd_mpeg_stream_init_profile(
-        p->config.picture_workspace, p->config.picture_workspace_bytes,
-        p->config.coded, p->config.coded_bytes, p->config.profile);
+    struct kosdec_sfd_mpeg_stream *decoder = init_decoder(&p->config);
     if(!decoder)
         return KOSDEC_SFD_PLAYER_INVALID;
     kosdec_sfd_mpeg_stream_set_controls(decoder, &p->decode_controls);
@@ -841,8 +846,7 @@ static void reset_linked_decoder(struct kosdec_sfd_player *p) {
     struct player_run *run = &p->run;
     run->prior_pictures = kosdec_sfd_player_decoded_pictures(p);
     run->prior_skips = kosdec_sfd_player_skipped_pictures(p);
-    run->decoder = kosdec_sfd_mpeg_stream_init_profile(p->config.picture_workspace,
-        p->config.picture_workspace_bytes, p->config.coded, p->config.coded_bytes, p->config.profile);
+    run->decoder = init_decoder(&p->config);
     kosdec_sfd_mpeg_stream_set_controls(run->decoder, &p->decode_controls);
 }
 

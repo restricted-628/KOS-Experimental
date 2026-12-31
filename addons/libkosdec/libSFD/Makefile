@@ -217,6 +217,11 @@ queue-test: $(BUILD)/host/shz.o
 	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/queue-test
 	$(abspath $(BUILD))/host/queue-test
 
+.PHONY: decode-bench-amx4
+decode-bench-amx4: $(BUILD)/sh4/decode-bench-amx4.elf
+$(BUILD)/sh4/decode-bench-amx4.elf: tests/decode_bench.c $(BUILD)/sh4/libSFD.a examples/video/oix_workspace.h
+	$(SH_CC) $(SH_CFLAGS) $(STRICT) $(INCLUDES) -DSFD_BENCH_AMX4 $< $(BUILD)/sh4/libSFD.a -o $@
+
 .PHONY: decode-bench-elf decode-bench-qvga decode-bench-640x448 decode-bench-640x480
 decode-bench-elf: $(BUILD)/sh4/decode-bench.elf
 decode-bench-qvga: $(BUILD)/sh4/decode-bench-qvga.elf

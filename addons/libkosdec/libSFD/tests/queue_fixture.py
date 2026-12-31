@@ -76,6 +76,8 @@ if __name__ == '__main__':
     size = parser.add_mutually_exclusive_group()
     size.add_argument('--qvga', action='store_true',
                       help='320x240 at exactly 30 fps for media-qvga')
+    size.add_argument('--480x336', dest='scaled336', action='store_true',
+                      help='480x336 at exactly 30 fps for media-480x336')
     size.add_argument('--640x448', dest='native448', action='store_true',
                       help='640x448 at exactly 30 fps for media-640x448')
     size.add_argument('--vga', action='store_true',
@@ -99,8 +101,9 @@ if __name__ == '__main__':
         parser.error('duration must be 4 to 300 seconds')
     args.out.mkdir(parents=True, exist_ok=True)
     n = args.seconds * 30
-    step = 3000 if args.qvga or args.vga or args.native448 else 3003
+    step = 3000 if args.qvga or args.vga or args.native448 or args.scaled336 else 3003
     source = ('640x480:rate=30' if args.vga else
+              '480x336:rate=30' if args.scaled336 else
               '640x448:rate=30' if args.native448 else
               '320x240:rate=30' if args.qvga else '480x336:rate=30000/1001')
     samples = n * step * 32000 // 90000

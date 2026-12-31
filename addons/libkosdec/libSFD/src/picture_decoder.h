@@ -45,10 +45,15 @@ struct sfd_motion {
 
 struct sfd_slice {
     struct sfd_bits bits;
+    float *coefficients;
+    const uint8_t *scan;
+    const uint16_t *signed_coeff;
+    const float (*inter_values)[13];
     struct sfd_motion vector[2];
     const uint8_t *intra_weights, *inter_weights;
     float dc[3];
-    unsigned scale, direction;
+    unsigned scale, direction, cached_scale;
+    const float (*intra_values)[64];
     bool default_inter;
     unsigned column, row;
 };
@@ -495,14 +500,16 @@ static void sfd_add_dc(uint8_t *dst, unsigned stride, int delta) {
     }
 }
 
-static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
-    unsigned plane, bool intra) {
+struct sfd_macroblock_work {
+    struct sfd_idct_target target[6];
+    unsigned count;
+};
+
+static __attribute__((noinline)) void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
+    unsigned plane, bool intra, struct sfd_macroblock_work *work) {
     struct sfd_bits *b = &slice->bits;
+    float *coef = slice->coefficients + 64 * work->count;
 #ifdef __sh__
-    /* The stack can be only word aligned. Clear eight bytes per store
-       and restore single-width transfers before the IDCT. */
-    float storage[65];
-    float *coef = storage + (((uintptr_t)storage >> 2) & 1);
     float *zero = coef + 64;
     __asm__ volatile(
         "fldi0 fr0\n\t"
@@ -514,9 +521,9 @@ static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
         "fschg"
         : "+r"(zero) : : "fr0", "fr1", "memory");
 #else
-    float coef[64] = {0};
+    memset(coef, 0, 64 * sizeof(*coef));
 #endif
-    int16_t residual[64];
+    int16_t *residual = b->context->residual;
     unsigned next = 0;
     if(intra) {
         int width = sfd_dc_width(b, plane);
@@ -538,7 +545,9 @@ static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
         size_t pos = b->position;
         unsigned cost = 0;
         const float *values = (!intra && slice->default_inter) ?
-            sfd_inter_values[slice->scale] + 6 : NULL;
+            slice->inter_values[slice->scale] + 6 : NULL;
+        const float (*levels)[64] = (intra && slice->cached_scale == slice->scale) ?
+            slice->intra_values + SFD_INTRA_LEVEL : NULL;
         const uint8_t *weight = intra ? slice->intra_weights : slice->inter_weights;
         /* Only the first inter coefficient uses 1s for signed one.
            After it, 10 ends the block and 11s encodes signed one. */
@@ -562,7 +571,7 @@ static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
             int level;
             unsigned run;
             if(bits >= 16) {
-                unsigned field = sfd_signed_coeff[bits];
+                unsigned field = slice->signed_coeff[bits];
                 /* The zero entries left above prefix 15 are all EOB. */
                 if(!field) {
                     b->position = pos + 2;
@@ -601,8 +610,10 @@ static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
                 b->context->stats.work += cost;
                 media_mpeg_fail(b->context, KOSDEC_SFD_MPEG_INVALID);
             }
-            unsigned index = sfd_scan_order[next++];
-            coef[index] = values && (unsigned)(level + 6) <= 12 ? values[level] :
+            unsigned index = slice->scan[next++];
+            coef[index] = levels && (unsigned)(level + SFD_INTRA_LEVEL) <=
+                2 * SFD_INTRA_LEVEL ? levels[level][index] :
+                values && (unsigned)(level + 6) <= 12 ? values[level] :
                 media_mpeg_dequantize(level, slice->scale, weight[index], intra);
         }
         b->position = pos;
@@ -639,32 +650,26 @@ static void sfd_block(struct sfd_slice *slice, uint8_t *dst, unsigned stride,
         }
         if(next + run >= 64)
             media_mpeg_fail(b->context, KOSDEC_SFD_MPEG_INVALID);
-        unsigned index = sfd_scan_order[next + run];
+        unsigned index = slice->scan[next + run];
         coef[index] = media_mpeg_dequantize(level, slice->scale,
             intra ? slice->intra_weights[index] : slice->inter_weights[index], intra);
         next += run + 1;
     }
 complete:
-#if defined(__sh__) && !defined(MEDIA_MPEG_IDCT_TEST)
-    /* Observers still need all residuals, including unclipped samples. */
+    /* DC shortcuts and observers run immediately in decode order. An
+       unobserved AC block only reserves a slot once parsing succeeds.
+       Its destination never overlaps another block of this macroblock. */
+#ifndef MEDIA_MPEG_IDCT_TEST
     if(next > 1 && !b->context->block) {
         struct context *ctx = b->context;
         if(ctx->stats.blocks == ctx->block_limit)
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_LIMIT);
         ++ctx->stats.blocks;
         ++ctx->stats.general_blocks;
-        /* The first ten scan positions form a triangle with x+y <= 3. */
-        if(next <= 10) {
-            if(intra)
-                kosdec_sfd_private_idct_put_low(coef, dst, stride, !plane && ctx->controls.adjust_y16 ? 16 : 0);
-            else
-                kosdec_sfd_private_idct_add_low(coef, dst, stride);
-            return;
-        }
-        if(intra)
-            kosdec_sfd_private_idct_put(coef, dst, stride, !plane && ctx->controls.adjust_y16 ? 16 : 0);
-        else
-            kosdec_sfd_private_idct_add(coef, dst, stride);
+        work->target[work->count++] = (struct sfd_idct_target){
+            .dst = dst, .stride = stride, .low = next <= 10,
+            .bias = !plane && ctx->controls.adjust_y16 ? 16 : 0
+        };
         return;
     }
 #endif
@@ -700,6 +705,21 @@ static void sfd_reset_dc(struct sfd_slice *slice) {
     slice->dc[0] = slice->dc[1] = slice->dc[2] = 128;
 }
 
+/* Use the first intra scale encountered in this picture. A later scale
+   change falls back to normal dequantization until the original scale
+   returns. Even a stream changing scale on every macroblock builds at
+   most one table per picture. Use the actual sequence weights. */
+static __attribute__((noinline)) void sfd_cache_intra(struct context *ctx,
+    const uint8_t *weights, unsigned scale) {
+    for(int level = -SFD_INTRA_LEVEL; level <= SFD_INTRA_LEVEL; ++level) {
+        if(!level) continue;
+        for(unsigned i = 0; i < 64; ++i)
+            ctx->intra_values[level + SFD_INTRA_LEVEL][i] =
+                media_mpeg_dequantize(level, scale, weights[i], true);
+    }
+    ctx->intra_scale = scale;
+}
+
 static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_picture *target,
     struct sfd_slice *slice, unsigned type) {
     struct sfd_bits *b = &slice->bits;
@@ -719,6 +739,9 @@ static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_pic
     bool intra = (mode & SFD_INTRA) != 0;
     slice->direction = (unsigned)mode & (SFD_FORWARD | SFD_BACKWARD);
     if(intra) {
+        if(!b->context->intra_scale)
+            sfd_cache_intra(b->context, slice->intra_weights, slice->scale);
+        slice->cached_scale = b->context->intra_scale;
         slice->vector[0].x = slice->vector[0].y = 0;
         slice->vector[1].x = slice->vector[1].y = 0;
     } else {
@@ -734,6 +757,8 @@ static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_pic
     int mask = mode & SFD_PATTERN ? sfd_pattern(b) : intra ? 63 : 0;
     if(mask < 0)
         media_mpeg_fail(b->context, KOSDEC_SFD_MPEG_INVALID);
+    struct sfd_macroblock_work work;
+    work.count = 0;
     for(unsigned block = 0; block < 6; ++block) {
         if(!(mask & (32 >> block)))
             continue;
@@ -744,8 +769,11 @@ static void sfd_macroblock(const struct sfd_picture_decoder *dec, struct sfd_pic
             x += (block & 1) * 8;
             y += (block >> 1) * 8;
         }
-        sfd_block(slice, target->plane[plane] + y * stride + x, stride, plane, intra);
+        sfd_block(slice, target->plane[plane] + y * stride + x, stride, plane, intra, &work);
     }
+    if(work.count)
+        kosdec_sfd_private_idct_render(slice->coefficients, work.target,
+            work.count, intra, b->context->scratch);
 }
 
 static bool sfd_zero_pad(struct sfd_bits *bits) {
@@ -925,6 +953,10 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
     while(slot == dec->older || slot == dec->newest)
         ++slot;
     struct sfd_picture *image = &dec->image[slot];
+    /* Word-aligned workspaces need up to one extra float before the
+       aligned SH-4 clear. Choose the scratch address once per picture. */
+    float *coef = ctx->coefficients + (((uintptr_t)ctx->coefficients >> 2) & 1);
+    ctx->intra_scale = 0; /* No table built for this picture yet. */
     unsigned next = 0;
     for(size_t pos = first_slice; pos < end;) {
         unsigned row = b->data[pos + 3] - 1;
@@ -932,6 +964,8 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
         struct sfd_slice slice = {
             .bits = sfd_payload(ctx, b, pos + 4, next_slice),
+            .coefficients = coef, .scan = ctx->scan, .signed_coeff = ctx->signed_coeff,
+            .inter_values = ctx->inter_values, .intra_values = ctx->intra_values,
             .vector = {config[0], config[1]},
             .intra_weights = dec->intra_weights,
             .default_inter = dec->default_inter,

@@ -76,9 +76,9 @@ size_t kosdec_sfd_present_workspace_size_for_profile(size_t slots,
     const struct sfd_picture_layout layout = sfd_picture_layout(profile);
     size_t per_slot = sizeof(struct present_slot) + frame_bytes(layout);
     if(!slots || !layout.width ||
-       slots > (SIZE_MAX - sizeof(struct kosdec_sfd_present)) / per_slot)
+       slots > (SIZE_MAX - sizeof(struct kosdec_sfd_present) - 31u) / per_slot)
         return 0;
-    return sizeof(struct kosdec_sfd_present) + slots * per_slot;
+    return sizeof(struct kosdec_sfd_present) + 31u + slots * per_slot;
 }
 
 size_t kosdec_sfd_present_workspace_alignment(void) {
@@ -107,6 +107,9 @@ struct kosdec_sfd_present *kosdec_sfd_present_init_profile(void *workspace, size
 
 static uint8_t *slot_pixels(struct kosdec_sfd_present *p, size_t slot) {
     uint8_t *planes = (uint8_t *)(p->slots + p->capacity);
+    /* The caller only promises presenter alignment. The measured span
+       reserves enough slack to put every picture on a cache line. */
+    planes += (-(uintptr_t)planes) & 31u;
     return planes + slot * p->frame_bytes;
 }
 

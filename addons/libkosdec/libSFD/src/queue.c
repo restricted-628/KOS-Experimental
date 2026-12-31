@@ -22,7 +22,7 @@ struct kosdec_sfd_queue {
     uint32_t lead_frames;
     uint64_t sample;
     uint64_t due[SLOTS], gate_time, last_due;
-    bool waiting, prerender;
+    bool waiting, prerender, packed;
 };
 
 static size_t slot_bytes(enum kosdec_sfd_picture_profile profile) {
@@ -78,6 +78,45 @@ static unsigned take_ready(struct kosdec_sfd_queue *q) {
     return slot;
 }
 
+int kosdec_sfd_queue_pack_yuv420(struct kosdec_sfd_queue *q) {
+    if(!q)
+        return EINVAL;
+    if(q->status.published)
+        return EBUSY;
+    struct sfd_picture_layout layout = sfd_picture_layout(q->profile);
+    if(layout.height != layout.coded_height || (layout.width | layout.height) % 16)
+        return ENOTSUP;
+    q->packed = true;
+    return 0;
+}
+
+static uint8_t *slot_data(struct kosdec_sfd_queue *q, unsigned i) {
+    return (uint8_t *)q + kosdec_sfd_queue_bytes(q->profile) -
+        (SLOTS - i) * slot_bytes(q->profile);
+}
+
+static void pack_yuv420(const struct kosdec_sfd_mpeg_frame *f,
+    struct sfd_picture_layout layout, void *blocks, unsigned width, unsigned height) {
+    uint8_t *dst = blocks;
+    unsigned stride = layout.width;
+    for(unsigned y = 0; y < layout.height; y += 16) {
+        for(unsigned x = 0; x < stride; x += 16) {
+            unsigned offset = y * stride / 4 + x / 2;
+            dst = sfd_pack_yuv_tile(dst, f->cb + offset, stride / 2);
+            dst = sfd_pack_yuv_tile(dst, f->cr + offset, stride / 2);
+            const uint8_t *luma = f->y + y * stride + x;
+            dst = sfd_pack_yuv_tile(dst, luma, stride);
+            dst = sfd_pack_yuv_tile(dst, luma + 8, stride);
+            dst = sfd_pack_yuv_tile(dst, luma + stride * 8, stride);
+            dst = sfd_pack_yuv_tile(dst, luma + stride * 8 + 8, stride);
+        }
+        size_t padding = (width - stride) * 24;
+        memset(dst, 0, padding);
+        dst += padding;
+    }
+    memset(dst, 0, (height - layout.height) * width * 3 / 2);
+}
+
 static int publish(struct kosdec_sfd_queue *q, const struct kosdec_sfd_mpeg_frame *f,
     bool *woke) {
     if(f->profile != q->profile)
@@ -98,20 +137,24 @@ static int publish(struct kosdec_sfd_queue *q, const struct kosdec_sfd_mpeg_fram
     /* Only the producer can assign a free slot. No copy under IRQ mask. */
     struct sfd_picture_layout layout = sfd_picture_layout(f->profile);
     size_t y = (size_t)layout.width * layout.height;
-    uint8_t *dst = (uint8_t *)q + kosdec_sfd_queue_bytes(q->profile) -
-        (SLOTS - i) * slot_bytes(q->profile);
-    sfd_copy_plane(dst, f->y, y);
-    sfd_copy_plane(dst + y, f->cb, y / 4);
-    sfd_copy_plane(dst + y + y / 4, f->cr, y / 4);
-    if(layout.height != layout.coded_height)
-        sfd_copy_plane(dst + y + y / 2, f->alpha, y);
+    uint8_t *dst = slot_data(q, i);
     struct kosdec_sfd_picture *pic = q->slots + i;
     pic->queue = q;
     pic->frame = *f;
-    pic->frame.y = dst;
-    pic->frame.cb = dst + y;
-    pic->frame.cr = dst + y + y / 4;
-    pic->frame.alpha = layout.height == layout.coded_height ? NULL : dst + y + y / 2;
+    if(q->packed) {
+        pack_yuv420(f, layout, dst, layout.width, layout.height);
+        pic->frame.y = pic->frame.cb = pic->frame.cr = pic->frame.alpha = NULL;
+    } else {
+        sfd_copy_plane(dst, f->y, y);
+        sfd_copy_plane(dst + y, f->cb, y / 4);
+        sfd_copy_plane(dst + y + y / 4, f->cr, y / 4);
+        if(layout.height != layout.coded_height)
+            sfd_copy_plane(dst + y + y / 2, f->alpha, y);
+        pic->frame.y = dst;
+        pic->frame.cb = dst + y;
+        pic->frame.cr = dst + y + y / 4;
+        pic->frame.alpha = layout.height == layout.coded_height ? NULL : dst + y + y / 2;
+    }
     /* Resolve once on the media owner, before the presenter loan ends.
        The renderer can keep this timestamp after returning the planes. */
     if(q->prerender) {
@@ -263,6 +306,18 @@ static bool live(const struct kosdec_sfd_picture *pic) {
         pic->queue->slots[pic->queue->borrowed].serial == pic->serial;
 }
 
+int kosdec_sfd_picture_yuv420_view(const struct kosdec_sfd_picture *pic,
+    const void **blocks, size_t *bytes) {
+    if(!blocks || !bytes || !live(pic))
+        return EINVAL;
+    struct kosdec_sfd_queue *q = pic->queue;
+    if(!q->packed)
+        return ENOTSUP;
+    *blocks = slot_data(q, q->borrowed);
+    *bytes = slot_bytes(q->profile);
+    return 0;
+}
+
 int kosdec_sfd_picture_gate(const struct kosdec_sfd_picture *pic, uint32_t catch_up_frames,
     struct kosdec_sfd_display_gate *out) {
     irq_disable_scoped();
@@ -308,6 +363,8 @@ int kosdec_sfd_picture_rgb565(const struct kosdec_sfd_picture *pic, uint16_t *pi
     size_t stride, size_t capacity) {
     if(!live(pic) || !pixels)
         return EINVAL;
+    if(pic->queue->packed)
+        return ENOTSUP;
     const struct kosdec_sfd_mpeg_frame *frame = &pic->queue->slots[pic->queue->borrowed].frame;
     struct sfd_picture_layout layout = sfd_picture_layout(frame->profile);
     if(stride < layout.width || stride > capacity / layout.height)
@@ -325,23 +382,8 @@ int kosdec_sfd_picture_yuv420(const struct kosdec_sfd_picture *pic, void *blocks
     struct sfd_picture_layout layout = sfd_picture_layout(f->profile);
     if(width < layout.width || height < layout.height || bytes < width * height * 3 / 2)
         return ENOSPC;
-    uint8_t *dst = blocks;
-    unsigned stride = layout.width;
-    for(unsigned y = 0; y < layout.height; y += 16) {
-        for(unsigned x = 0; x < stride; x += 16) {
-            unsigned offset = y * stride / 4 + x / 2;
-            dst = sfd_pack_yuv_tile(dst, f->cb + offset, stride / 2);
-            dst = sfd_pack_yuv_tile(dst, f->cr + offset, stride / 2);
-            const uint8_t *luma = f->y + y * stride + x;
-            dst = sfd_pack_yuv_tile(dst, luma, stride);
-            dst = sfd_pack_yuv_tile(dst, luma + 8, stride);
-            dst = sfd_pack_yuv_tile(dst, luma + stride * 8, stride);
-            dst = sfd_pack_yuv_tile(dst, luma + stride * 8 + 8, stride);
-        }
-        size_t padding = (width - stride) * 24;
-        memset(dst, 0, padding);
-        dst += padding;
-    }
-    memset(dst, 0, (height - layout.height) * width * 3 / 2);
+    if(pic->queue->packed)
+        return ENOTSUP;
+    pack_yuv420(f, layout, blocks, width, height);
     return 0;
 }

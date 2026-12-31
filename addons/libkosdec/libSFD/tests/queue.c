@@ -12,7 +12,8 @@
 #include <string.h>
 
 enum { Y = 256 * 256 };
-static uint8_t y[Y], cb[Y / 4], cr[Y / 4], alpha[Y];
+static enum kosdec_sfd_picture_profile mock_profile = KOSDEC_SFD_PICTURE_FULL_ALPHA;
+static _Alignas(32) uint8_t y[Y], cb[Y / 4], cr[Y / 4], alpha[Y];
 static unsigned sequence, releases, expected_lead;
 static int masked;
 static bool in_irq;
@@ -105,8 +106,9 @@ enum kosdec_sfd_present_result sfd_present_pull_ahead(struct kosdec_sfd_present 
     memset(cb, 128, Y / 4);
     memset(cr, 129, Y / 4);
     memset(alpha, 255 - sequence, Y);
-    *out = (struct kosdec_sfd_mpeg_frame){.profile = KOSDEC_SFD_PICTURE_FULL_ALPHA,
-        .index = sequence, .y = y, .cb = cb, .cr = cr, .alpha = alpha};
+    *out = (struct kosdec_sfd_mpeg_frame){.profile = mock_profile,
+        .index = sequence, .y = y, .cb = cb, .cr = cr,
+        .alpha = mock_profile == KOSDEC_SFD_PICTURE_FULL_ALPHA ? alpha : NULL};
     return KOSDEC_SFD_PRESENT_FRAME;
 }
 
@@ -128,9 +130,14 @@ int main(void) {
     void *memory = aligned_alloc(32, bytes);
     assert(!kosdec_sfd_queue_init(memory, bytes - 1, profile, &system, &parts));
     struct kosdec_sfd_queue *q = kosdec_sfd_queue_init(memory, bytes, profile, &system, &parts);
+    const void *view;
+    size_t length;
     struct kosdec_sfd_picture first, next;
+    assert(kosdec_sfd_queue_pack_yuv420(NULL) == EINVAL);
+    assert(kosdec_sfd_queue_pack_yuv420(q) == ENOTSUP);
     assert(q && kosdec_sfd_queue_acquire(q, &first) == EAGAIN);
     assert(!kosdec_sfd_queue_visit(q, true) && !kosdec_sfd_queue_acquire(q, &first));
+    assert(kosdec_sfd_picture_yuv420_view(&first, &view, &length) == ENOTSUP);
     struct kosdec_sfd_picture stale = first;
     struct kosdec_sfd_display_gate gate;
     assert(kosdec_sfd_picture_gate(&first, 256, &gate) == EINVAL);
@@ -320,6 +327,40 @@ int main(void) {
             assert(!kosdec_sfd_queue_release(&next));
         }
     }
+    /* Compare the complete DMA source against the planar conversion. */
+    mock_profile = KOSDEC_SFD_PICTURE_256X256;
+    bytes = kosdec_sfd_queue_bytes(mock_profile);
+    prerender = false;
+    sequence = releases = pulls = expected_lead = 0;
+    wake = PICTURE;
+    q = kosdec_sfd_queue_init(memory, bytes, mock_profile, &system, &parts);
+    assert(!kosdec_sfd_queue_visit(q, true) && !kosdec_sfd_queue_acquire(q, &first));
+    assert(!kosdec_sfd_picture_yuv420(&first, blocks, 256, 256, sizeof(blocks)));
+    assert(!kosdec_sfd_queue_release(&first));
+
+    sequence = releases = pulls = 0;
+    q = kosdec_sfd_queue_init(memory, bytes, mock_profile, &system, &parts);
+    assert(!kosdec_sfd_queue_pack_yuv420(q));
+    assert(!kosdec_sfd_queue_visit(q, true) && !kosdec_sfd_queue_acquire(q, &first));
+    assert(kosdec_sfd_queue_pack_yuv420(q) == EBUSY);
+    assert(first.frame.index == 1 && first.frame.profile == mock_profile);
+    assert(!first.frame.y && !first.frame.cb && !first.frame.cr && !first.frame.alpha);
+    assert(kosdec_sfd_picture_rgb565(&first, pixels, 256, Y) == ENOTSUP);
+    assert(kosdec_sfd_picture_yuv420(&first, blocks, 256, 256, sizeof(blocks)) == ENOTSUP);
+    assert(kosdec_sfd_picture_yuv420_view(&first, NULL, &length) == EINVAL);
+    assert(kosdec_sfd_picture_yuv420_view(&first, &view, NULL) == EINVAL);
+    assert(!kosdec_sfd_picture_yuv420_view(&first, &view, &length));
+    assert(!((uintptr_t)view % 32) && length == Y * 3 / 2 && !memcmp(view, blocks, length));
+    /* The renderer can hold the source through DMA while publications turn over. */
+    for(unsigned i = 0; i < 4; ++i)
+        assert(!kosdec_sfd_queue_visit(q, false));
+    assert(releases == 5 && !memcmp(view, blocks, length));
+    stale = first;
+    assert(!kosdec_sfd_queue_release(&first) && !kosdec_sfd_queue_acquire(q, &next));
+    assert(kosdec_sfd_picture_yuv420_view(&stale, &view, &length) == EINVAL);
+    assert(!kosdec_sfd_picture_yuv420_view(&next, &view, &length));
+    assert(next.frame.index == 5 && ((const uint8_t *)view)[128] == 5);
+    assert(!kosdec_sfd_queue_release(&next));
     free(memory);
-    puts("SFD QUEUE PASS gated flips, prerender capacity, slot reuse, tail clock, atomic renderer wake, ordered bursts, delayed renderer, alpha, stale release, YUV tiles, RGB565 bounds and drain");
+    puts("SFD QUEUE PASS packed loans, gated flips, prerender capacity, slot reuse, tail clock, atomic renderer wake, ordered bursts, delayed renderer, alpha, stale release, YUV tiles, RGB565 bounds and drain");
 }

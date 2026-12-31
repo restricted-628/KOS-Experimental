@@ -22,6 +22,10 @@ int main(void) {
    assert(!address_profile_supported(dram<<2,0x98,0x01000000));
    assert(!address_profile_supported(dram<<2,0,0x01000000));
  }
- puts("AMX_SELECTOR source-extracted 130 route + 72 profile cases PASS");
+ /* Keep the backing offset in each cache view, including upper RAM. */
+ assert(workspace_address(ADDRESS_PHYSICAL,0x8c0e6000,0x0c0e6000)==0x8e0e6000);
+ assert(workspace_address(ADDRESS_TRANSLATED,0x8c0e6000,0x0c0e6000)==0x0e0e6000);
+ assert(workspace_address(ADDRESS_TRANSLATED,0x8dfff000,0x0dfff000)==0x0ffff000);
+ puts("AMX_SELECTOR source-extracted 130 route + 72 profile + 3 offset cases PASS");
  return 0;
 }

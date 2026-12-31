@@ -29,6 +29,22 @@ blocks and shortcuts for zero and DC-only blocks. If the last nonzero
 coefficient lies within the first ten zigzag positions, all coefficients
 outside the low 4×4 triangle are zero. The SH-4 path skips the unused
 high frequencies and keeps the original butterfly order and rounding.
+On SH-4 the decoder stages up to six blocks with AC coefficients per
+macroblock. Once parsing succeeds, it saves XMTRX, loads the IDCT basis
+once for the batch and restores XMTRX before the next checkpoint.
+Zero and DC-only blocks need no matrix. With a block callback installed,
+the decoder processes each block immediately in stream order and restores
+XMTRX before calling the observer. The host picture-stream fixture
+changes XMTRX at each cooperative checkpoint and verifies that the next
+checkpoint and frame return preserve the replacement matrix.
+
+The decoder builds an intra AC lookup table once per picture, on the
+first intra macroblock. It uses that macroblock's quantizer scale and
+the current sequence weights, including custom matrices. Signed levels
+of magnitude one through three use the table at that scale. Larger levels,
+other scales and the bounded scalar reader use the original calculation.
+Pictures without intra macroblocks skip table construction.
+
 The second pass writes directly to the destination. Inter blocks add
 the signed, rounded residual to the prediction. Intra blocks subtract
 the optional luma offset after rounding and clamp to a byte. A block
@@ -77,6 +93,16 @@ Boot each `sh4/decode-bench.elf` with the same 12-second fixture from
 [the movie queue example](../README.md#isolate-sh-4-picture-decoding).
 Compare the three time totals and the size of `sh4/decoder.o`. Check
 end-to-end playback separately with the movie queue example.
+
+For 480×336 on AMX4, `gmake decode-bench-amx4` produces
+`sh4/decode-bench-amx4.elf`. It loads the same short clip once and
+reports the first 90 pictures twice with OIX enabled. The first pass
+places the pictures alongside decoder state. The second puts them in
+ordinary RAM. The benchmark retains both allocations for comparison.
+Before timing, the SH-4 benchmark checks 4,096 blocks in batches of one
+through six. It compares predicted and intra pixels with a residual-based
+reference, checks row padding and verifies that XMTRX survives each batch.
+Use `decode-bench-elf` on a separate boot for the ordinary cache control.
 
 For 320×240, use `gmake decode-bench-qvga` and boot
 `sh4/decode-bench-qvga.elf` with a matching `/cd/wide.sfd`. The benchmark
@@ -143,6 +169,15 @@ a separate compressed-byte buffer. The size and alignment queries cover
 decoder state and its three reference/output pictures. The caller chooses
 the compressed buffer size. It must accommodate the initial headers, one
 complete picture and the beginning of the next picture.
+
+For separate cache placement, query `kosdec_sfd_mpeg_stream_state_size()`
+and `kosdec_sfd_mpeg_stream_pictures_size(profile)`. Pass those two
+disjoint spans and the coded buffer to `kosdec_sfd_mpeg_stream_init_split`.
+Both spans use the ordinary stream alignment as a minimum. The resident
+movie equivalent is `kosdec_sfd_mpeg_decode_movie_split`, with the
+`movie_state_size` and `movie_pictures_size` queries. The application owns
+the cache policy and the backing memory. Never supply two aliases of the
+same physical storage as separate spans.
 
 Write E0 bytes with `kosdec_sfd_mpeg_stream_write`. On `FULL`, retain the
 unconsumed suffix and pull frames to free room. The decoder waits for the
@@ -219,7 +254,11 @@ clock rules apply to that selection.
 Call `kosdec_sfd_title_measure` to size a 320×240 title and presenter
 from their buffer capacities. Allocate the reported bytes and alignment,
 then pass the storage to `kosdec_sfd_title_init`. Set `external_decoder`
-when the application supplies a separate mapped decoder region. Add
+when the application supplies a separate mapped decoder region. Also set
+`split_decoder` to put only the decoder state there. The measured title
+allocation then includes the three picture buffers. The player uses the
+same placement on restart and across linked programs. Zero-initialize
+configuration structures and remeasure after an SDK rebuild. Add
 surface points in complete quads and provide a surface backend when
 creating that title. For combined audio and video, use
 `kosdec_sfd_playback_measure` and `kosdec_sfd_playback_workspace_init`
@@ -971,8 +1010,8 @@ the kernel and the media libraries together.
    `kosdec_sfd_queue_prerender(queue, 3, 1600)` in place of
    `kosdec_sfd_queue_configure`. With 32 kHz audio, a fresh audio sample
    can now release a picture for preparation up to 50 ms ahead of time,
-   including between VBlanks. The native 640×448 example uses 4,800
-   samples (150 ms) to build up more work before busy scenes. This limit
+   including between VBlanks. The native and scaled 640×448 examples use
+   4,800 samples (150 ms) to prepare more pictures before busy scenes. This limit
    controls when preparation can start. The audio timestamp still controls
    when the picture appears. Early preparation uses free slots only.
    If the configured depth is full or a renderer loan occupies the last
@@ -998,16 +1037,32 @@ the kernel and the media libraries together.
 A gate delays the entire scene, including any game UI. Use the ordinary
 queue for an independently updating game or an inset movie.
 
-On the render thread reuse the last texture on EAGAIN. Release the loan with
-`kosdec_sfd_queue_release` after the final reader finishes. New publications
-can replace an unclaimed picture. They never overwrite a loan. A full-alpha
-loan includes the separate opacity plane. The RGB565 and YUV420 helpers
-convert color only. The YUV helper packs 16×16 macroblocks for
-`pvr_txr_surface_yuv_upload_async`. Hold its buffer through DMA and
-conversion completion. Hold the texture independently until the scene
-ticket reaches COMPLETE. A previous scene can still be waiting for
-DISPLAYED while the next upload is in flight. Keep its timestamp until the
-flip and drain the last ticket before teardown.
+On the render thread, reuse the last texture on EAGAIN. New publications
+can replace an unclaimed picture. They never overwrite a loan. Choose the
+queue format before starting either owner.
+
+* **Packed YUV420** suits opaque movies with a texture pitch equal to the
+  picture width. Call `kosdec_sfd_queue_pack_yuv420(queue)` after queue
+  initialization. The media owner packs 16×16 macroblocks directly into
+  a free slot. On acquire, the frame retains its timing, profile and index
+  with null plane pointers. Use
+  `kosdec_sfd_picture_yuv420_view(&picture, &blocks, &bytes)` to borrow
+  the 32-byte aligned DMA source. Submit it with
+  `pvr_txr_surface_yuv_upload_async` and keep the loan until DMA and
+  conversion finish. A timeout leaves the source on loan. At 640×448
+  this saves a separate 420 KiB buffer and one full picture copy.
+* **Planar** is the default. Use it for alpha, RGB565, CPU access or a
+  padded texture pitch. A full-alpha loan includes the opacity plane.
+  The RGB565 and YUV420 helpers convert color only. After packing into
+  your own buffer with `kosdec_sfd_picture_yuv420`, you can return the
+  loan immediately. Keep that buffer until DMA and conversion finish.
+
+Call `kosdec_sfd_queue_release` after the final reader finishes. Hold the
+texture independently until the scene ticket reaches COMPLETE. A previous
+scene can still be waiting for DISPLAYED while the next upload is in
+flight. Keep its timestamp until the flip and drain the last ticket before
+teardown. Recalculate workspace sizes when rebuilding. The presenter now
+reserves 31 bytes for internal plane alignment at any supported base address.
 
 [The queue example](examples/video/queue.c) uses the shared X32 stride
 for the main movie and a regular linear texture for the inset. Allocate
@@ -1023,15 +1078,19 @@ Only the polygon dimensions round up to powers of two.
 | 640×480 | 1024×512 | 600 KiB | 460,800 |
 
 Divide picture dimensions by polygon dimensions for the upper UV bounds.
-At 640×448 these are 0.625 and 0.875. Use point sampling for the exact
-allocation. Filtering across the edge can sample unallocated memory.
-The 640×448 example draws at (0, 16) on a 640×480 screen. For a taller
+At native 640×448 these are 0.625 and 0.875 with point sampling.
+The 30 fps 480×336 example scales to 640×448 with bilinear filtering.
+Inset both UV endpoints by half a source texel before normalizing so the
+filter stays inside the allocation. The horizontal range is 0.5/512 to
+479.5/512 and the vertical range is 0.5/512 to 335.5/512. Both examples
+draw at (0, 16) on a 640×480 screen. For a taller
 reusable surface, `pvr_txr_surface_yuv_upload_rows_async` can still update
 only the upper rows in multiples of 16.
 
 On SH-4 the packer copies eight bytes per aligned tile row with paired
 floating-point registers. Enter with the normal KOS transfer and precision
-settings (SZ = PR = 0). The packer restores transfer width on exit.
+settings (SZ = PR = 0) on whichever thread packs the picture. The packer
+restores transfer width on exit.
 
 If a game uses a different global stride, keep its setting and pack to
 the full polygon pitch instead (512 or 1024 pixels respectively). Never
@@ -1210,19 +1269,57 @@ an already installed mkdcdisc:
 mkdcdisc -e .build/sh4/sfd-video.elf -o /path/to/sfd-video.cdi -n 'SFD Video Test' -N -m
 ```
 
-The example owns startup/shutdown, video mode and workspace mapping. It enables
-OIX before devices/threads start and retains it until late shutdown. MCR.AMX
-selects untranslated A25 on AMX2/4 and translated virtual A25 with canonical
-physical backing on AMX3. It validates 64-bit SDRAM, BCR1.DRAMTP and RAM profile;
+The video and A/V examples and the optional single-movie queue build
+(`SFD_OIX=1` in the parent Makefile) share `examples/video/oix_workspace.h`.
+The queue defaults to ordinary memory. The library leaves cache policy to
+the caller. The standalone provider requests `INIT_MMU` so both MMU callback
+slots are initialized data. KOS clears BSS after `KOS_INIT_EARLY`, which
+would erase callbacks stored in zero-initialized slots. The provider enables
+OIX before devices/threads start and retains it until late shutdown. AMX2
+and AMX4 leave the MMU off and use the direct A25 alias. AMX3 starts the
+MMU, requires MMUCR.AT to remain set and maps virtual A25 to canonical
+physical backing. Only AMX3 shuts down the MMU. The provider checks the
+64-bit SDRAM bus, BCR1.DRAMTP and RAM profile.
 AMX4 requires 16 MiB, AMX2/3 accept 16/32 MiB. Unsupported profiles or inherited
 MMU/cache ownership refuse playback; there is no OIX-off fallback. No memory
 controller registers are changed. These are implementation constraints, not an
 SFD file-format requirement. Do not transplant the standalone startup hooks into
 an application with existing cache/MMU ownership.
 
-Only the selected CPU workspace view is used until retirement. The direct alias
-is purged before freeing canonical backing; translated mappings/context are
-retired before freeing backing. Never give either CPU alias to DMA/SQ/device
+On AMX4 the examples align the CPU state to 8 KiB and access it through
+the direct A25 alias. The decoder keeps its prediction and timing state,
+quantization matrices, block coefficients, zigzag scan order, signed VLC
+lookup and common inter-block dequantization table there. The scan order
+is copied once at initialization so its placement in the executable cannot
+cause repeated cache conflicts during coefficient decoding. The SH-4
+IDCT uses the same space for its 64-float transpose buffer that the
+decoder uses for immediate residuals. Their lifetimes do not overlap.
+
+Ordinary RAM holds the three YUV pictures, coded input, audio and PVR
+upload buffers. The SH-4 stream state uses 7,464 bytes and fits the
+existing 8 KiB allocation. Recheck the size queries when rebuilding
+applications that supply their own buffers.
+At 480×336 the pictures occupy 725,760 bytes. The alternate index selects
+the other half of the operand cache for state accesses. It does not lock
+lines or add RAM. The MMU stays off. The allocator rounds the state up
+to 8 KiB independently of the AMX3 page-size option.
+
+The default 4 KiB translated route loads its first page into a replaceable TLB slot
+before probing the view. This starts translation on emulators that wait
+for a non-store-queue TLB load. Subsequent pages use normal KOS refill.
+The decoder releases these mappings and their context before freeing
+the backing. The direct route purges its alias before freeing the backing.
+
+For standalone AMX3 measurements, `SFD_OIX_PAGE_KIB=64` or `1024` uses
+static KOS translations. The decoder borrows one aligned allocation for
+the lifetime of the program. Release purges its cache lines. Later movies
+can reuse that allocation if they fit. A larger request fails. Static
+translations last until MMU shutdown, so even a partially mapped allocation
+must stay reserved. Use the default for reclaimable memory. Compare the
+number of skipped pictures and starved audio frames on the same material.
+
+Only the selected CPU workspace view is used until retirement.
+Never give either CPU alias to DMA/SQ/device
 APIs as a physical address. Physical cache correctness on modified boards, upper
 RAM backing and late shutdown remain hardware validation gates.
 

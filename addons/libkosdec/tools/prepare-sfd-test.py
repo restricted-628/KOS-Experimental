@@ -31,7 +31,7 @@ def main():
         subprocess.run(cmd, check=True)
 
     run(["-map", "0:v:0", "-c:v", "copy", "-f", "mpeg1video", str(a.output / "oracle.m1v")])
-    run(["-map", "0:v:0", "-vsync", "0", "-pix_fmt", "yuv420p", "-f", "rawvideo",
+    run(["-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "yuv420p", "-f", "rawvideo",
          str(a.output / "reference.yuv")])
     if (a.output / "reference.yuv").stat().st_size != 360 * 115200:
         raise SystemExit("expected exactly 360 independent decoded frames")

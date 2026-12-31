@@ -20,6 +20,10 @@ struct kosdec_sfd_player_config {
     bool expose_audio; /* True to loan the selected audio stream. */
     enum kosdec_sfd_picture_profile profile;
     uint8_t audio_stream_id; /* 0 selects C0; otherwise C0 through DF. */
+    /* Optional separate three-picture span. When supplied, picture_workspace
+       holds just the stream state. Same lifetime and backing rules as init_split. */
+    void *picture_planes;
+    size_t picture_plane_bytes;
 };
 
 enum kosdec_sfd_player_state {

@@ -48,6 +48,19 @@ int kosdec_sfd_queue_configure(struct kosdec_sfd_queue *, unsigned depth,
 int kosdec_sfd_queue_prerender(struct kosdec_sfd_queue *, unsigned depth,
     uint32_t lead_frames);
 
+/* Before starting either owner, opt into opaque YUV420 macroblock slots.
+   Media visits require the normal SH-4 FPU mode (PR = SZ = 0).
+   Returns ENOTSUP for alpha or partial macroblocks, EBUSY after publication.
+   The acquired frame retains its timing, profile and index. Its plane
+   pointers are NULL. Use the view below in place of the conversion helpers. */
+int kosdec_sfd_queue_pack_yuv420(struct kosdec_sfd_queue *);
+
+/* Borrow exact-size PVR YUV420 input in 32-byte aligned RAM. Keep the
+   picture loan until the transfer retires. No additional padding or copy.
+   Returns ENOTSUP for planar queues and EINVAL for expired loans. */
+int kosdec_sfd_picture_yuv420_view(const struct kosdec_sfd_picture *pic,
+    const void **blocks, size_t *bytes);
+
 /* Copy the timing of a live loan before releasing it. Keep this record
    and the queue alive through DISPLAYED or explicit gate removal. For a
    30 fps movie on a 60 Hz display, catch_up_frames is how far behind

@@ -1,21 +1,26 @@
 /* Private interface to the SH-4 IDCT. */
 #ifndef KOSDEC_SFD_PRIVATE_IDCT_H
 #define KOSDEC_SFD_PRIVATE_IDCT_H
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __sh__
-/* The _low variants require coefficients outside the first ten zigzag
-   positions to be zero. Input remains an 8x8 array in natural order. */
-/* Write an intra block with saturation. Subtract 0 or 16 after
-   rounding. Same alignment and XMTRX contract as idct_add. */
-void kosdec_sfd_private_idct_put_low(const float *coeff, uint8_t *dst, unsigned stride, int bias);
-void kosdec_sfd_private_idct_put(const float *coeff, uint8_t *dst, unsigned stride, int bias);
-/* Add one block to an 8x8 byte prediction with saturation.
-   Byte alignment is sufficient for dst. Preserves the caller's XMTRX. */
-void kosdec_sfd_private_idct_add_low(const float *coeff, uint8_t *dst, unsigned stride);
-void kosdec_sfd_private_idct_add(const float *coeff, uint8_t *dst, unsigned stride);
-#endif
+/* One macroblock, compacted to the 1..6 blocks with AC coefficients.
+   Each target consumes 64 natural-order floats. Low means only the first
+   ten zigzag positions can be nonzero. The byte destination may be
+   unaligned. Only intra luma can have a bias of 16. */
+struct sfd_idct_target {
+    uint8_t *dst;
+    uint16_t stride;
+    uint8_t bias;
+    bool low;
+};
+
+/* Scratch holds 64 writable floats disjoint from input and output.
+   Synchronous, no callbacks or exits while XMTRX is borrowed. */
+void kosdec_sfd_private_idct_render(const float *coeff,
+    const struct sfd_idct_target *targets, unsigned count, bool intra,
+    float *scratch);
 
 /* Natural integral coefficients [-2048,2047], at most six 8x8 blocks.
    Disjoint element-aligned buffers. No scaling, level shift or pixel clamp.

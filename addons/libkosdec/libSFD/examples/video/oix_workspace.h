@@ -1,4 +1,13 @@
 /* Standalone movie example startup and exclusive decode workspace. */
+#include <dc/cache.h>
+#include <dc/mmu.h>
+#include <stdlib.h>
+
+/* KOS_INIT_EARLY runs before BSS clearing. INIT_MMU initializes both
+   callback slots in .data so our replacements survive until autoinit.
+   Only the AMX3 callback path actually starts address translation. */
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_MMU);
+
 static uint32_t startup_ccr, startup_mcr, startup_bcr1;
 enum address_route { ADDRESS_UNSUPPORTED, ADDRESS_PHYSICAL, ADDRESS_TRANSLATED };
 static enum address_route oix_route;
@@ -20,6 +29,12 @@ static bool address_profile_supported(uint32_t bcr1, uint32_t mcr, size_t ram) {
     if(ram != 0x01000000u && ram != 0x02000000u) return false;
     return ((mcr >> 3) & 7u) != 4 || ram == 0x01000000u;
 }
+/* Preserve the offset in RAM on both routes. A fixed P0 window base
+   overlaps low RAM on emulators that optimize mirrored accesses before
+   general translation. The translated PTE still targets canonical RAM. */
+static uintptr_t workspace_address(enum address_route route, uintptr_t p1, uintptr_t pa) {
+    return (route == ADDRESS_PHYSICAL ? p1 : pa) | 0x02000000u;
+}
 static bool oix_owned, workspace_live;
 static int oix_admission;
 static void media_mmu_start(void) {
@@ -28,14 +43,18 @@ static void media_mmu_start(void) {
     startup_mcr = *(volatile uint32_t *)0xff800014;
     startup_bcr1 = *(volatile uint32_t *)0xff800000;
     oix_route = select_address_route(startup_mcr);
-    if(((startup_bcr1 >> 2) & 7u) != 2 && ((startup_bcr1 >> 2) & 7u) != 3)
-        oix_route = ADDRESS_UNSUPPORTED;
-    arch_init_mmu();
     startup_ccr = *(volatile uint32_t *)0xff00001c;
-    if(oix_route == ADDRESS_UNSUPPORTED || !fresh || !mmu_enabled() || mmu_cxt_current ||
+    oix_admission = -1;
+    if(!fresh || !address_profile_supported(startup_bcr1, startup_mcr, HW_MEMSIZE) ||
        (*(volatile uint32_t *)0xff000000 & 255) ||
-       (startup_ccr & (CCR_ORA | CCR_OIX)) || !(startup_ccr & CCR_OCE)) {
-        oix_admission = -1; return;
+       (startup_ccr & (CCR_ORA | CCR_OIX)) || !(startup_ccr & CCR_OCE))
+        return;
+    if(oix_route == ADDRESS_TRANSLATED) {
+        arch_init_mmu();
+        if(!mmu_enabled() || mmu_cxt_current || (*(volatile uint32_t *)0xff000000 & 255)) {
+            arch_shutdown_mmu();
+            return;
+        }
     }
     /* Before KOS threads/peripherals start; loader must already be quiescent. */
     cache_write_ccr(CCR_OIX, CCR_OIX);
@@ -45,8 +64,11 @@ static void media_mmu_start(void) {
 static void media_mmu_stop(void) {
     /* Normal KOS shutdown reaches here after device/thread retirement. */
     if(workspace_live) for(;;) {} /* Never force release of a live borrower. */
-    arch_shutdown_mmu();
-    if(oix_owned) cache_write_ccr(CCR_OIX, startup_ccr & CCR_OIX);
+    if(oix_owned) {
+        if(oix_route == ADDRESS_TRANSLATED)
+            arch_shutdown_mmu();
+        cache_write_ccr(CCR_OIX, startup_ccr & CCR_OIX);
+    }
 }
 static void media_early(void) {
     /* This executes before BSS clearing: initialized pointer assignments only. */
@@ -55,6 +77,37 @@ static void media_early(void) {
 }
 KOS_INIT_EARLY(media_early);
 struct mapped_workspace { void *backing, *view; size_t bytes; mmucontext_t *context; };
+
+#ifndef SFD_OIX_PAGE_KIB
+#define SFD_OIX_PAGE_KIB 4
+#endif
+_Static_assert(SFD_OIX_PAGE_KIB == 4 || SFD_OIX_PAGE_KIB == 64 || SFD_OIX_PAGE_KIB == 1024,
+               "Select 4, 64 or 1024 KiB for the AMX3 decoder");
+
+/* Static TLB entries last until MMU shutdown. Keep one reusable allocation
+   for this standalone program. Never free RAM still reachable by a mapping,
+   including a partially installed span if startup fails. */
+static struct mapped_workspace resident;
+
+/* Some emulators start general translation only on the first non-SQ LDTLB.
+   Seed the first newly mapped page once in replaceable slot 0, before any
+   access could refill it. The normal unmap retires it with the other pages.
+   Same preflight as the resident-vm example, with IRQs already masked. */
+static void workspace_seed_page(const mmupage_t *page) {
+    volatile uint32_t *const pteh = (void *)0xff000000u;
+    volatile uint32_t *const ptel = (void *)0xff000004u;
+    volatile uint32_t *const mmucr = (void *)0xff000010u;
+    uint32_t h = *pteh, l = *ptel, control = *mmucr;
+    *mmucr = control & ~(63u << 10);
+    *pteh = page->pteh; /* This workspace exclusively owns ASID 0. */
+    *ptel = page->ptel;
+    __asm__ volatile("ldtlb" ::: "memory");
+    *mmucr = control;
+    *pteh = h;
+    *ptel = l;
+    __asm__ volatile("nop; nop; nop; nop; nop; nop; nop; nop" ::: "memory");
+}
+
 static int workspace_release(struct mapped_workspace *w) {
     int result = 0;
     if(w->context) {
@@ -65,8 +118,8 @@ static int workspace_release(struct mapped_workspace *w) {
         mmu_context_destroy(w->context);
         w->context = NULL;
     }
-    /* The direct A25 view must retire dirty lines before its canonical
-       allocation can return to the heap. No borrower survives this point. */
+    /* Purge the alias before freeing direct backing or returning a loan
+       to the resident decoder. No borrower survives this point. */
     else if(w->view) {
         for(size_t off = 0; off < w->bytes; off += 16384) {
             size_t span = w->bytes - off;
@@ -74,20 +127,34 @@ static int workspace_release(struct mapped_workspace *w) {
             dcache_purge_range((uintptr_t)w->view + off, span);
         }
     }
-    w->view = NULL;
     workspace_live = false;
-    free(w->backing); w->backing = NULL;
+    if(w->backing != resident.backing)
+        free(w->backing);
+    *w = (struct mapped_workspace){0};
     return result;
 }
+/* On AMX4 reserve one operand-cache half for the repeatedly used state.
+   Do not change the controller or the layout on other memory profiles. */
+static bool workspace_split(void) {
+    return oix_admission == 1 && ((startup_mcr >> 3) & 7u) == 4;
+}
 static int workspace_acquire(struct mapped_workspace *w, size_t needed, size_t alignment) {
-    uintptr_t va = 0x0e000000u; /* Reserved P0 range on the translated route. */
-    if(oix_admission != 1 || !oix_owned || !mmu_enabled() || mmu_cxt_current ||
+    const size_t page = oix_route == ADDRESS_TRANSLATED ? SFD_OIX_PAGE_KIB * 1024u :
+                        workspace_split() ? 8192u : PAGESIZE;
+    if(oix_admission != 1 || !oix_owned || workspace_live || mmu_cxt_current ||
+       mmu_enabled() != (oix_route == ADDRESS_TRANSLATED) ||
        (*(volatile uint32_t *)0xff000000 & 255) ||
        (*(volatile uint32_t *)0xff00001c & (CCR_OIX | CCR_ORA)) != CCR_OIX ||
-       needed > SIZE_MAX - (PAGESIZE - 1)) return -1;
-    w->bytes = (needed + PAGESIZE - 1) & ~(size_t)(PAGESIZE - 1);
-    if(w->bytes > 0x01000000u || va % alignment) return -1;
-    w->backing = aligned_alloc(PAGESIZE, w->bytes);
+       !needed || needed > SIZE_MAX - (page - 1)) return -1;
+    w->bytes = (needed + page - 1) & ~(page - 1);
+    if(w->bytes > 0x01000000u || !alignment || page % alignment) return -1;
+    if(resident.backing) {
+        if(!resident.view || w->bytes > resident.bytes) return -1;
+        *w = resident;
+        workspace_live = true;
+        return 0;
+    }
+    w->backing = aligned_alloc(page, w->bytes);
     if(!w->backing) return -1;
     uintptr_t address = (uintptr_t)w->backing;
     uintptr_t pa = address & MEM_AREA_CACHE_MASK;
@@ -102,10 +169,19 @@ static int workspace_acquire(struct mapped_workspace *w, size_t needed, size_t a
         if(span > 16384) span = 16384;
         dcache_purge_range(address + off, span);
     }
+    uintptr_t va = workspace_address(oix_route, address, pa);
     if(oix_route == ADDRESS_PHYSICAL) {
         /* AMX2/4 do not use physical A25 for the SDRAM bank/row address.
            Canonical backing is no longer accessed until this view retires. */
-        va = address | 0x02000000u;
+        w->view = (void *)va;
+    }
+    else if(page > PAGESIZE) {
+        page_size_t size = page == 65536u ? PAGE_SIZE_64K : PAGE_SIZE_1M;
+        for(size_t off = 0; off < w->bytes; off += page) {
+            if(mmu_page_map_static(va + off, pa + off, size, MMU_KERNEL_RDWR, true))
+                goto fail;
+            resident.backing = w->backing;
+        }
         w->view = (void *)va;
     }
     else {
@@ -113,16 +189,17 @@ static int workspace_acquire(struct mapped_workspace *w, size_t needed, size_t a
         if(!w->context || mmu_page_map_ex(w->context, va >> PAGESIZE_BITS,
                 pa >> PAGESIZE_BITS, w->bytes >> PAGESIZE_BITS,
                 MMU_KERNEL_RDWR, MMU_CACHE_BACK, false, true)) goto fail;
-        int irq = irq_disable();
+        unsigned vpn = va >> PAGESIZE_BITS;
+        const mmupage_t *entry = &w->context->sub[vpn / MMU_SUB_PAGES]->page[vpn % MMU_SUB_PAGES];
+        irq_mask_t irq = irq_disable();
         mmu_use_table(w->context);
         mmu_switch_context(w->context);
+        workspace_seed_page(entry);
         irq_restore(irq);
         w->view = (void *)va;
         /* Public snapshots only; whole-program ownership provides stability. */
         if(mmu_cxt_current != w->context || w->context->asid != 0 ||
            (*(volatile uint32_t *)0xff000000 & 255)) goto fail;
-        unsigned vpn = va >> PAGESIZE_BITS;
-        const mmupage_t *entry = &w->context->sub[vpn / MMU_SUB_PAGES]->page[vpn % MMU_SUB_PAGES];
         printf("KOSDEC_SFD_OIX_MAP VA=%08lx PA=%08lx pages=%lu table=%p ASID=%lu MMUCR=%08lx "
                "entry_physical=%05lx valid=%u cache=%u PTEH=%08lx PTEL=%08lx\n",
                (unsigned long)va, (unsigned long)pa, (unsigned long)(w->bytes >> PAGESIZE_BITS),
@@ -140,9 +217,11 @@ static int workspace_acquire(struct mapped_workspace *w, size_t needed, size_t a
                (unsigned long)observed0, (unsigned long)observed1);
         goto fail;
     }
-    printf("KOSDEC_SFD_OIX workspace=%lu align=%lu rounded=%lu pages=%lu CPU_VIEW=%08lx BACKING_PA=%08lx RAM=%lu\n",
+    if(resident.backing)
+        resident = *w;
+    printf("KOSDEC_SFD_OIX workspace=%lu align=%lu rounded=%lu page_bytes=%lu pages=%lu CPU_VIEW=%08lx BACKING_PA=%08lx RAM=%lu\n",
            (unsigned long)needed, (unsigned long)alignment,
-           (unsigned long)w->bytes, (unsigned long)(w->bytes >> PAGESIZE_BITS),
+           (unsigned long)w->bytes, (unsigned long)page, (unsigned long)(w->bytes / page),
            (unsigned long)va, (unsigned long)pa, (unsigned long)HW_MEMSIZE);
     return 0;
 fail:

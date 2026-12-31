@@ -143,31 +143,34 @@ static inline void idct_sh4(const float *coeff, int16_t *residual) {
 /* Apply prediction after the signed rounding step. A single unsigned
    comparison catches both ends of the byte range. For outliers, negc
    materializes 0 or -1 from the sign comparison. */
-#define SFD_ADD_COLUMN(reg) \
+/* Start signed rounding while the previous value is in FPUL. The
+   prediction load and integer conversion fill the gap before FTRC. */
+#define SFD_SIGNED_ROUND(reg) \
     "fcmp/gt " #reg ",%[zero]\n\t" \
     "bf.s 1f\n\t" "fmov %[pos],fr6\n\t" "fmov %[neg],fr6\n\t" \
-    "1: fmac fr0," #reg ",fr6\n\t" \
-    "mov.b @%[out],%[px]\n\t" "ftrc fr6,fpul\n\t" \
-    "extu.b %[px],%[px]\n\t" "sts fpul,%[v]\n\t" \
+    "1: fmac fr0," #reg ",fr6\n\t"
+#define SFD_READ_PIXEL \
+    "mov.b @%[out],%[px]\n\t" "sts fpul,%[v]\n\t" "extu.b %[px],%[px]\n\t"
+#define SFD_ADD_PIXEL \
     "add %[px],%[v]\n\t" "cmp/hi %[limit],%[v]\n\t" \
     "bf 2f\n\t" "cmp/pz %[v]\n\t" "negc %[nil],%[v]\n\t" \
     "2: mov.b %[v],@%[out]\n\t" "add %[stride],%[out]\n\t"
+#define SFD_ADD_NEXT(reg) \
+    SFD_SIGNED_ROUND(reg) SFD_READ_PIXEL "ftrc fr6,fpul\n\t" SFD_ADD_PIXEL
 
 #define SFD_ADD_OUTPUT \
     "fmov %[scale],fr0\n\t" \
-    SFD_ADD_COLUMN(fr7) SFD_ADD_COLUMN(fr3) SFD_ADD_COLUMN(fr2) SFD_ADD_COLUMN(fr15) \
-    SFD_ADD_COLUMN(fr5) SFD_ADD_COLUMN(fr4) SFD_ADD_COLUMN(fr14) SFD_ADD_COLUMN(fr1) \
+    SFD_SIGNED_ROUND(fr7) "ftrc fr6,fpul\n\t" \
+    SFD_ADD_NEXT(fr3) SFD_ADD_NEXT(fr2) SFD_ADD_NEXT(fr15) \
+    SFD_ADD_NEXT(fr5) SFD_ADD_NEXT(fr4) SFD_ADD_NEXT(fr14) SFD_ADD_NEXT(fr1) \
+    SFD_READ_PIXEL SFD_ADD_PIXEL \
     : [in] "+&r"(in), [out] "+&r"(out), [v] "=&r"(v), [px] "=&r"(px) \
     : [c2] "f"(C2), [c6] "f"(C6), [scale] "f"(0.125f), \
       [zero] "f"(0.0f), [pos] "f"(0.5f), [neg] "f"(-0.5f), \
       [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) \
     : SFD_IDCT_CLOBBERS, "fpul", "t"
 
-void kosdec_sfd_private_idct_add(const float *coeff, uint8_t *dst, unsigned stride) {
-    shz_mat4x4_t saved;
-    float transposed[64];
-    shz_xmtrx_store_4x4(&saved);
-    shz_xmtrx_load_4x4(&odd_basis);
+static void idct_add(float *transposed, const float *coeff, uint8_t *dst, unsigned stride) {
     idct_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
@@ -176,14 +179,9 @@ void kosdec_sfd_private_idct_add(const float *coeff, uint8_t *dst, unsigned stri
         __asm__ volatile(SFD_IDCT_ROW
             SFD_ADD_OUTPUT);
     }
-    shz_xmtrx_load_4x4(&saved);
 }
 
-void kosdec_sfd_private_idct_add_low(const float *coeff, uint8_t *dst, unsigned stride) {
-    shz_mat4x4_t saved;
-    float transposed[32];
-    shz_xmtrx_store_4x4(&saved);
-    shz_xmtrx_load_4x4(&odd_basis);
+static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride) {
     idct_low_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
@@ -192,35 +190,43 @@ void kosdec_sfd_private_idct_add_low(const float *coeff, uint8_t *dst, unsigned 
         __asm__ volatile(SFD_IDCT_LOW
             SFD_ADD_OUTPUT);
     }
-    shz_xmtrx_load_4x4(&saved);
 }
 
 /* Intra pixels have no prediction. Every negative result clamps to
    zero even with the optional subtraction of 16, so the positive
    rounding bias works for the entire column. Keep the subtraction
    after truncation to preserve the original half-step behavior. */
-#define SFD_PUT_COLUMN(reg) \
-    "fmov %[pos],fr6\n\t" "fmac fr0," #reg ",fr6\n\t" \
-    "ftrc fr6,fpul\n\t" "sts fpul,%[v]\n\t" \
-    "sub %[bias],%[v]\n\t" "cmp/hi %[limit],%[v]\n\t" \
+/* Overlap the next multiply and conversion with saturation of the
+   previous pixel. FR7 becomes scratch once its first product is issued.
+   Drain FPUL before the next FTRC. No change to rounding or store order. */
+#define SFD_ROUND(src, tmp) \
+    "fmov %[pos]," #tmp "\n\t" "fmac fr0," #src "," #tmp "\n\t"
+#define SFD_CLAMP_STORE \
+    "cmp/hi %[limit],%[v]\n\t" \
     "bf 2f\n\t" "cmp/pz %[v]\n\t" "negc %[nil],%[v]\n\t" \
     "2: mov.b %[v],@%[out]\n\t" "add %[stride],%[out]\n\t"
+#define SFD_PUT_NEXT(tmp) \
+    "sts fpul,%[v]\n\t" "ftrc " #tmp ",fpul\n\t" \
+    "sub %[bias],%[v]\n\t" SFD_CLAMP_STORE
 
 #define SFD_PUT_OUTPUT \
     "fmov %[scale],fr0\n\t" \
-    SFD_PUT_COLUMN(fr7) SFD_PUT_COLUMN(fr3) SFD_PUT_COLUMN(fr2) SFD_PUT_COLUMN(fr15) \
-    SFD_PUT_COLUMN(fr5) SFD_PUT_COLUMN(fr4) SFD_PUT_COLUMN(fr14) SFD_PUT_COLUMN(fr1) \
+    SFD_ROUND(fr7,fr6) SFD_ROUND(fr3,fr7) "ftrc fr6,fpul\n\t" \
+    SFD_ROUND(fr2,fr6) SFD_PUT_NEXT(fr7) \
+    SFD_ROUND(fr15,fr7) SFD_PUT_NEXT(fr6) \
+    SFD_ROUND(fr5,fr6) SFD_PUT_NEXT(fr7) \
+    SFD_ROUND(fr4,fr7) SFD_PUT_NEXT(fr6) \
+    SFD_ROUND(fr14,fr6) SFD_PUT_NEXT(fr7) \
+    SFD_ROUND(fr1,fr7) SFD_PUT_NEXT(fr6) \
+    SFD_PUT_NEXT(fr7) \
+    "sts fpul,%[v]\n\t" "sub %[bias],%[v]\n\t" SFD_CLAMP_STORE \
     : [in] "+&r"(in), [out] "+&r"(out), [v] "=&r"(v) \
     : [c2] "f"(C2), [c6] "f"(C6), [scale] "f"(0.125f), \
       [pos] "f"(0.5f), [bias] "r"(bias), \
       [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) \
     : SFD_IDCT_CLOBBERS, "fpul", "t"
 
-void kosdec_sfd_private_idct_put(const float *coeff, uint8_t *dst, unsigned stride, int bias) {
-    shz_mat4x4_t saved;
-    float transposed[64];
-    shz_xmtrx_store_4x4(&saved);
-    shz_xmtrx_load_4x4(&odd_basis);
+static void idct_put(float *transposed, const float *coeff, uint8_t *dst, unsigned stride, int bias) {
     idct_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
@@ -229,14 +235,9 @@ void kosdec_sfd_private_idct_put(const float *coeff, uint8_t *dst, unsigned stri
         __asm__ volatile(SFD_IDCT_ROW
             SFD_PUT_OUTPUT);
     }
-    shz_xmtrx_load_4x4(&saved);
 }
 
-void kosdec_sfd_private_idct_put_low(const float *coeff, uint8_t *dst, unsigned stride, int bias) {
-    shz_mat4x4_t saved;
-    float transposed[32];
-    shz_xmtrx_store_4x4(&saved);
-    shz_xmtrx_load_4x4(&odd_basis);
+static void idct_put_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride, int bias) {
     idct_low_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
@@ -245,12 +246,16 @@ void kosdec_sfd_private_idct_put_low(const float *coeff, uint8_t *dst, unsigned 
         __asm__ volatile(SFD_IDCT_LOW
             SFD_PUT_OUTPUT);
     }
-    shz_xmtrx_load_4x4(&saved);
 }
 #undef SFD_PUT_OUTPUT
-#undef SFD_PUT_COLUMN
+#undef SFD_PUT_NEXT
+#undef SFD_CLAMP_STORE
+#undef SFD_ROUND
 #undef SFD_ADD_OUTPUT
-#undef SFD_ADD_COLUMN
+#undef SFD_SIGNED_ROUND
+#undef SFD_READ_PIXEL
+#undef SFD_ADD_PIXEL
+#undef SFD_ADD_NEXT
 #undef SFD_STORE_COLUMN
 #undef SFD_STORE_ROW
 #undef SFD_IDCT_CLOBBERS
@@ -298,6 +303,44 @@ SHZ_FORCE_INLINE int idct_batch(const float *coeff, void *residual,
     }
     shz_xmtrx_load_4x4(&saved);
     return 0;
+}
+
+void kosdec_sfd_private_idct_render(const float *coeff,
+    const struct sfd_idct_target *targets, unsigned count, bool intra,
+    float *scratch) {
+#ifdef __sh__
+    /* The parser has already validated the entire macroblock. Only
+       leaf kernels run with the transform basis installed. */
+    shz_mat4x4_t saved;
+    shz_xmtrx_store_4x4(&saved);
+    shz_xmtrx_load_4x4(&odd_basis);
+    for(unsigned i = 0; i < count; ++i, coeff += 64) {
+        const struct sfd_idct_target *t = &targets[i];
+        if(intra) {
+            if(t->low) idct_put_low(scratch, coeff, t->dst, t->stride, t->bias);
+            else idct_put(scratch, coeff, t->dst, t->stride, t->bias);
+        }
+        else {
+            if(t->low) idct_add_low(scratch, coeff, t->dst, t->stride);
+            else idct_add(scratch, coeff, t->dst, t->stride);
+        }
+    }
+    shz_xmtrx_load_4x4(&saved);
+#else
+    (void)scratch;
+    int16_t residual[6 * 64];
+    idct_batch(coeff, residual, count, 0);
+    for(unsigned i = 0; i < count; ++i) {
+        const struct sfd_idct_target *t = &targets[i];
+        for(unsigned y = 0; y < 8; ++y) {
+            uint8_t *out = t->dst + y * t->stride;
+            for(unsigned x = 0; x < 8; ++x) {
+                int v = residual[i*64 + 8*y+x] + (intra ? -t->bias : out[x]);
+                out[x] = v < 0 ? 0 : v > 255 ? 255 : v;
+            }
+        }
+    }
+#endif
 }
 
 int kosdec_sfd_private_idct_batch(const float *coeff, int16_t *residual, size_t count) {

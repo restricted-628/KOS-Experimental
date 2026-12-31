@@ -847,7 +847,8 @@ static void composed_title(const uint8_t *movie, size_t len, size_t frames) {
     const struct kosdec_sfd_playback_config config = {
         .title = {
             .video_coded_bytes = 32768, .input_queue_bytes = 977, .picture_slots = PICTURES,
-            .surface_points = split ? 4 : 0, .expose_audio = true, .external_decoder = split
+            .surface_points = split ? 4 : 0, .expose_audio = true, .external_decoder = split,
+            .split_decoder = split
         },
         .audio_coded_bytes = 83, .pcm_frames = PCM_FRAMES, .ring_frames = RING,
         .cadence = KOSDEC_SFD_VSYNC_VGA
@@ -864,6 +865,12 @@ static void composed_title(const uint8_t *movie, size_t len, size_t frames) {
 
     struct kosdec_sfd_playback_config invalid = config;
     struct kosdec_sfd_workspace_requirements rejected = {.bytes = 97};
+    if(split) {
+        assert(work.decoder_bytes == kosdec_sfd_mpeg_stream_state_size());
+        invalid.title.external_decoder = false;
+        assert(!kosdec_sfd_playback_measure(&invalid, &rejected) && rejected.bytes == 97);
+        invalid = config;
+    }
     invalid.ring_frames = RING + 1;
     assert(!kosdec_sfd_playback_measure(&invalid, &rejected) && rejected.bytes == 97);
     invalid = config;
@@ -871,7 +878,7 @@ static void composed_title(const uint8_t *movie, size_t len, size_t frames) {
     assert(!kosdec_sfd_playback_measure(&invalid, &rejected) && rejected.bytes == 97);
     size_t reserved = work.bytes > work.decoder_bytes ? work.bytes : work.decoder_bytes;
     struct kosdec_sfd_title_storage area = {
-        .memory = storage(reserved), .bytes = work.bytes - 1,
+        .memory = aligned_alloc(work.alignment, reserved), .bytes = work.bytes - 1,
         .decoder_memory = split ? storage(work.decoder_bytes) : NULL, .decoder_bytes = work.decoder_bytes
     };
     struct kosdec_sfd_playback_parts parts = {0};
@@ -1519,15 +1526,21 @@ static void managed_linked(char **paths, size_t lookahead, unsigned records) {
         reference(coded, coded_bytes, expected + FRAMES + (i - 1) * TAIL, TAIL, 1);
     free(coded);
 
+    /* Exercise two decoder resets while the external state is borrowed. */
+    const bool split = records == 3;
     const struct kosdec_sfd_playback_config config = {
         .title = {.video_coded_bytes = 32768, .input_queue_bytes = lookahead,
-            .picture_slots = PICTURES, .expose_audio = true},
+            .picture_slots = PICTURES, .expose_audio = true,
+            .external_decoder = split, .split_decoder = split},
         .audio_coded_bytes = 83, .pcm_frames = PCM_FRAMES, .ring_frames = RING,
         .cadence = KOSDEC_SFD_VSYNC_VGA
     };
     struct kosdec_sfd_workspace_requirements work;
     assert(kosdec_sfd_playback_measure(&config, &work));
-    struct kosdec_sfd_title_storage area = {.memory = storage(work.bytes), .bytes = work.bytes};
+    struct kosdec_sfd_title_storage area = {
+        .memory = aligned_alloc(work.alignment, work.bytes), .bytes = work.bytes,
+        .decoder_memory = split ? storage(work.decoder_bytes) : NULL, .decoder_bytes = work.decoder_bytes
+    };
     for(unsigned mismatch = 0; mismatch < 2; ++mismatch) {
         if(mismatch)
             memcpy(c0 + 8, "\0\0\xbb\x80", 4); /* Second record at 48 kHz. */
@@ -1619,6 +1632,7 @@ static void managed_linked(char **paths, size_t lookahead, unsigned records) {
         assert(!kosdec_sfd_playback_destroy(&p, 10));
         assert(kosdec_adx_joint_close(&joint) == KOSDEC_ADX_JOINT_OK);
     }
+    free(area.decoder_memory);
     free(area.memory);
     free(expected);
     free(joined);

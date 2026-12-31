@@ -4,6 +4,10 @@
 #include <kosdec/sfd.h>
 #include <kosdec/sfd_mpeg.h>
 
+#ifdef MEDIA_MPEG_NUMERIC_TEST
+bool sfd_test_intra_values(void);
+#endif
+
 /* Borrowed only during a synchronous pull. Never reenter the video owner. */
 struct sfd_checkpoint {
     void (*run)(void *);

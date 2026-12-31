@@ -9,7 +9,22 @@
 #include <malloc.h>
 #include <stdalign.h>
 #include <string.h>
+#ifndef SFD_OIX
+#define SFD_OIX 0
+#endif
+_Static_assert(SFD_OIX == 0 || SFD_OIX == 1, "SFD_OIX must be 0 or 1");
+#if SFD_OIX
+#ifndef SFD_SINGLE_MOVIE
+#error "The OIX decoder workspace requires a single movie"
+#endif
+#include "oix_workspace.h"
+static struct mapped_workspace decoder;
+#else
+#if defined(SFD_OIX_PAGE_KIB) && SFD_OIX_PAGE_KIB != 4
+#error "Large AMX3 decoder pages require SFD_OIX=1"
+#endif
 KOS_INIT_FLAGS(INIT_DEFAULT);
+#endif
 
 #define CHECK(x) do { if(!(x)) { printf("QUEUE FAIL line %d errno=%d\n", __LINE__, errno); \
     for(;;) thd_sleep(500); } } while(0)
@@ -24,12 +39,21 @@ enum { STRESS = 1, MOVIE_COUNT = 2 };
 #define SFD_VBLANK_LEAD 0
 #endif
 
+/* Decoded frames on the media side, separate from the three upload slots. */
+#ifndef SFD_PICTURE_SLOTS
+#define SFD_PICTURE_SLOTS 5
+#endif
+_Static_assert(SFD_PICTURE_SLOTS > 0, "A movie needs at least one picture slot");
+
 #if defined(SFD_640X448)
 enum { MAIN_WIDTH = 640, MAIN_HEIGHT = 448, TEX_HEIGHT = 512, STEP = 3000,
        PROFILE = KOSDEC_SFD_PICTURE_640X448 };
 #elif defined(SFD_640X480)
 enum { MAIN_WIDTH = 640, MAIN_HEIGHT = 480, TEX_HEIGHT = 512, STEP = 3000,
        PROFILE = KOSDEC_SFD_PICTURE_640X480 };
+#elif defined(SFD_480X336)
+enum { MAIN_WIDTH = 480, MAIN_HEIGHT = 336, TEX_HEIGHT = 512, STEP = 3000,
+       PROFILE = KOSDEC_SFD_PICTURE_480X336 };
 #elif defined(SFD_QVGA)
 enum { MAIN_WIDTH = 320, MAIN_HEIGHT = 240, TEX_HEIGHT = 256, STEP = 3000,
        PROFILE = KOSDEC_SFD_PICTURE_320X240 };
@@ -37,6 +61,9 @@ enum { MAIN_WIDTH = 320, MAIN_HEIGHT = 240, TEX_HEIGHT = 256, STEP = 3000,
 enum { MAIN_WIDTH = 480, MAIN_HEIGHT = 336, TEX_HEIGHT = 512, STEP = 3003,
        PROFILE = KOSDEC_SFD_PICTURE_480X336 };
 #endif
+
+/* The 30 Hz 480×336 profile preserves the aspect of a 640×448 source. */
+enum { SCALED_448 = MAIN_HEIGHT == 336 && STEP == 3000 };
 
 struct movie {
     struct kosdec_sfd_playback_parts parts;
@@ -53,7 +80,6 @@ struct movie {
 static struct movie movies[2];
 static struct kosdec_sfd_system system_state;
 static alignas(32) unsigned char staging[32768];
-static alignas(32) uint8_t pixels[MAIN_WIDTH * MAIN_HEIGHT * 3 / 2];
 static unsigned phase;
 static uint64_t held_at, held_until;
 static bool controlled;
@@ -70,7 +96,11 @@ static void prepare(struct movie *m, bool inset) {
     vid_mode_t mode;
     CHECK(!vid_get_mode(&mode));
     const struct kosdec_sfd_playback_config config = {
-        .title = {.video_coded_bytes = 98304, .picture_slots = 5, .expose_audio = true,
+        .title = {.video_coded_bytes = 98304, .picture_slots = inset ? 5 : SFD_PICTURE_SLOTS,
+            .expose_audio = true, .external_decoder = SFD_OIX,
+#if SFD_OIX
+            .split_decoder = workspace_split(),
+#endif
             .input_queue_bytes = inset ? 0 : 65536,
             .profile = inset ? KOSDEC_SFD_PICTURE_160X128 : PROFILE},
         .audio_coded_bytes = inset ? 2048 : 65536,
@@ -81,19 +111,31 @@ static void prepare(struct movie *m, bool inset) {
     };
     struct kosdec_sfd_workspace_requirements work;
     CHECK(kosdec_sfd_playback_measure(&config, &work));
-    m->area.memory = memalign(32, work.bytes);
+#if SFD_OIX
+    /* AMX4 keeps YUV pictures in P1. The packed queue always stays in P1
+       and is the sole source of PVR upload requests. */
+    CHECK(!workspace_acquire(&decoder, work.decoder_bytes, work.decoder_alignment));
+    m->area.decoder_memory = decoder.view;
+    m->area.decoder_bytes = decoder.bytes;
+#endif
+    m->area.memory = memalign(work.alignment, work.bytes);
     m->area.bytes = work.bytes;
     CHECK(kosdec_sfd_playback_workspace_init(&m->area, &config, NULL, &m->parts));
     size_t bytes = kosdec_sfd_queue_bytes(config.title.profile);
+    if(!inset)
+        printf("QUEUE picture slots=%zu playback bytes=%zu queue bytes=%zu\n",
+               config.title.picture_slots, work.bytes, bytes);
     m->queue = kosdec_sfd_queue_init(memalign(32, bytes), bytes, config.title.profile,
                                      &system_state, &m->parts);
-    /* At 32 kHz the native 448-line movie can prepare up to 150 ms
+    if(!inset)
+        CHECK(!kosdec_sfd_queue_pack_yuv420(m->queue));
+    /* At 32 kHz the 448-line presentation can prepare up to 150 ms
        ahead through the existing three slots. Other profiles keep 50 ms.
        The audio deadline still gates the actual display at VBlank. */
     m->paced = !inset && !STRESS && STEP == 3000 && !SFD_VBLANK_LEAD &&
         config.cadence != KOSDEC_SFD_VSYNC_PAL;
     if(m->paced)
-        CHECK(!kosdec_sfd_queue_prerender(m->queue, 3, MAIN_HEIGHT == 448 ? 4800 : 1600));
+        CHECK(!kosdec_sfd_queue_prerender(m->queue, 3, MAIN_HEIGHT == 448 || SCALED_448 ? 4800 : 1600));
     else
         CHECK(!kosdec_sfd_queue_configure(m->queue, 3, inset ? 0 : SFD_VBLANK_LEAD));
     if(inset) {
@@ -129,7 +171,8 @@ static void prepare(struct movie *m, bool inset) {
     pvr_poly_cxt_t c;
     pvr_poly_cxt_txr(&c, inset ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY,
         PVR_TXRFMT_YUV422 | PVR_TXRFMT_NONTWIDDLED | (inset ? 0 : PVR_TXRFMT_X32_STRIDE),
-        m->tex_width, m->tex_height, m->surface.vram, PVR_FILTER_NONE);
+        m->tex_width, m->tex_height, m->surface.vram,
+        SCALED_448 && !inset ? PVR_FILTER_BILINEAR : PVR_FILTER_NONE);
     c.gen.culling = PVR_CULLING_NONE;
     pvr_poly_compile(&m->header, &c);
 }
@@ -194,8 +237,9 @@ static int visit(void *context, bool field) {
 }
 
 static void draw(struct movie *m, bool inset) {
-    /* Center native 640-wide pictures. Scale smaller profiles to the screen. */
-    const float main_height = MAIN_WIDTH == 640 ? MAIN_HEIGHT : 480;
+    const float main_height = SCALED_448 ? 448 : MAIN_WIDTH == 640 ? MAIN_HEIGHT : 480;
+    /* Keep bilinear samples inside the exact allocation. */
+    const float edge = SCALED_448 && !inset ? 0.5f : 0.0f;
     float x = inset ? 450 : 0, y = inset ? 24 : (480 - main_height) * 0.5f;
     float w = inset ? 160 : 640, h = inset ? 128 : main_height;
     pvr_vertex_t vertices[4] __attribute__((aligned(32))) = {0};
@@ -204,8 +248,8 @@ static void draw(struct movie *m, bool inset) {
         vertices[i].x = x + ((i & 1) ? w : 0);
         vertices[i].y = y + ((i & 2) ? h : 0);
         vertices[i].z = inset ? 2.0f : 1.0f;
-        vertices[i].u = (i & 1) ? (float)m->width / m->tex_width : 0;
-        vertices[i].v = (i & 2) ? (float)m->height / m->tex_height : 0;
+        vertices[i].u = ((i & 1) ? m->width - edge : edge) / m->tex_width;
+        vertices[i].v = ((i & 2) ? m->height - edge : edge) / m->tex_height;
         vertices[i].argb = inset ? 0xb0ffffffu : 0xffffffffu;
     }
     CHECK(!pvr_list_begin(inset ? PVR_LIST_TR_POLY : PVR_LIST_OP_POLY));
@@ -285,6 +329,16 @@ static void displayed(void) {
 }
 
 int main(void) {
+#if SFD_OIX
+    printf("QUEUE OIX admission=%d CCR=%08lx MMUCR=%08lx MCR=%08lx BCR1=%08lx\n", oix_admission,
+           (unsigned long)*(volatile uint32_t *)0xff00001c,
+           (unsigned long)*(volatile uint32_t *)0xff000010,
+           (unsigned long)startup_mcr, (unsigned long)startup_bcr1);
+    if(oix_admission != 1) {
+        puts("QUEUE FAIL OIX requires a supported memory profile and exclusive startup");
+        return 1;
+    }
+#endif
     CHECK(!vid_init_checked(DM_640x480, PM_RGB565) && !pvr_init_defaults());
     pvr_set_bg_color(0, 0, 0);
     CHECK(!snd_stream_init_ex(2, 40960));
@@ -329,12 +383,22 @@ int main(void) {
                 if(m->paced)
                     CHECK(!kosdec_sfd_picture_gate(&pic, 384, &next));
             }
-            CHECK(!kosdec_sfd_picture_yuv420(&pic, pixels, m->pitch, m->height, sizeof(pixels)));
-            CHECK(!kosdec_sfd_queue_release(&pic));
+            const void *pixels;
+            if(i) {
+                /* The linear inset needs padding to a 256-pixel pitch. */
+                static alignas(32) uint8_t inset[256 * 128 * 3 / 2];
+                CHECK(!kosdec_sfd_picture_yuv420(&pic, inset, m->pitch, m->height, sizeof(inset)));
+                pixels = inset;
+                CHECK(!kosdec_sfd_queue_release(&pic));
+            } else {
+                size_t bytes;
+                CHECK(!kosdec_sfd_picture_yuv420_view(&pic, &pixels, &bytes));
+                CHECK(bytes == m->packed);
+            }
             pvr_txr_request_t *request;
             pvr_txr_request_status_t done;
-            /* Pack while the previous scene is in flight. Only VRAM reuse
-               needs render completion. Let DMA run across the display wait. */
+            /* Only VRAM reuse needs render completion. Let DMA run across
+               the display wait with the main picture still on loan. */
             if(pending.id)
                 CHECK(!pvr_render_ticket_wait(&pending, PVR_RENDER_STAGE_COMPLETE, 2000));
             CHECK(!pvr_txr_surface_yuv_upload_async(&m->surface, PVR_TXR_YUV420,
@@ -343,6 +407,8 @@ int main(void) {
             CHECK(!pvr_txr_request_wait(request, 2000, &done));
             CHECK(done.completed_macroblocks == m->pitch * m->height / 256);
             CHECK(!pvr_txr_request_destroy(request));
+            if(!i)
+                CHECK(!kosdec_sfd_queue_release(&pic));
             ++m->uploads;
             changed = true;
         }
@@ -412,7 +478,14 @@ int main(void) {
         pvr_txr_surface_release(&m->surface);
     }
     CHECK(!kosdec_sfd_system_finish(&system_state));
+#if SFD_OIX
+    CHECK(!workspace_release(&decoder));
+#endif
     CHECK(!audio.starved_frames);
     puts("QUEUE PASS");
+#if SFD_OIX
+    return 0; /* Restore the original cache mode during late shutdown. */
+#else
     for(;;) thd_sleep(500);
+#endif
 }

@@ -28,10 +28,10 @@ static const struct {
 #ifndef MEDIA_OIX
 #define MEDIA_OIX 1
 #endif
-KOS_INIT_FLAGS(INIT_DEFAULT);
-
 #if MEDIA_OIX
 #include "oix_workspace.h"
+#else
+KOS_INIT_FLAGS(INIT_DEFAULT);
 #endif
 
 struct presentation {
@@ -173,9 +173,13 @@ int main(void) {
     struct kosdec_sfd_mpeg_stats stats;
 #if MEDIA_OIX
     struct mapped_workspace workspace = {0};
-    if(workspace_acquire(&workspace, kosdec_sfd_mpeg_movie_workspace_size(),
+    const bool split = workspace_split();
+    const size_t needed = split ? kosdec_sfd_mpeg_movie_state_size() : kosdec_sfd_mpeg_movie_workspace_size();
+    const size_t picture_bytes = split ? kosdec_sfd_mpeg_movie_pictures_size() : 0;
+    void *pictures = split ? malloc(picture_bytes) : NULL;
+    if((split && !pictures) || workspace_acquire(&workspace, needed,
             kosdec_sfd_mpeg_movie_workspace_alignment())) {
-        printf("KOSDEC_SFD_FAIL OIX workspace\n"); free(video); return 1;
+        printf("KOSDEC_SFD_FAIL OIX workspace\n"); free(pictures); free(video); return 1;
     }
 #endif
     unsigned passes = 1;
@@ -192,8 +196,12 @@ int main(void) {
 #endif
         p.decode_resume = timer_us_gettime64();
 #if MEDIA_OIX
-        result = kosdec_sfd_mpeg_decode_movie_workspace(video, video_bytes, 360,
-            workspace.view, workspace.bytes, NULL, present, &p, &stats);
+        if(split)
+            result = kosdec_sfd_mpeg_decode_movie_split(video, video_bytes, 360,
+                workspace.view, workspace.bytes, pictures, picture_bytes, NULL, present, &p, &stats);
+        else
+            result = kosdec_sfd_mpeg_decode_movie_workspace(video, video_bytes, 360,
+                workspace.view, workspace.bytes, NULL, present, &p, &stats);
 #else
         result = kosdec_sfd_mpeg_decode_movie(video, video_bytes, 360, NULL, present, &p, &stats);
 #endif
@@ -211,6 +219,7 @@ int main(void) {
     if(complete != passes && result == KOSDEC_SFD_MPEG_OK)
         result = KOSDEC_SFD_MPEG_INVALID;
 #if MEDIA_OIX
+    free(pictures);
     int retired = workspace_release(&workspace);
     printf("KOSDEC_SFD_OIX retired=%d table=%p ASID=%lu CCR=%08lx (restore at late shutdown)\n",
            retired, (void *)mmu_cxt_current, (unsigned long)(*(volatile uint32_t *)0xff000000 & 255),

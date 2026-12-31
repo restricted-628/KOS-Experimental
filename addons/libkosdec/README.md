@@ -253,13 +253,67 @@ python3 -B libSFD/tests/queue_fixture.py "$PWD/.build/qvga" --qvga --seconds 60 
     --video-kbps 1200 --max-video-kbps 1400 --vbv-kib 24
 ```
 
+For a 640×448 source with busy motion, try encoding at 480×336 and
+30 fps. At a fixed bitrate, this gives the encoder about 78% more bits
+per pixel. The player uses a 315 KiB strided texture and bilinear filtering
+to scale back to 640×448, centered on a 640×480 screen. The 30 fps build
+expects a 3,000-tick picture interval. Boot `.build/media-480x336.elf`
+with `scaled336/wide.sfd` at the disc root.
+
+```sh
+gmake media-480x336 BUILD="$PWD/.build"
+python3 -B libSFD/tests/queue_fixture.py "$PWD/.build/scaled336" --480x336 --seconds 6 \
+    --video-kbps 2100 --max-video-kbps 2250 --vbv-kib 40
+```
+
+Compare decoded frames against the original around motion and transitions.
+A movie can meet every display deadline while losing detail during encoding.
+Measure peak bitrate, skipped and replaced pictures, flip lag and audio
+starvation on the intended player before selecting a preset.
+
+For short bursts of detail, try giving the decoder room to prepare more
+pictures before the burst. For example, add `SFD_PICTURE_SLOTS=12` to
+the `gmake media-480x336` command. The default is five. Each additional
+480×336 slot costs 241,920 bytes plus metadata in main RAM. The example
+prints the measured playback and queue sizes at startup. The three upload
+slots, the audio deadlines, the inset and VRAM use stay the same.
+
+The single-movie examples also offer a standalone OIX build. For example,
+`gmake media-480x336 SFD_OIX=1 BUILD="$PWD/.build"` writes
+`.build/media-480x336-oix.elf`. Use the same disc files as the ordinary
+build. On AMX4 the alternate cache index covers the decoder state in an
+8 KiB-aligned allocation. The three YUV pictures stay in ordinary playback
+memory along with the coded input. The MMU stays off. Count the
+rounded decoder allocation printed at startup separately from playback
+and upload memory. OIX changes cache placement, leaving the encoded
+picture and the PVR sampling settings unchanged.
+
+Use the ordinary build for a game with its own MMU or cache policy,
+the two-movie stress example, or an emulator boot that reports zero
+memory-controller registers. The OIX build requires exclusive startup
+and a supported memory profile. It reports the admission result and
+registers before starting the video and refuses unsupported layouts.
+
+For AMX3, compare the default 4 KiB pages with resident 64 KiB or 1 MiB
+pages using the same movie. Set `SFD_OIX_PAGE_KIB=64` or
+`SFD_OIX_PAGE_KIB=1024` alongside `SFD_OIX=1`. The resulting ELF names
+end in `-oix-64k.elf` and `-oix-1024k.elf`. Use the startup log for the
+actual mapping count and rounded allocation. AMX2 and AMX4 use the direct alias
+and leave translation disabled regardless of this setting.
+
+Compare the same movie with both settings. Extra slots help only when the
+decoder has time to fill them. If it falls behind for a long stretch,
+reduce the sustained video bitrate or the picture size. Inspect both sides
+of scene changes, especially if keyframes repeatedly lose detail.
+
 For native 640×448 at 30 fps, boot `.build/media-640x448.elf` with
 `native448/wide.sfd` at the disc root. The player centers the picture on
 640×480 with 16 black lines above and below. The single strided texture
-uses 560 KiB of VRAM and takes 420 KiB of YUV420 input per frame. At
-32 kHz the [player](libSFD/examples/video/queue.c) can prepare pictures
-up to 150 ms ahead in its three slots. Each flip waits for its audio
-timestamp at VBlank.
+uses 560 KiB of VRAM and takes 420 KiB of YUV420 input per frame. The
+media thread packs that input directly into a queue slot. The renderer
+keeps the slot on loan through upload completion. At 32 kHz the
+[player](libSFD/examples/video/queue.c) can prepare pictures up to 150 ms
+ahead in its three slots. Each flip waits for its audio timestamp at VBlank.
 
 ```sh
 gmake media-640x448 BUILD="$PWD/.build"
@@ -292,11 +346,11 @@ contiguous ISO9660 extent. The example requires the retained audio backend
 and PVR YUV420 conversion. It changes gain and pan, switches languages
 twice and overlaps the next upload with the previous display wait.
 All sizes use an ordered three-slot queue. On a 60 Hz display the single
-30 fps examples prepare scenes up to 50 ms ahead at 32 kHz. The
-PVR holds the flip until the sampled audio clock reaches the picture
-deadline. It prefers two fields per picture and allows one-field
-catch-up at 12 ms of lag. The 480×336 single and stress builds keep
-ordinary queue timing.
+30 fps examples prepare scenes up to 50 ms ahead at 32 kHz, or 150 ms
+for both builds that display at 640×448. The PVR holds the flip until
+the sampled audio clock reaches the picture deadline. It prefers two fields
+per picture and allows one-field catch-up at 12 ms of lag. The 30000/1001
+fps single and stress builds keep ordinary queue timing.
 
 For the stress test, boot `.build/media-queue.elf` with both `wide.sfd`
 and `small.sfd`. It also pauses the main movie and stalls the renderer

@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-KOS_INIT_FLAGS(INIT_DEFAULT);
 #include "oix_workspace.h"
 
 enum { WIDTH = 320, HEIGHT = 240, TEX_W = 512, TEX_H = 256,
@@ -236,7 +235,7 @@ int main(void) {
     const struct kosdec_sfd_playback_config config = {
         .title = {
             .video_coded_bytes = 32768, .input_queue_bytes = 32768, .picture_slots = PICTURES,
-            .expose_audio = true, .external_decoder = true
+            .expose_audio = true, .external_decoder = true, .split_decoder = workspace_split()
         },
         .audio_coded_bytes = 4096, .pcm_frames = PCM_FRAMES, .ring_frames = RING_FRAMES,
         .cadence = mode.cadence
