@@ -65,3 +65,21 @@ tm2x-sanitize:
 
 clean:
 	rm -rf $(BUILD)
+
+# Self-contained host directory, with FFmpeg selected separately at run time.
+.PHONY: kosenc kosenc-test
+KOSENC_DIR = $(abspath $(BUILD))/KOSenc
+kosenc: all tm2x-tools
+	$(MAKE) -C ../libAFS host BUILD="$(abspath $(BUILD))/enc-afs"
+	$(MAKE) -C ../libACX host BUILD="$(abspath $(BUILD))/enc-acx"
+	$(MAKE) -C ../libKVX host BUILD="$(abspath $(BUILD))/enc-kvx"
+	mkdir -p "$(KOSENC_DIR)"
+	cp $(BUILD)/enc-afs/host/afs $(BUILD)/enc-acx/host/acx $(BUILD)/enc-kvx/kvxenc $(BUILD)/enc-kvx/kvxcheck \
+	    $(BUILD)/dk4enc $(BUILD)/tm2xenc $(BUILD)/sanenc $(BUILD)/mp2import $(BUILD)/adxcheck sfdmux.py "$(KOSENC_DIR)/"
+	cp kosenc.py "$(KOSENC_DIR)/kosenc"
+	chmod +x "$(KOSENC_DIR)/kosenc"
+kosenc-test: kosenc
+	$(MAKE) -C ../libDuck example BUILD="$(abspath $(BUILD))/enc-duck"
+	$(MAKE) -C ../libTM2X example BUILD="$(abspath $(BUILD))/enc-tm2x"
+	$(HOST_CC) $(HOST_CFLAGS) $(STRICT) -I../libAHX/include ../libAHX/tests/parser.c ../libAHX/src/parser.c -o "$(BUILD)/enc-ahx-parser"
+	python3 -B test_kosenc.py "$(KOSENC_DIR)/kosenc"

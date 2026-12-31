@@ -1,5 +1,7 @@
 # Host tools
 
+Build [KOSenc](KOSenc.md) for a single command covering all KOSdec libraries.
+
 ## Author a resident SAN animation
 
 Build with `gmake`. Provide frames in display order as equal-sized PNG or

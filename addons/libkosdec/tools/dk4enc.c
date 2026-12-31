@@ -78,9 +78,63 @@ static void encode(int ch) {
     data[4 * ch + 2] = trellis[0][j].c.index;
 }
 
+/* DK3 codes two full-rate mid samples around one half-rate side update.
+   Match the decoder's interpolated side and narrowing instead of clipping
+   the mid/side predictors as DK4 does. */
+static unsigned nearest(channel_t *ch, int left, int right, int side) {
+    long long best = -1;
+    unsigned code = 0;
+    channel_t winner = *ch;
+    for(unsigned i = 0; i < 16; ++i) {
+        channel_t next = *ch;
+        int value = ch->sample + delta(&next, i);
+        if(value < -32768 || value > 32767)
+            continue;
+        int l = (int16_t)(value + side) - left;
+        int r = (int16_t)(value - side) - right;
+        long long cost = (long long)l*l + (long long)r*r;
+        if(best < 0 || cost < best) {
+            best = cost;
+            code = i;
+            next.sample = (int16_t)value;
+            winner = next;
+        }
+    }
+    *ch = winner;
+    return code;
+}
+
+static void encode_dk3(void) {
+    channel_t mid = {(pcm[0] + pcm[1]) / 2, 0};
+    channel_t side = {(pcm[0] - pcm[1]) / 2, 0};
+    data[2] = 48000 & 255;
+    data[3] = 48000 >> 8;
+    data[10] = (uint8_t)mid.sample;
+    data[11] = (uint16_t)mid.sample >> 8;
+    data[12] = (uint8_t)side.sample;
+    data[13] = (uint16_t)side.sample >> 8;
+    for(int i = 0, nibble = 0; i < 2*N; i += 4) {
+        int previous = side.sample;
+        int target = (pcm[i+2] - pcm[i+3]) / 2;
+        unsigned d = nearest(&side, target, target, 0);
+        int interpolated = (previous + side.sample) >> 1;
+        unsigned a = nearest(&mid, pcm[i], pcm[i+1], interpolated);
+        unsigned b = nearest(&mid, pcm[i+2], pcm[i+3], side.sample);
+        unsigned codes = a | (d << 4) | (b << 8);
+        for(int k = 0; k < 3; ++k, ++nibble, codes >>= 4)
+            data[16 + nibble / 2] |= (codes & 15) << (4 * (nibble & 1));
+    }
+}
+
 int main(int argc, char **argv) {
+    int dk3 = argc == 4 && !strcmp(argv[1], "--dk3");
+    if(dk3) {
+        ++argv;
+        --argc;
+    }
+    size_t block_bytes = dk3 ? 16 + N*3/4 : sizeof(data);
     if(argc != 3) {
-        fprintf(stderr, "usage: dk4enc stereo.s16le output.dk4\n");
+        fprintf(stderr, "usage: dk4enc [--dk3] stereo.s16le output\n");
         return 1;
     }
     FILE *in = fopen(argv[1], "rb");
@@ -105,9 +159,13 @@ int main(int argc, char **argv) {
             pcm[i] = (int16_t)(sample >= 32768 ? sample - 65536 : sample);
         }
         memset(data, 0, sizeof(data));
-        encode(0);
-        encode(1);
-        if(fwrite(data, 1, sizeof(data), out) != sizeof(data))
+        if(dk3)
+            encode_dk3();
+        else {
+            encode(0);
+            encode(1);
+        }
+        if(fwrite(data, 1, block_bytes, out) != block_bytes)
             break;
         ++blocks;
     }
@@ -117,11 +175,11 @@ int main(int argc, char **argv) {
     if(out && fclose(out))
         failed = 1;
     if(failed) {
-        fprintf(stderr, "DK4: expected whole 1600-frame stereo blocks and writable output\n");
+        fprintf(stderr, "Duck: expected whole 1600-frame stereo blocks and writable output\n");
         if(out)
             remove(argv[2]);
         return 1;
     }
-    printf("%zu DK4 blocks\n", blocks);
+    printf("%zu DK%d blocks\n", blocks, dk3 ? 3 : 4);
     return 0;
 }

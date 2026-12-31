@@ -1,5 +1,7 @@
 # KOSdec
 
+See [KOSenc](tools/KOSenc.md) to author audio, movies, animations and archives on the host.
+
 KOSdec groups independently linkable Dreamcast media components:
 
 - [libADX](libADX/README.md): ADX codec and Dreamcast middleware for KOS Experimental.

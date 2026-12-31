@@ -86,3 +86,7 @@ media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 m
 	    -DSFD_PICTURE_SLOTS=$(SFD_PICTURE_SLOTS) -O2 -std=gnu17 -Wall -Wextra -Werror -IlibADX/include -IlibSFD/include \
 	    libSFD/examples/video/queue.c "$(media_root)/sfd/sh4/libSFD.a" \
 	    "$(media_root)/adx/sh4/libADX.a" -o "$(media_root)/$@$(oix_suffix).elf"
+
+.PHONY: kosenc kosenc-test
+kosenc kosenc-test:
+	$(MAKE) -C tools $@
