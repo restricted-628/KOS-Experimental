@@ -26,8 +26,33 @@ Installation is optional. The default prefix is ~/.local. The command in bin lin
 the private helpers in libexec/KOSenc. DESTDIR supports staged packaging. FFmpeg stays
 external. For a custom BUILD directory, run BUILD/KOSenc/kosenc directly.
 The older `gmake kosenc` and `gmake kosenc-test` targets in addons/libKOSdec
-still build tools/.build/KOSenc. On case-sensitive hosts change old paths from
-`addons/libkosdec` to `addons/libKOSdec`. Public include and link names are unchanged.
+still build tools/.build/KOSenc.
+
+## Updating an older checkout
+
+Update external build scripts from `addons/libkosdec` to `addons/libKOSdec`.
+Public include and link names are unchanged. Rebuild the affected projects so
+their generated dependency files use the new path.
+
+On a case-insensitive volume, ignored build files can leave the directory
+displayed in lowercase after a successful Git update. If this happens, stop
+builds and run the following from the repository root after updating. It moves
+the directory twice to preserve local files. It skips separate directories on
+case-sensitive volumes.
+
+~~~sh
+(
+    cd addons || exit 1
+    if [ -d libkosdec ] && [ ! -L libkosdec ] && [ ! -L libKOSdec ] &&
+       [ libkosdec -ef libKOSdec ] && [ -f libKOSdec/KOSenc/Makefile ]; then
+        tmp=$(mktemp -d .kosdec-rename.XXXXXX) || exit 1
+        mv libkosdec "$tmp/media" && mv "$tmp/media" libKOSdec && rmdir "$tmp"
+    fi
+)
+~~~
+
+If both names exist as distinct directories, inspect the older one for local
+changes before moving any files. Use the capitalized directory for new builds.
 
 ## Examples
 
