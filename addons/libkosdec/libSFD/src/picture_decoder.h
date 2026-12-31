@@ -595,12 +595,21 @@ static inline uint32_t sfd_delta_word(uint32_t a, uint32_t amount, uint32_t inve
     return ((sum ^ (a & high)) | carry | (carry - (carry >> 7))) ^ invert;
 }
 
-static void sfd_add_dc(uint8_t *dst, unsigned stride, int delta) {
-    if(!delta)
+/* For half-integral DC with a +1 mismatch corner, delta is the floor.
+   The (7,7) basis has alternating signs and magnitude strictly between
+   zero and 1/4, so even squares round up and odd squares round down. */
+static inline void sfd_add_dc(uint8_t *dst, unsigned stride, int delta, bool half) {
+    if(!delta && !half)
         return;
-    if((unsigned)(delta + 127) <= 254 && !(((uintptr_t)dst | stride) & 3)) {
+    if((unsigned)(delta + 127) <= 254u - half && !(((uintptr_t)dst | stride) & 3)) {
         uint32_t amount = (uint32_t)(delta < 0 ? -delta : delta) * 0x01010101u;
         uint32_t invert = delta < 0 ? UINT32_MAX : 0;
+        if(half) {
+            const uint8_t even[4] = { 1, 0, 1, 0 };
+            uint32_t step;
+            memcpy(&step, even, 4);
+            amount = delta < 0 ? amount - step : amount + step;
+        }
         for(unsigned row = 0; row < 8; ++row) {
             uint8_t *out = __builtin_assume_aligned(dst + row * stride, 4);
             uint32_t a, b;
@@ -610,13 +619,15 @@ static void sfd_add_dc(uint8_t *dst, unsigned stride, int delta) {
             b = sfd_delta_word(b, amount, invert);
             memcpy(out, &a, 4);
             memcpy(out + 4, &b, 4);
+            if(half)
+                amount = (amount << 8) | (amount >> 24);
         }
         return;
     }
     for(unsigned row = 0; row < 8; ++row) {
         uint8_t *out = dst + row * stride;
         for(unsigned i = 0; i < 8; ++i)
-            out[i] = sfd_sample(out[i] + delta);
+            out[i] = sfd_sample(out[i] + delta + (half && !((row + i) & 1)));
     }
 }
 
@@ -792,8 +803,17 @@ complete:
             media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_LIMIT);
         ++ctx->stats.blocks;
         ++ctx->stats.general_blocks;
+        /* Only the first AC position could have been coded. Keep
+           the ordinary transform for any actual horizontal detail. */
+        if(next == 2 && !intra && coef[1] == 0 && coef[63] == 1) {
+            int dc = (int)coef[0];
+            if((dc & 7) == 4) {
+                sfd_add_dc(dst, stride, (dc - 4) / 8, true);
+                return;
+            }
+        }
         work->target[work->count++] = (struct sfd_idct_target){
-            .dst = dst, .stride = stride, .low = next <= 10,
+            .dst = dst, .stride = stride, .low_span = next <= 10 ? next : 0,
             .bias = !plane && ctx->controls.adjust_y16 ? 16 : 0
         };
         return;
@@ -817,7 +837,7 @@ complete:
         return;
     }
     if(next <= 1) {
-        sfd_add_dc(dst, stride, residual[0]);
+        sfd_add_dc(dst, stride, residual[0], false);
         return;
     }
     for(unsigned row = 0; row < 8; ++row) {

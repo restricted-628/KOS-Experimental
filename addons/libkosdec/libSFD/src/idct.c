@@ -94,8 +94,13 @@ static inline float round_float_residual(float biased) {
     "fmov fr0,fr3\n\t"      SFD_IDCT_FINISH
 
 #define SFD_LOW_STORE(reg) "fmov.s " #reg ",@%[out]\n\tadd #16,%[out]\n\t"
-static inline void idct_low_first(const float *coeff, float *transposed) {
-    for(unsigned y = 0; y < 3; ++y) {
+SHZ_FORCE_INLINE void idct_low_first(const float *coeff, float *transposed, unsigned span) {
+    /* With only the first three zigzag slots (DC, x and y), row
+       zero alone needs a butterfly. Each subsequent row transforms to
+       eight copies of its first coefficient. The mismatch corner
+       is still applied separately during the column pass. */
+    unsigned rows = span <= 3 ? 1 : 3;
+    for(unsigned y = 0; y < rows; ++y) {
         float *out = transposed + y;
         __asm__ volatile(SFD_IDCT_LOW("fldi0 fr7\n\t")
             SFD_LOW_STORE(fr7) SFD_LOW_STORE(fr3) SFD_LOW_STORE(fr2) SFD_LOW_STORE(fr15)
@@ -104,6 +109,14 @@ static inline void idct_low_first(const float *coeff, float *transposed) {
             : [c2] "f"(C2), [c6] "f"(C6)
             : SFD_IDCT_CLOBBERS);
         coeff += 4;
+    }
+    if(rows == 1) {
+        for(unsigned i = 0; i < 8; ++i) {
+            transposed[4*i + 1] = coeff[0];
+            transposed[4*i + 2] = 0;
+            transposed[4*i + 3] = 0;
+        }
+        return;
     }
     /* The fourth row can only have DC. */
     for(unsigned i = 0; i < 8; ++i)
@@ -192,9 +205,10 @@ static const float *sfd_last_row(const float *coeff) {
     return coeff[63] == 0 ? zero : one;
 }
 
-static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride) {
+static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride,
+                         unsigned span) {
     const float *last = sfd_last_row(coeff);
-    idct_low_first(coeff, transposed);
+    idct_low_first(coeff, transposed, span);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
         uint8_t *out = dst + x;
@@ -249,9 +263,10 @@ static void idct_put(float *transposed, const float *coeff, uint8_t *dst, unsign
     }
 }
 
-static void idct_put_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride, int bias) {
+static void idct_put_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride,
+                         int bias, unsigned span) {
     const float *last = sfd_last_row(coeff);
-    idct_low_first(coeff, transposed);
+    idct_low_first(coeff, transposed, span);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
         uint8_t *out = dst + x;
@@ -330,11 +345,11 @@ void kosdec_sfd_private_idct_render(const float *coeff,
     for(unsigned i = 0; i < count; ++i, coeff += 64) {
         const struct sfd_idct_target *t = &targets[i];
         if(intra) {
-            if(t->low) idct_put_low(scratch, coeff, t->dst, t->stride, t->bias);
+            if(t->low_span) idct_put_low(scratch, coeff, t->dst, t->stride, t->bias, t->low_span);
             else idct_put(scratch, coeff, t->dst, t->stride, t->bias);
         }
         else {
-            if(t->low) idct_add_low(scratch, coeff, t->dst, t->stride);
+            if(t->low_span) idct_add_low(scratch, coeff, t->dst, t->stride, t->low_span);
             else idct_add(scratch, coeff, t->dst, t->stride);
         }
     }

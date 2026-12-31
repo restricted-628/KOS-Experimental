@@ -38,15 +38,16 @@ static void check_transform(void) {
         struct sfd_idct_target target[6];
         if(count > 4096 - block) count = 4096 - block;
         for(unsigned j = 0; j < count; ++j) {
-            bool low = block + j >= 64 && (block + j) % 4 == 0;
+            static const uint8_t spans[] = {0, 3, 6, 10};
+            unsigned edge = block + j < 64 ? 0 : (block + j) % 4;
             target[j] = (struct sfd_idct_target){
-                .dst = pixels[j] + 1, .stride = PITCH, .low = low
+                .dst = pixels[j] + 1, .stride = PITCH, .low_span = spans[edge]
             };
             for(unsigned i = 0; i < 64; ++i) {
                 seed = seed * 1664525u + 1013904223u;
                 float value = block + j < 64 ? (i == block + j ? -175 : 0) :
                               (int)(seed >> 20) - 2048;
-                if(low && i / 8 + i % 8 > 3)
+                if(edge && i / 8 + i % 8 > edge)
                     value = i == 63 && ((block + j) & 4) ? 1 : 0;
                 coeff[j * 64 + i] = value;
             }

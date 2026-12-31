@@ -6,14 +6,15 @@
 #include <stdint.h>
 
 /* One macroblock, compacted to the 1..6 blocks with AC coefficients.
-   Each target consumes 64 natural-order floats. Low means only the first
-   ten zigzag positions and an optional +1 at index 63 can be nonzero.
+   Each target consumes 64 natural-order floats. A nonzero low_span bounds
+   the occupied zigzag prefix (up to ten positions), excluding an optional
+   mismatch +1 at index 63. Zero selects the general transform.
    The byte destination may be unaligned. Only intra luma can have a bias of 16. */
 struct sfd_idct_target {
     uint8_t *dst;
     uint16_t stride;
     uint8_t bias;
-    bool low;
+    uint8_t low_span;
 };
 
 /* Scratch holds 64 writable floats disjoint from input and output.
