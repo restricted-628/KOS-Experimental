@@ -6,12 +6,35 @@ build with the MPEG-1/2 video, MP2, ADX and raw video encoders. Set KOSENC_FFMPE
 executable path or use a sibling ffmpeg executable or PATH, in that order. No FFmpeg binary
 or host dependency is linked into the game.
 
-From addons/libKOSdec run the following commands.
+## Standalone build
+
+Start at the SDK repository root. No IDE, Dreamcast compiler or sourced SDK environment
+is required. On systems where GNU Make is named `make`, use that in place of `gmake`.
 
 ~~~sh
-gmake kosenc
-gmake kosenc-test
-enc=tools/.build/KOSenc/kosenc
+git submodule update --init addons/libsh4zam/upstream addons/libLZ4/upstream
+cd addons/libKOSdec/KOSenc
+gmake
+./kosenc --help
+gmake test
+gmake install PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+kosenc sfd --help
+~~~
+
+Installation is optional. The default prefix is ~/.local. The command in bin links to
+the private helpers in libexec/KOSenc. DESTDIR supports staged packaging. FFmpeg stays
+external. For a custom BUILD directory, run BUILD/KOSenc/kosenc directly.
+The older `gmake kosenc` and `gmake kosenc-test` targets in addons/libKOSdec
+still build tools/.build/KOSenc. On case-sensitive hosts change old paths from
+`addons/libkosdec` to `addons/libKOSdec`. Public include and link names are unchanged.
+
+## Examples
+
+From the KOSenc directory run the following commands.
+
+~~~sh
+enc=./kosenc
 "$enc" --help
 "$enc" sfd --help
 "$enc" sfd --mpeg 1 --size 320x240 -o intro.sfd intro.mov
@@ -28,7 +51,7 @@ enc=tools/.build/KOSenc/kosenc
 "$enc" acx -o lines.acx voice.adx line.ahx
 ~~~
 
-Copy the entire KOSenc directory to relocate the tool. Inputs are local files. Use an
+Copy the entire .build/KOSenc directory to relocate the tool. Inputs are local files. Use an
 existing output directory on a filesystem with hard links. The tool stages its output
 on that volume and rejects existing destinations. Leave room for intermediate files,
 including uncompressed PCM and, for KVX and TM2X, the whole raw YUV420 movie.
@@ -46,7 +69,7 @@ The test uses short generated video and noise. It requires FFmpeg lavfi, FFV1 an
 | AHX | Mono 22050 Hz type 0x10 version 6 from 64 kbps MPEG-2 Layer II. Keeps encoder delay. No gapless trimming. |
 | MP2 | MPEG-1 Layer II, stereo 44100 Hz, 192 kbps. Whole 1152-sample frames. |
 | DK3 / DK4 | Raw 48 kHz stereo blocks of 1216 / 1607 bytes respectively. Each block decodes to 1600 frames. The final block is zero-padded before encoding. Pass block size and channels to libDuck. |
-| SAN | Equal-sized PNG or BMP frames in argument order. Modes are opaque, translucent, add and alpha. Supply straight RGBA for alpha. See the [frame constraints](README.md#author-a-resident-san-animation). |
+| SAN | Equal-sized PNG or BMP frames in argument order. Modes are opaque, translucent, add and alpha. Supply straight RGBA for alpha. See the [frame constraints](../tools/README.md#author-a-resident-san-animation). |
 | AFS / ACX | Pack the supplied files in order. Use the adjacent afs or acx command for lists, extraction and generated indices. Packing does not transcode members. |
 
 All three movie paths fit and pad to the requested rectangle at 30 fps. SFD and TM2X

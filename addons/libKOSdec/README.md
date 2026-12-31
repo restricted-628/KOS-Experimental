@@ -1,6 +1,6 @@
 # KOSdec
 
-See [KOSenc](tools/KOSenc.md) to author audio, movies, animations and archives on the host.
+See [KOSenc](KOSenc/README.md) to author audio, movies, animations and archives on the host.
 
 KOSdec groups independently linkable Dreamcast media components:
 

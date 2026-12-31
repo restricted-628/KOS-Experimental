@@ -4,6 +4,13 @@
 
 Start with the container, then choose a codec and finally the playback owner. An archive reader supplies bytes. A decoder converts them. A player may also own a clock, buffers and device submissions.
 
+## Encode on the host
+
+Build [KOSenc](../../addons/libKOSdec/KOSenc/README.md) with
+`gmake -C addons/libKOSdec/KOSenc`. Run `addons/libKOSdec/KOSenc/kosenc --help`
+to list the audio, animation, movie and archive outputs. Use `sfd --mpeg 1` or
+`sfd --mpeg 2` for the same SFD container. The encoder runs independently of the IDE.
+
 ## Select a component
 
 | Input or job | Library | Output or responsibility |

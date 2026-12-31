@@ -11,9 +11,13 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from sfdmux import mux
-
 HOME = Path(__file__).resolve().parent
+if not (HOME / 'sfdmux.py').is_file():
+    HOME = HOME / '.build' / 'KOSenc'
+    if not (HOME / 'sfdmux.py').is_file():
+        sys.exit('KOSenc: run GNU Make in addons/libKOSdec/KOSenc first')
+sys.path.insert(0, str(HOME))
+from sfdmux import mux
 SIZES = ('320x240', '480x336', '640x448', '640x480')
 MOVIES = ('sfd', 'kvx', 'tm2x')
 

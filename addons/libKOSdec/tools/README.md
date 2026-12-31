@@ -1,6 +1,6 @@
 # Host tools
 
-Build [KOSenc](KOSenc.md) for a single command covering all KOSdec libraries.
+Build [KOSenc](../KOSenc/README.md) for a single command covering all KOSdec libraries.
 
 ## Author a resident SAN animation
 

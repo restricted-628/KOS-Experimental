@@ -24,6 +24,7 @@ sh4 test sanitize install:
 clean:
 	$(MAKE) -C libADX clean
 	$(MAKE) -C tools clean
+	$(MAKE) -C KOSenc clean
 tools:
 	$(MAKE) -C tools all
 tools-test:
@@ -87,6 +88,6 @@ media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 m
 	    libSFD/examples/video/queue.c "$(media_root)/sfd/sh4/libSFD.a" \
 	    "$(media_root)/adx/sh4/libADX.a" -o "$(media_root)/$@$(oix_suffix).elf"
 
-.PHONY: kosenc kosenc-test
-kosenc kosenc-test:
+.PHONY: kosenc kosenc-test kosenc-install
+kosenc kosenc-test kosenc-install:
 	$(MAKE) -C tools $@
