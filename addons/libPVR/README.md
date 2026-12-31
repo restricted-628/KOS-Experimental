@@ -4,6 +4,61 @@ Use `<libpvr.h>` for the high-level graphics API or include individual
 headers such as `<dc/pvr_chunk_model.h>` and `<dc/pvr_geometry.h>`.
 The Dreamcast `<kos.h>` umbrella includes both the driver and libPVR.
 
+## Share an image across windows and models
+
+Include [dc/pvr_image.h](../include/dc/pvr_image.h) for allocation-free,
+textured four-corner strips. SFD, SAN, TM2X and KVX use the same vertex
+builder. Each corner has screen X/Y, reciprocal depth, source X/Y in pixels,
+ARGB modulation and additive color. The strip order is TL, TR, BL, BR.
+Use ordinary sprite cells for atlas animation with fixed rectangles.
+
+For example, draw two windows from the same 320×240 image in a buffered
+opaque list. The caller reserves stride 320, retains the allocation through
+the frame ticket and supplies its sampling address as `texture`.
+
+```c
+pvr_image_view_t image = {texture, PVR_TXRFMT_YUV422 |
+    PVR_TXRFMT_NONTWIDDLED | PVR_TXRFMT_X32_STRIDE, 512, 256};
+pvr_image_batch_t batch;
+pvr_image_point_t points[8];
+pvr_image_rect(points, 0, 0, 320, 240, 1, 0.5f, 0.5f, 319, 239, 0xffffffff, 0);
+pvr_image_rect(points+4, 320, 0, 320, 240, 1, 80.5f, 60.5f, 159, 119, 0xffffffff, 0);
+points[7].x -= 36;
+points[4].argb = 0xff8080ff;
+size_t drawn = 0;
+int error = pvr_image_prepare(&batch, &image, NULL, PVR_IMAGE_OPAQUE,
+                              PVR_FILTER_BILINEAR, 1);
+if(!error)
+    error = pvr_image_draw(&batch, points, 2, &drawn);
+```
+
+The half-texel inset keeps bilinear filtering inside the image. Use
+`pvr_image_build` for direct or multipass recording. Record the complete
+`batch.packets[0..batch.color]` in the same list and pass. A buffered
+submission error can leave a drawn prefix. Retain its resources until
+the tracked scene completes. Never move or overwrite a live bank texture.
+
+For a separate opacity plane, use a presorted translucent list, a reserved
+ARGB8888 bank initialized by `pvr_image_mask_palette`, a PAL8 mask view with
+that bank encoded in its format, and premultiplied color. Mask and color
+use the same source pixels with independent polygon extents. The pair
+attenuates the destination and adds color in order. A masked quad costs
+320 bytes of list storage. Ordinary opaque, translucent and additive draws
+reuse one header across consecutive quads in a batch.
+
+### Compact images on Chunk materials
+
+The texture resolver declares power-of-two polygon sizes for strided
+surfaces without changing storage. For example, 320×240 uses 512×256
+and fills U through 0.625 and V through 0.9375. With normalized content
+UVs prepare `pvr_chunk_image_uv_t uv = pvr_chunk_image_uv(&binding)`
+once and chain `pvr_chunk_image_prepare_vertex` with `&uv` after UV animation.
+For cached or custom geometry multiply U and V by `uv.u` and `uv.v` once.
+Skip the transform for models already authored in polygon coordinates.
+Reserve the shared stride, keep UVs in the visible area, and use separate
+immutable binding tables for in-flight surface slots. A texture binding
+does not acquire a frame hold.
+
 ## Combining effects and overlays
 
 The [graphics example](../../examples/dreamcast/drop-in/graphics/) builds one

@@ -41,6 +41,8 @@
 #include <dc/pvr_particle.h>
 #include <dc/pvr_sprite_geometry.h>
 #include <dc/pvr_cell.h>
+#include <dc/pvr_image.h>
+#include <dc/pvr_image_sequence.h>
 #include <dc/pvr_tilemap.h>
 #include <dc/pvr_cell_asset.h>
 #include <dc/pvr_chunk_layer.h>

@@ -5,6 +5,7 @@
 */
 
 #include <dc/pvr_chunk_binding.h>
+#include <dc/pvr_image_extent.h>
 #include <dc/sh4zam.h>
 
 #include <errno.h>
@@ -459,6 +460,10 @@ static int resolve_texture(
     resolved->format = (int)format;
     resolved->width = (int)surface->width;
     resolved->height = (int)surface->height;
+    if(surface->layout == PVR_TXR_SURFACE_STRIDE) {
+        resolved->width = (int)pvr_image_extent(surface->width);
+        resolved->height = (int)pvr_image_extent(surface->height);
+    }
     resolved->filter = (pvr_filter_mode_t)texture->filter;
     resolved->mip_bias = surface->mipmapped ?
                          (pvr_mip_bias_t)mip_bias : PVR_MIPBIAS_NORMAL;

@@ -780,6 +780,28 @@ static void test_resolve(void) {
     assert(!memcmp(&resolved.context, &compiled_context, sizeof(context)));
     assert(resolved.context.txr.base == (uint8_t *)color.vram - 1024u);
 
+    {
+        pvr_txr_surface_t movie = make_surface(0x1000, PVR_TXR_SURFACE_YUV422, 0);
+        movie.layout = PVR_TXR_SURFACE_STRIDE;
+        movie.width = 320;
+        movie.height = 240;
+        movie.capacity = movie.byte_size = movie.data_size = 320 * 240 * 2;
+        pvr_chunk_texture_binding_t item = {1, 0, &movie};
+        pvr_chunk_texture_table_t movies = {&item, 1};
+        pvr_chunk_texture_table_view_t mv;
+        assert(!pvr_chunk_texture_table_open(&movies, &mv));
+        assert(!pvr_chunk_material_resolve_context(&resolved, &context, &mv, &state, &strip));
+        assert(resolved.context.txr.width == 512 && resolved.context.txr.height == 256);
+        assert(resolved.context.txr.format & PVR_TXRFMT_X32_STRIDE);
+        pvr_chunk_image_uv_t uv = pvr_chunk_image_uv(&item);
+        pvr_vertex_t vertex = {.u = 1, .v = 1};
+        assert(!pvr_chunk_image_prepare_vertex(&state, NULL, NULL, &vertex, &uv));
+        assert(vertex.u == 0.625f && vertex.v == 0.9375f);
+        uv.identifier++;
+        assert(!pvr_chunk_image_prepare_vertex(&state, NULL, NULL, &vertex, &uv));
+        assert(vertex.u == 0.625f && vertex.v == 0.9375f);
+    }
+
     state.strip_flags |= PVR_CHUNK_STRIP_UNLIT;
     strip.flags = state.strip_flags;
     context.gen.specular = true;

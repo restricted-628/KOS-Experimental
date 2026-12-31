@@ -19,6 +19,7 @@ __BEGIN_DECLS
 #include <stdint.h>
 
 #include <dc/pvr_chunk_cache.h>
+#include <dc/pvr_image_extent.h>
 #include <dc/pvr_chunk_render.h>
 #include <dc/pvr_chunk_layer.h>
 #include <dc/pvr_lighting.h>
@@ -42,6 +43,38 @@ typedef struct pvr_chunk_texture_binding {
     uint8_t palette;
     const pvr_txr_surface_t *surface;
 } pvr_chunk_texture_binding_t;
+
+/** Map normalized content UVs to the polygon extent of one compact image.
+    Prepare once from an admitted binding. Use the callback after any UV
+    animation, or use the scale directly for cached and custom geometry.
+    Leave already-scaled asset UVs alone. Reserve the stride through render. */
+typedef struct pvr_chunk_image_uv {
+    uint16_t identifier;
+    float u, v;
+} pvr_chunk_image_uv_t;
+
+static inline pvr_chunk_image_uv_t pvr_chunk_image_uv(
+        const pvr_chunk_texture_binding_t *binding) {
+    const pvr_txr_surface_t *s = binding->surface;
+    pvr_chunk_image_uv_t uv = { binding->identifier,
+        (float)s->width / pvr_image_extent(s->width),
+        (float)s->height / pvr_image_extent(s->height) };
+    return uv;
+}
+
+static inline int pvr_chunk_image_prepare_vertex(
+        const pvr_chunk_render_state_t *state,
+        const pvr_chunk_vertex_attributes_t *attributes,
+        const pvr_chunk_strip_attributes_t *strip, pvr_vertex_t *vertex, void *data) {
+    const pvr_chunk_image_uv_t *uv = (const pvr_chunk_image_uv_t *)data;
+    (void)attributes;
+    (void)strip;
+    if((state->present & PVR_CHUNK_RENDER_TEXTURE) && state->texture.identifier == uv->identifier) {
+        vertex->u *= uv->u;
+        vertex->v *= uv->v;
+    }
+    return 0;
+}
 
 /** \brief Bounded sorted texture-binding table description. */
 typedef struct pvr_chunk_texture_table {
