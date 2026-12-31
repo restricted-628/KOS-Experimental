@@ -1,7 +1,12 @@
 #ifndef KOSDEC_SFD_PRESENT_INTERNAL_H
 #define KOSDEC_SFD_PRESENT_INTERNAL_H
 
+#include <stdint.h>
+
 #include <kosdec/sfd_present.h>
+
+enum kosdec_sfd_present_result sfd_present_stage_owned(struct kosdec_sfd_present *,
+    const struct kosdec_sfd_mpeg_frame *, uint8_t **retired);
 
 /* Snapshot the presenter's audio timeline including the field-driven
    tail. UINT64_MAX means the title no longer uses the audio timeline.

@@ -7,6 +7,10 @@ struct sfd_checkpoint;
 enum kosdec_sfd_player_result sfd_player_service_checked(struct kosdec_sfd_player *player,
     union kosdec_sfd_player_output *output, const struct sfd_checkpoint *checkpoint);
 
+void sfd_player_exchange_target(struct kosdec_sfd_player *, struct kosdec_sfd_present *);
+uint8_t **sfd_player_retired_planes(struct kosdec_sfd_player *, struct kosdec_sfd_present *,
+    const struct kosdec_sfd_mpeg_frame *);
+
 void sfd_player_alternate(struct kosdec_sfd_player *, uint8_t id);
 bool sfd_player_set_clock_skip(struct kosdec_sfd_player *player, bool qualified, uint64_t pts);
 bool sfd_player_is_linked_program(const struct kosdec_sfd_player *player);

@@ -1039,6 +1039,18 @@ enum kosdec_sfd_mpeg_stream_result kosdec_sfd_mpeg_stream_pull(
     return KOSDEC_SFD_MPEG_STREAM_FRAME;
 }
 
+uint8_t **sfd_mpeg_retired_planes(struct kosdec_sfd_mpeg_stream *s,
+    const struct kosdec_sfd_mpeg_frame *frame) {
+    /* KOSdecM2 v1 admits only I/P. Once the next reference has been
+       reconstructed, the older image can leave the decoder. A B-capable
+       profile must retain both references. Keep the final flush separate. */
+    struct sfd_picture_decoder *v = &s->video;
+    if(!s->borrowed || !v->mpeg2 || frame->alpha || v->older < 0 || v->newest < 0)
+        return NULL;
+    uint8_t **planes = v->image[v->older].plane;
+    return planes[0] == frame->y && !((uintptr_t)planes[0] & 31u) ? planes : NULL;
+}
+
 enum kosdec_sfd_mpeg_stream_result kosdec_sfd_mpeg_stream_release(
     struct kosdec_sfd_mpeg_stream *s) {
     if(!s || !s->borrowed)

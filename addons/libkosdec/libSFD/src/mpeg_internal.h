@@ -14,6 +14,10 @@ struct sfd_checkpoint {
     void *context;
 };
 
+/* Writable only to replace the retired image during the current loan. */
+uint8_t **sfd_mpeg_retired_planes(struct kosdec_sfd_mpeg_stream *stream,
+    const struct kosdec_sfd_mpeg_frame *frame);
+
 enum kosdec_sfd_mpeg_stream_result sfd_mpeg_pull_checked(
     struct kosdec_sfd_mpeg_stream *stream, struct kosdec_sfd_mpeg_frame *frame,
     const struct sfd_checkpoint *checkpoint);

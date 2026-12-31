@@ -12,6 +12,7 @@
 #define PTS_RATE UINT64_C(90000)
 
 struct present_slot {
+    uint8_t *pixels;
     struct kosdec_sfd_mpeg_timing timing;
     size_t index;
     uint64_t due;
@@ -89,6 +90,15 @@ struct kosdec_sfd_present *kosdec_sfd_present_init(void *workspace, size_t bytes
     return kosdec_sfd_present_init_profile(workspace, bytes, slots, KOSDEC_SFD_PICTURE_320X240);
 }
 
+static void reset_planes(struct kosdec_sfd_present *p) {
+    uint8_t *planes = (uint8_t *)(p->slots + p->capacity);
+    /* The caller only promises presenter alignment. The measured span
+       reserves enough slack to put every picture on a cache line. */
+    planes += (-(uintptr_t)planes) & 31u;
+    for(size_t i = 0; i < p->capacity; ++i)
+        p->slots[i].pixels = planes + i * p->frame_bytes;
+}
+
 struct kosdec_sfd_present *kosdec_sfd_present_init_profile(void *workspace, size_t bytes,
     size_t slots, enum kosdec_sfd_picture_profile profile) {
     size_t required = kosdec_sfd_present_workspace_size_for_profile(slots, profile);
@@ -102,15 +112,8 @@ struct kosdec_sfd_present *kosdec_sfd_present_init_profile(void *workspace, size
         .display = {.width = -1, .height = -1, .depth = 65536,
                     .brightness = 224, .brightness_offset = 6, .visible = true}
     };
+    reset_planes(p);
     return p;
-}
-
-static uint8_t *slot_pixels(struct kosdec_sfd_present *p, size_t slot) {
-    uint8_t *planes = (uint8_t *)(p->slots + p->capacity);
-    /* The caller only promises presenter alignment. The measured span
-       reserves enough slack to put every picture on a cache line. */
-    planes += (-(uintptr_t)planes) & 31u;
-    return planes + slot * p->frame_bytes;
 }
 
 static size_t next_slot(size_t slot, size_t capacity) {
@@ -131,7 +134,7 @@ static void remember_picture_origin(struct kosdec_sfd_present *p,
 }
 
 static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p,
-    const struct kosdec_sfd_mpeg_frame *frame, bool unanchored) {
+    const struct kosdec_sfd_mpeg_frame *frame, bool unanchored, uint8_t **retired) {
     if(!p || !frame || !frame->y || !frame->cb || !frame->cr ||
        frame->profile != p->profile ||
        !!frame->alpha != (p->layout.height != p->layout.coded_height) ||
@@ -153,12 +156,20 @@ static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p
         remember_picture_origin(p, &slot->timing);
     size_t y = (size_t)p->layout.width * p->layout.height;
     size_t c = y / 4;
-    uint8_t *planes = slot_pixels(p, p->tail);
-    sfd_copy_plane(planes, frame->y, y);
-    sfd_copy_plane(planes + y, frame->cb, c);
-    sfd_copy_plane(planes + y + c, frame->cr, c);
-    if(frame->alpha)
-        sfd_copy_plane(planes + y + 2 * c, frame->alpha, y);
+    uint8_t *planes = slot->pixels;
+    if(retired) {
+        /* Commit only after admission. A full queue leaves the loan intact. */
+        slot->pixels = retired[0];
+        retired[0] = planes;
+        retired[1] = planes + y;
+        retired[2] = planes + y + c;
+    } else {
+        sfd_copy_plane(planes, frame->y, y);
+        sfd_copy_plane(planes + y, frame->cb, c);
+        sfd_copy_plane(planes + y + c, frame->cr, c);
+        if(frame->alpha)
+            sfd_copy_plane(planes + y + 2 * c, frame->alpha, y);
+    }
     p->tail = next_slot(p->tail, p->capacity);
     ++p->count;
     return KOSDEC_SFD_PRESENT_OK;
@@ -166,12 +177,17 @@ static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p
 
 enum kosdec_sfd_present_result kosdec_sfd_present_stage(struct kosdec_sfd_present *p,
     const struct kosdec_sfd_mpeg_frame *frame) {
-    return stage_picture(p, frame, false);
+    return stage_picture(p, frame, false, NULL);
+}
+
+enum kosdec_sfd_present_result sfd_present_stage_owned(struct kosdec_sfd_present *p,
+    const struct kosdec_sfd_mpeg_frame *frame, uint8_t **retired) {
+    return stage_picture(p, frame, false, retired);
 }
 
 enum kosdec_sfd_present_result sfd_present_stage_unanchored(struct kosdec_sfd_present *p,
     const struct kosdec_sfd_mpeg_frame *frame) {
-    return stage_picture(p, frame, true);
+    return stage_picture(p, frame, true, NULL);
 }
 
 void sfd_present_shift_timing(struct kosdec_sfd_mpeg_timing *timing, uint64_t shift) {
@@ -578,7 +594,7 @@ static enum kosdec_sfd_present_result frame_ready(struct kosdec_sfd_present *p,
 
 static struct kosdec_sfd_mpeg_frame frame_view(struct kosdec_sfd_present *p, size_t index) {
     const struct present_slot *slot = &p->slots[index];
-    const uint8_t *planes = slot_pixels(p, index);
+    const uint8_t *planes = slot->pixels;
     size_t y = (size_t)p->layout.width * p->layout.height;
     size_t c = y / 4;
     return (struct kosdec_sfd_mpeg_frame) {
@@ -1275,6 +1291,8 @@ enum kosdec_sfd_present_result sfd_present_stop(struct kosdec_sfd_present *p, bo
     p->render_state = RENDER_CLOSING;
     if(p->borrowed || p->rendering || p->sampled)
         return KOSDEC_SFD_PRESENT_BUSY;
+    if(title_stop)
+        reset_planes(p);
     p->head = p->tail;
     p->count = p->display_waiting = 0;
     finish_step(p, false);

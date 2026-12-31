@@ -1,5 +1,6 @@
 /* Exercise both SFD video codecs with fragmented PES input. */
 #include "../src/mpeg_internal.h"
+#include "../src/present_internal.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,18 @@
 static _Alignas(32) uint8_t state[8192], pictures[480 * 336 * 9 / 2], coded[98304];
 static uint8_t reference[480 * 336 * 3 / 2];
 
+static _Alignas(32) uint8_t queue[sizeof(reference) + 4096];
+static uint8_t expected[sizeof(reference)];
+
+static void check_output(struct kosdec_sfd_present *p, unsigned index, const uint8_t *source,
+                         bool exchanged) {
+    struct kosdec_sfd_mpeg_frame out;
+    assert(kosdec_sfd_present_pull(p, &out) == KOSDEC_SFD_PRESENT_FRAME);
+    assert(out.index == index && (out.y == source) == exchanged);
+    assert(!memcmp(out.y, expected, sizeof(expected)));
+    assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
+}
+
 static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
     struct kosdec_sfd_demux demux;
     kosdec_sfd_demux_init(&demux);
@@ -15,6 +28,11 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
         state, sizeof(state), pictures, sizeof(pictures), coded, sizeof(coded),
         KOSDEC_SFD_PICTURE_480X336);
     assert(s);
+    struct kosdec_sfd_present *p = kosdec_sfd_present_init_profile(queue, sizeof(queue), 1,
+        KOSDEC_SFD_PICTURE_480X336);
+    assert(p && kosdec_sfd_present_set_immediate(p));
+    const uint8_t *previous = NULL;
+    unsigned exchanges = 0;
     unsigned frames = 0;
     size_t pos = 0, audio = 0;
     uint64_t error = 0;
@@ -32,6 +50,20 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
             for(unsigned i = 0; i < 3; ++i)
                 for(unsigned j = 0; j < (i ? 40320u : 161280u); ++j)
                     error += abs((int)planes[i][j] - reference[offset++]);
+            uint8_t **retired = sfd_mpeg_retired_planes(s, &frame);
+            if(previous) {
+                /* Keep the preceding picture across a decode and a rejected enqueue. */
+                assert(sfd_present_stage_owned(p, &frame, retired) == KOSDEC_SFD_PRESENT_FULL);
+                assert(!retired || retired[0] == frame.y);
+                check_output(p, frames - 1, previous, demux.mpeg2);
+            }
+            memcpy(expected, frame.y, sizeof(expected));
+            previous = frame.y;
+            assert(sfd_present_stage_owned(p, &frame, retired) == KOSDEC_SFD_PRESENT_OK);
+            if(retired) {
+                assert(retired[0] != frame.y && !((uintptr_t)retired[0] & 31u));
+                ++exchanges;
+            }
             assert(!kosdec_sfd_mpeg_stream_release(s));
             ++frames;
             continue;
@@ -64,6 +96,8 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
             return -1;
     }
     assert(frames == 120 && audio == 288 + 4000 * 36 + 18 && fgetc(raw) == EOF);
+    check_output(p, frames - 1, previous, false);
+    assert(exchanges == (demux.mpeg2 ? frames - 1 : 0));
     double mae = (double)error / (frames * sizeof(reference));
     printf("SFD MPEG-%d %u pictures, %zu ADX bytes, mean absolute difference %.6f\n",
            demux.mpeg2 ? 2 : 1, frames, audio, mae);

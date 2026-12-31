@@ -5,6 +5,7 @@
 #include "audio_workspace_internal.h"
 #include "audio_link_internal.h"
 #include "demux_internal.h"
+#include "title_internal.h"
 #include "workspace_internal.h"
 
 #include <stdalign.h>
@@ -100,6 +101,10 @@ bool kosdec_sfd_playback_workspace_init(const struct kosdec_sfd_title_storage *s
         }
         sfd_playback_pair(parts.playback, pair);
     }
+    /* Split puts all three pictures in the same arena as the queue,
+       even when the decoder state lives in external memory. */
+    if(config->title.split_decoder && !backend)
+        sfd_player_exchange_target(parts.title.player, parts.title.present);
     *out = parts;
     return true;
 }

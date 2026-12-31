@@ -341,7 +341,8 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
         }
         enum kosdec_sfd_present_result r = p->need_anchor
             ? sfd_present_stage_unanchored(p->present, &frame)
-            : kosdec_sfd_present_stage(p->present, &frame);
+            : sfd_present_stage_owned(p->present, &frame,
+                sfd_player_retired_planes(p->player, p->present, &frame));
         if(r == KOSDEC_SFD_PRESENT_FULL)
             return p->need_anchor && sfd_present_waiting_for_anchor(p->present) ? ENOBUFS : EAGAIN;
         return r == KOSDEC_SFD_PRESENT_OK ? release_title(p) : EIO;
@@ -811,6 +812,7 @@ int kosdec_sfd_playback_stop(struct kosdec_sfd_playback *p, uint32_t timeout) {
         return retired == KOSDEC_SFD_PLAYER_ERROR && errno ? errno : EIO;
     if(pictures == KOSDEC_SFD_PRESENT_BUSY)
         return EAGAIN;
+    sfd_player_exchange_target(p->player, NULL);
     if(!p->closing_audio) {
         (void)kosdec_sfd_playback_get_requested_output(p, &p->held_output);
         p->closing_audio = true;

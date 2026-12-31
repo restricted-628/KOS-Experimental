@@ -269,6 +269,15 @@ to include the C0 decoder, PCM FIFO and playback state. The application
 supplies texture resources, initializes sound, and keeps any source or
 DMA workspace through checked stop.
 
+With `split_decoder` and a null render backend, the playback workspace
+can exchange an MPEG-2 I/P picture with a free presenter slot once the
+next reference is complete. At 640×448 this saves a 420 KiB copy per
+eligible picture. The PVR queue still packs and uploads the YUV data.
+A full queue leaves the picture on loan. Finish `kosdec_sfd_playback_stop`
+before replacing the source so both owners can release their buffers.
+Linked programs, alpha, MPEG-1, the final flush and direct calls to
+`kosdec_sfd_present_stage` retain the copy path.
+
 Use `kosdec_sfd_title_destroy` or `kosdec_sfd_playback_destroy` before
 releasing a constructed title. Destroy closes admission and returns the
 parts unchanged while retirement is pending. Return borrowed pictures

@@ -237,7 +237,7 @@ $(addprefix $(BUILD)/sh4/,decode-bench.elf decode-bench-qvga.elf decode-bench-64
 FFMPEG ?= ffmpeg
 .PHONY: sfd-video-test
 sfd-video-test: $(BUILD)/host/shz.o
-	$(HOST_CC) $(HOST_FLAGS) tests/sfd_video.c src/decoder.c src/demux.c src/idct.c \
+	$(HOST_CC) $(HOST_FLAGS) tests/sfd_video.c src/present.c src/decoder.c src/demux.c src/idct.c \
 	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/sfd-video-test
 	@set -e; for version in 1 2; do \
 	    dir="$(BUILD)/host/mpeg$$version"; \

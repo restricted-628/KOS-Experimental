@@ -61,7 +61,8 @@ struct player_run {
 struct kosdec_sfd_player {
     struct kosdec_sfd_player_config config;
     struct kosdec_sfd_decode_controls decode_controls;
-    bool audio_enabled, destroying;
+    struct kosdec_sfd_present *exchange_target;
+    bool audio_enabled, destroying, exchanged;
     uint8_t alternate_audio_id;
     const struct kosdec_sfd_joint_ops *input_joint_ops;
     struct kosdec_adx_joint input_joint;
@@ -255,7 +256,8 @@ static enum kosdec_sfd_player_result retire_source(struct player_run *run, bool 
 
 static enum kosdec_sfd_player_result start(struct kosdec_sfd_player *p,
     const uint8_t *input, size_t bytes, bool streaming) {
-    if(p->destroying || p->run.loan != KOSDEC_SFD_PLAYER_OK || (streaming && p->input_joint_ops))
+    if(p->destroying || p->exchanged || p->run.loan != KOSDEC_SFD_PLAYER_OK ||
+       (streaming && p->input_joint_ops))
         return KOSDEC_SFD_PLAYER_BUSY;
     enum kosdec_sfd_player_result retired = retire_source(&p->run, false);
     if(retired != KOSDEC_SFD_PLAYER_OK)
@@ -1145,6 +1147,25 @@ enum kosdec_sfd_player_result kosdec_sfd_player_pause(struct kosdec_sfd_player *
         return KOSDEC_SFD_PLAYER_INVALID;
     p->run.info.paused = paused;
     return KOSDEC_SFD_PLAYER_OK;
+}
+
+void sfd_player_exchange_target(struct kosdec_sfd_player *p, struct kosdec_sfd_present *target) {
+    p->exchange_target = target;
+    p->exchanged = false;
+}
+
+uint8_t **sfd_player_retired_planes(struct kosdec_sfd_player *p,
+    struct kosdec_sfd_present *target, const struct kosdec_sfd_mpeg_frame *frame) {
+    struct player_run *run = &p->run;
+    if(p->exchange_target != target || run->loan != KOSDEC_SFD_PLAYER_VIDEO ||
+       run->linked_program || run->linked_mpv || run->mpv)
+        return NULL;
+    uint8_t **planes = sfd_mpeg_retired_planes(run->decoder, frame);
+    /* A raw player restart would reset the decoder arena underneath the
+       presenter. Only the paired playback stop can retire both owners. */
+    if(planes)
+        p->exchanged = true;
+    return planes;
 }
 
 enum kosdec_sfd_player_result kosdec_sfd_player_stop(struct kosdec_sfd_player *p) {
