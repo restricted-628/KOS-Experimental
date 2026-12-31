@@ -245,21 +245,39 @@ enum kosdec_afs_status kosdec_afs_find(const struct kosdec_afs *afs, const char 
             return KOSDEC_AFS_NOT_FOUND;
         return kosdec_afs_get(afs, index->by_name[lo], out);
     }
-    for(uint32_t record = 0; record < afs->name_records; ++record) {
-        char candidate[KOSDEC_AFS_NAME_BYTES + 1] = {0};
+    /* Read whole name records in bounded batches. Retain the matched row
+       so a compact table needs only one record-to-ID traversal. */
+    for(uint32_t first = 0; first < afs->name_records; ) {
+        uint8_t rows[512 / NAME_RECORD][NAME_RECORD];
+        uint32_t count = afs->name_records - first;
+        if(count > sizeof(rows) / NAME_RECORD)
+            count = sizeof(rows) / NAME_RECORD;
         enum kosdec_afs_status status = read_exact(afs,
-            afs->names_offset + (uint64_t)record * NAME_RECORD, candidate, KOSDEC_AFS_NAME_BYTES);
+            afs->names_offset + (uint64_t)first * NAME_RECORD, rows, count * NAME_RECORD);
         if(status != KOSDEC_AFS_OK)
             return status;
-        if(strcmp(candidate, name))
-            continue;
-        uint32_t id = record;
-        if(afs->name_records < afs->count) {
-            status = sparse_name_map(afs, record, false, &id);
+        for(uint32_t i = 0; i < count; ++i) {
+            if(strncmp((const char *)rows[i], name, KOSDEC_AFS_NAME_BYTES))
+                continue;
+            uint32_t id = first + i;
+            if(afs->name_records < afs->count) {
+                status = sparse_name_map(afs, id, false, &id);
+                if(status != KOSDEC_AFS_OK)
+                    return status;
+            }
+            uint8_t entry[ENTRY];
+            status = read_exact(afs, HEADER + (uint64_t)id * ENTRY, entry, ENTRY);
             if(status != KOSDEC_AFS_OK)
                 return status;
+            *out = (struct kosdec_afs_member){
+                .archive = afs, .id = id, .offset = word(entry), .bytes = word(entry + 4),
+                .has_name_table = true
+            };
+            memcpy(out->name, rows[i], KOSDEC_AFS_NAME_BYTES);
+            memcpy(out->metadata, rows[i] + KOSDEC_AFS_NAME_BYTES, sizeof(out->metadata));
+            return KOSDEC_AFS_OK;
         }
-        return kosdec_afs_get(afs, id, out);
+        first += count;
     }
     return KOSDEC_AFS_NOT_FOUND;
 }

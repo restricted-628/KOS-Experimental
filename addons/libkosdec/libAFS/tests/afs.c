@@ -8,10 +8,12 @@ struct source {
     uint8_t *bytes;
     size_t size, cap;
     bool error;
+    unsigned calls;
 };
 
 static ptrdiff_t read_part(void *context, uint64_t at, void *dst, size_t bytes) {
     struct source *s = context;
+    ++s->calls;
     if(s->error)
         return -1;
     if(at >= s->size)
@@ -29,7 +31,32 @@ static void word(uint8_t *out, uint32_t value) {
         out[i] = (uint8_t)(value >> (8u * i));
 }
 
+static void batched_names(void) {
+    enum { COUNT = 23, NAMES = 512 };
+    uint8_t data[NAMES + COUNT * 48] = {0};
+    struct source s = {.bytes = data, .size = sizeof(data), .cap = 512};
+    struct kosdec_afs a;
+    struct kosdec_afs_member m;
+    memcpy(data, "AFS", 3);
+    word(data + 4, COUNT);
+    for(unsigned i = 0; i < COUNT; ++i)
+        word(data + 8 + i * 8, 256);
+    word(data + 8 + COUNT * 8, NAMES);
+    word(data + 12 + COUNT * 8, COUNT * 48);
+    memcpy(data + NAMES + 21 * 48, "track", 5);
+    data[NAMES + 21 * 48 + 32] = 97;
+    memcpy(data + NAMES + 22 * 48, "track", 5);
+    assert(kosdec_afs_open(&a, read_part, &s, sizeof(data)) == KOSDEC_AFS_OK);
+    s.calls = 0;
+    assert(kosdec_afs_find(&a, "track", &m) == KOSDEC_AFS_OK);
+    assert(s.calls == 4 && m.id == 21 && m.offset == 256 && m.metadata[0] == 97);
+    s.calls = 0;
+    assert(kosdec_afs_find(&a, "missing", &m) == KOSDEC_AFS_NOT_FOUND);
+    assert(s.calls == 3 && m.id == 21);
+}
+
 int main(void) {
+    batched_names();
     enum { HEADER = 8, TABLE_END = 40, PAYLOAD = 2048, NAME_START = 2112, COUNT = 4 };
     uint8_t data[NAME_START + COUNT * 48] = {0};
     struct source source = {.bytes = data, .size = sizeof(data), .cap = 3};

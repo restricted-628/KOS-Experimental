@@ -50,6 +50,12 @@ int main(void) {
     unsigned visited[87]={0};
     for(unsigned i=0;i<TILES;i++) {
         unsigned slot=tile_slot(i);
+        unsigned x=i%10, y=i/10, expected=0;
+        for(unsigned bit=0;bit<3;++bit) {
+            expected |= ((x>>bit)&1) << (2*bit+1);
+            expected |= ((y>>bit)&1) << (2*bit);
+        }
+        assert(slot==expected+(x/8)*64);
         assert(slot<87 && !visited[slot]++);
         assert(tex.cells[slot*TILE+255]==0x9a9a9a9au);
     }
