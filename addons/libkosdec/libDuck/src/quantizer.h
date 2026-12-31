@@ -4,26 +4,27 @@
 
 #include <stdint.h>
 
-/* IMA ADPCM quantizer steps and magnitude adaptation. */
+/* Rounded geometric steps, min(32767, round(16 * 1.1^(i - 8))).
+   Keep the encoder and both decoders on the same curve. */
 #define DUCK_SCALES(X) \
     X(0, 7) X(1, 8) X(2, 9) X(3, 10) X(4, 11) \
-    X(5, 12) X(6, 13) X(7, 14) X(8, 16) X(9, 17) \
-    X(10, 19) X(11, 21) X(12, 23) X(13, 25) X(14, 28) \
-    X(15, 31) X(16, 34) X(17, 37) X(18, 41) X(19, 45) \
-    X(20, 50) X(21, 55) X(22, 60) X(23, 66) X(24, 73) \
-    X(25, 80) X(26, 88) X(27, 97) X(28, 107) X(29, 118) \
-    X(30, 130) X(31, 143) X(32, 157) X(33, 173) X(34, 190) \
-    X(35, 209) X(36, 230) X(37, 253) X(38, 279) X(39, 307) \
-    X(40, 337) X(41, 371) X(42, 408) X(43, 449) X(44, 494) \
-    X(45, 544) X(46, 598) X(47, 658) X(48, 724) X(49, 796) \
-    X(50, 876) X(51, 963) X(52, 1060) X(53, 1166) X(54, 1282) \
-    X(55, 1411) X(56, 1552) X(57, 1707) X(58, 1878) X(59, 2066) \
-    X(60, 2272) X(61, 2499) X(62, 2749) X(63, 3024) X(64, 3327) \
-    X(65, 3660) X(66, 4026) X(67, 4428) X(68, 4871) X(69, 5358) \
-    X(70, 5894) X(71, 6484) X(72, 7132) X(73, 7845) X(74, 8630) \
-    X(75, 9493) X(76, 10442) X(77, 11487) X(78, 12635) X(79, 13899) \
-    X(80, 15289) X(81, 16818) X(82, 18500) X(83, 20350) X(84, 22385) \
-    X(85, 24623) X(86, 27086) X(87, 29794) X(88, 32767)
+    X(5, 12) X(6, 13) X(7, 15) X(8, 16) X(9, 18) \
+    X(10, 19) X(11, 21) X(12, 23) X(13, 26) X(14, 28) \
+    X(15, 31) X(16, 34) X(17, 38) X(18, 41) X(19, 46) \
+    X(20, 50) X(21, 55) X(22, 61) X(23, 67) X(24, 74) \
+    X(25, 81) X(26, 89) X(27, 98) X(28, 108) X(29, 118) \
+    X(30, 130) X(31, 143) X(32, 158) X(33, 173) X(34, 191) \
+    X(35, 210) X(36, 231) X(37, 254) X(38, 279) X(39, 307) \
+    X(40, 338) X(41, 372) X(42, 409) X(43, 450) X(44, 495) \
+    X(45, 544) X(46, 598) X(47, 658) X(48, 724) X(49, 797) \
+    X(50, 876) X(51, 964) X(52, 1060) X(53, 1166) X(54, 1283) \
+    X(55, 1411) X(56, 1552) X(57, 1708) X(58, 1878) X(59, 2066) \
+    X(60, 2273) X(61, 2500) X(62, 2750) X(63, 3025) X(64, 3327) \
+    X(65, 3660) X(66, 4026) X(67, 4429) X(68, 4872) X(69, 5359) \
+    X(70, 5895) X(71, 6484) X(72, 7133) X(73, 7846) X(74, 8631) \
+    X(75, 9494) X(76, 10443) X(77, 11487) X(78, 12636) X(79, 13900) \
+    X(80, 15290) X(81, 16818) X(82, 18500) X(83, 20350) X(84, 22385) \
+    X(85, 24624) X(86, 27086) X(87, 29795) X(88, 32767)
 
 /* The host encoder also needs the unscaled steps for its search. */
 #define SCALE(i, s) [i] = s,
@@ -48,11 +49,15 @@ static const uint32_t steps[89][8] = { DUCK_SCALES(ROW) };
 
 typedef struct { int sample, index; } channel_t;
 
-static int expand(channel_t *ch, unsigned bits) {
+static inline int delta(channel_t *ch, unsigned bits) {
     uint32_t packed = steps[ch->index][bits & 7];
     int step = packed >> 8;
-    int sample = ch->sample + ((bits & 8) ? -step : step);
     ch->index = packed & 255;
+    return (bits & 8) ? -step : step;
+}
+
+static int expand(channel_t *ch, unsigned bits) {
+    int sample = ch->sample + delta(ch, bits);
     if((unsigned)(sample + 32768) > 65535)
         sample = sample < 0 ? -32768 : 32767;
     ch->sample = sample;

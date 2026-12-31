@@ -27,7 +27,10 @@ buffers. Only use the returned frames on `KOSDEC_DUCK_OK`. The codec has no
 heap allocations or persistent state.
 
 The decoder uses a 2,848-byte read-only table for the integer step and next
-index. It applies the sign after truncating the step, then clips each predictor
-to PCM16. GCC 16.2 used fewer simulated instructions for stereo DK4 at `-O2`
-than at `-O3` with this table. The SH-4 decoder defaults to `-O2` and the
+index. DK4 clips the predictor to PCM16. DK3 interpolates the half-rate
+side signal on the first frame of each pair and narrows the mixed output
+to PCM16. The host DK4 encoder uses the same rounded step sizes. Rebuild
+the encoder with the decoder when updating from the older step curve.
+
+The SH-4 decoder defaults to `-O2` and the
 standalone example still builds at `-O3`. Set `SH_CFLAGS` to override both.

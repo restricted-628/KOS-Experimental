@@ -16,11 +16,17 @@ size_t kosdec_duck_frames(unsigned tag, unsigned channels, size_t bytes) {
 
 static inline void pair(channel_t *sum, channel_t *diff, int16_t *pcm,
                         unsigned first, unsigned side, unsigned last) {
-    int a = expand(sum, first);
-    int d = expand(diff, side);
-    int b = expand(sum, last);
-    pcm[0] = (int16_t)(a + d);
-    pcm[1] = (int16_t)(a - d);
+    /* Interpolate the half-rate side channel at the first sample.
+       Keep one guard bit through the midpoint, then narrow on output. */
+    int a = sum->sample + delta(sum, first);
+    int side_step = delta(diff, side);
+    int mid = diff->sample + (side_step >> 1); /* Arithmetic shift rounds down. */
+    int d = diff->sample + side_step;
+    int b = a + delta(sum, last);
+    sum->sample = (int16_t)b;
+    diff->sample = (int16_t)d;
+    pcm[0] = (int16_t)(a + mid);
+    pcm[1] = (int16_t)(a - mid);
     pcm[2] = (int16_t)(b + d);
     pcm[3] = (int16_t)(b - d);
 }

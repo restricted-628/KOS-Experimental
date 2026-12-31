@@ -42,7 +42,19 @@ static int audio(void) {
     CHECK(kosdec_dk3_decode(block, 17, pcm, 2, &n) && !n);
     CHECK(kosdec_dk3_decode(block, 18, pcm, 1, &n) == KOSDEC_DUCK_NO_SPACE && !n);
     CHECK(!kosdec_dk3_decode(block, 18, pcm, 2, &n) && n == 2);
-    CHECK(pcm[0] == 6 && pcm[1] == -2 && pcm[2] == 12 && pcm[3] == 4);
+    CHECK(pcm[0] == 4 && pcm[1] == 0 && pcm[2] == 12 && pcm[3] == 4);
+    /* Negative odd step, midpoint rounds down. */
+    block[16] = 0xb0;
+    block[17] = 0;
+    block[15] = 1;
+    CHECK(!kosdec_dk3_decode(block, 18, pcm, 2, &n));
+    CHECK(!memcmp(pcm, (int16_t[]){-4,4,-7,7}, sizeof(pcm)));
+    /* Large changes wrap in the stereo mix, without clipping the sum. */
+    block[14] = 88;
+    block[15] = 0;
+    block[16] = 7;
+    CHECK(!kosdec_dk3_decode(block, 18, pcm, 2, &n));
+    CHECK(pcm[0] == -4098 && pcm[1] == -4098);
     block[15] = 89;
     CHECK(kosdec_dk3_decode(block, 18, pcm, 2, &n) && !n);
     uint8_t dk4[] = {1,0,0,0, 255,255,0,0, 0x1a};
@@ -52,6 +64,9 @@ static int audio(void) {
     dk4[4] = 0x1a;
     CHECK(!kosdec_dk4_decode(dk4, 5, 1, pcm, 3, &n) && n == 3);
     CHECK(pcm[0] == 1 && pcm[1] == 3 && pcm[2] == -1);
+    dk4[2] = 7;
+    dk4[4] = 0x70;
+    CHECK(!kosdec_dk4_decode(dk4, 5, 1, pcm, 3, &n) && pcm[1] == 29);
     dk4[2] = 89;
     CHECK(kosdec_dk4_decode(dk4, 5, 1, pcm, 3, &n) && !n);
     int16_t samples[10];
@@ -74,7 +89,7 @@ static int audio(void) {
     groups[20] = 0x09;
     int16_t result[12];
     CHECK(!kosdec_dk3_decode(groups, sizeof(groups), result, 6, &n) && n == 6);
-    CHECK(!memcmp(result, (int16_t[]){6,-2,12,4,28,2,42,16,71,47,59,35}, 24));
+    CHECK(!memcmp(result, (int16_t[]){4,0,12,4,23,7,42,16,71,47,59,35}, 24));
     return 0;
 }
 
