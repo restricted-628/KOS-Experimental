@@ -54,7 +54,7 @@ void thd_pass(void) {
 
 static bool checkpoints, wait_until_field;
 static unsigned pulls;
-static bool prerender;
+static bool prerender, long_decode;
 static uint64_t sample_time, deadline;
 
 uint64_t sfd_present_queue_clock(const struct kosdec_sfd_present *p, uint64_t *due) {
@@ -72,6 +72,13 @@ int sfd_system_service_queued(struct kosdec_sfd_system *system,
     ++sequence;
     if(prerender && wake == PICTURE)
         sample(context, sample_time);
+    if(long_decode) {
+        unsigned before = pulls;
+        sample(context, sample_time);
+        assert(pulls == before);
+        sample(context, ++sample_time);
+        sample(context, ++sample_time);
+    }
     if(checkpoints) {
         unsigned before = releases;
         sample(context, 100);
@@ -326,6 +333,36 @@ int main(void) {
             assert(!kosdec_sfd_queue_acquire(q, &next) && next.serial == 3);
             assert(!kosdec_sfd_queue_release(&next));
         }
+    }
+    /* A slow decode spans several device samples. Prepare at most two
+       pictures, preserving a renderer loan and every waiting picture. */
+    for(unsigned depth = 1; depth <= 3; ++depth) {
+        sequence = releases = pulls = 0;
+        sample_time = 100;
+        expected_lead = 1600;
+        deadline = sample_time + expected_lead;
+        q = kosdec_sfd_queue_init(memory, bytes, profile, &system, &parts);
+        assert(!kosdec_sfd_queue_prerender(q, depth, expected_lead));
+        long_decode = true;
+        assert(!kosdec_sfd_queue_visit(q, false));
+        assert(pulls == (depth == 1 ? 1u : 2u) && releases == pulls);
+        assert(!kosdec_sfd_queue_acquire(q, &first) && first.serial == 1);
+        assert(!kosdec_sfd_picture_gate(&first, 0, &gate));
+        assert(!kosdec_sfd_display_ready(2, &gate));
+        if(depth == 3) {
+            /* With one loan and one waiting picture only one slot remains. */
+            assert(!kosdec_sfd_queue_visit(q, false));
+            assert(pulls == 3 && releases == 3 && first.frame.y[0] == 1);
+        }
+        long_decode = false;
+        assert(!kosdec_sfd_queue_status(q, &state));
+        assert(state.published == depth && !state.superseded);
+        assert(!kosdec_sfd_queue_release(&first));
+        for(unsigned serial = 2; serial <= depth; ++serial) {
+            assert(!kosdec_sfd_queue_acquire(q, &next) && next.serial == serial);
+            assert(!kosdec_sfd_queue_release(&next));
+        }
+        assert(kosdec_sfd_queue_acquire(q, &next) == EAGAIN);
     }
     /* Compare the complete DMA source against the planar conversion. */
     mock_profile = KOSDEC_SFD_PICTURE_256X256;

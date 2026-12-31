@@ -971,8 +971,8 @@ checkpoint refreshes the audio clock. During picture reconstruction
 the worker can request a fresh device sample after 4 ms, or sooner for
 a new field, a small ring or a pending reply. Checkpoints still limit ADX
 production to the ring-derived budget. A staged picture can reach the
-game while that decode is still running. Each visit publishes at most one
-picture. With `kosdec_sfd_queue_configure`, only the final pull on a
+game while that decode is still running. With `kosdec_sfd_queue_configure`,
+each visit publishes at most one picture. Only the final pull on a
 VBlank visit can use the optional lead.
 Other clocks, linked playback and the audio tail keep their end-of-visit
 pull.
@@ -1030,6 +1030,10 @@ the kernel and the media libraries together.
    If the configured depth is full or a renderer loan occupies the last
    slot, the next picture stays in the presenter until a slot opens or
    the picture is due. Due pictures can still replace older waiting ones.
+   With depth 2 or 3 and a positive lead, a later audio sample during
+   a long decode can release a second buffered picture in the same visit.
+   This extra preparation requires a free slot and never replaces a
+   waiting picture. Both scenes still need their own display gates.
    Keep servicing the queue on the media thread through the audio tail,
    even while the renderer waits.
 2. On the render thread, call `kosdec_sfd_picture_gate(&picture, 384, &gate)`

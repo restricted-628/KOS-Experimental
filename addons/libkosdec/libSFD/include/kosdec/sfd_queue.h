@@ -43,6 +43,8 @@ int kosdec_sfd_queue_configure(struct kosdec_sfd_queue *, unsigned depth,
    instead of queue_configure. Set the lead in source sample frames before
    starting either owner. Every early picture needs a display gate below.
    Early preparation uses only free slots within the configured depth.
+   At depth 2 or 3 with positive lead, an advancing audio checkpoint
+   can prepare a second picture per visit if a slot remains free.
    When full, the producer pulls at the real deadline and can still replace
    a waiting picture. Keep servicing the queue until the last flip. */
 int kosdec_sfd_queue_prerender(struct kosdec_sfd_queue *, unsigned depth,

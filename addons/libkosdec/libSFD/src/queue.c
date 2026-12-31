@@ -178,22 +178,30 @@ static int publish(struct kosdec_sfd_queue *q, const struct kosdec_sfd_mpeg_fram
 struct publication {
     struct kosdec_sfd_queue *queue;
     int error;
-    bool sent, clocked;
+    unsigned sent;
+    bool clocked;
 };
 
-/* A visit publishes at most one picture, including any checkpoint pull. */
-static void pull_due(struct publication *turn, uint32_t lead) {
-    if(turn->sent || turn->error)
-        return;
+/* A long decode can span two display deadlines while the presenter
+   still has pictures buffered. Only a later audio sample can admit a
+   second one, and that extra preparation must never evict a picture. */
+static void pull_due(struct publication *turn, uint32_t lead, bool advanced) {
     struct kosdec_sfd_queue *q = turn->queue;
+    if(turn->error || turn->sent == 2)
+        return;
+    if(turn->sent && (!advanced || !q->prerender || !lead || q->depth < 2))
+        return;
     if(lead && q->prerender) {
         /* Preparing a future picture must not evict a queued one. The
            renderer can only free space between this snapshot and publish.
            Still pull at the actual deadline so a stalled renderer cannot
            hold up audio or prevent catch-up. */
         irq_disable_scoped();
-        if(q->count == q->depth || q->count + (q->borrowed != NONE) == SLOTS)
+        if(q->count == q->depth || q->count + (q->borrowed != NONE) == SLOTS) {
+            if(turn->sent)
+                return;
             lead = 0;
+        }
     }
     struct kosdec_sfd_mpeg_frame f;
     enum kosdec_sfd_present_result r = sfd_present_pull_ahead(q->present, &f, lead);
@@ -202,7 +210,7 @@ static void pull_due(struct publication *turn, uint32_t lead) {
         turn->error = publish(q, &f, &woke);
         if(kosdec_sfd_present_release(q->present) != KOSDEC_SFD_PRESENT_OK)
             turn->error = EIO;
-        turn->sent = true;
+        ++turn->sent;
         /* Let a sleeping renderer run before we decode more macroblocks.
            The presenter loan and the IRQ mask have both been released. */
         if(woke)
@@ -214,15 +222,17 @@ static void pull_due(struct publication *turn, uint32_t lead) {
 
 static void sample_due(void *context, uint64_t frames) {
     struct publication *turn = context;
+    bool advanced;
     {
         irq_disable_scoped();
+        advanced = frames > turn->queue->sample;
         turn->queue->sample = frames;
         if(turn->queue->prerender)
             turn->queue->gate_time = frames;
     }
     /* Only the gated path can prepare early outside a VBlank visit. */
     turn->clocked = true;
-    pull_due(turn, turn->queue->prerender ? turn->queue->lead_frames : 0);
+    pull_due(turn, turn->queue->prerender ? turn->queue->lead_frames : 0, advanced);
 }
 
 uint64_t kosdec_sfd_queue_audio_position(const struct kosdec_sfd_queue *q) {
@@ -246,7 +256,7 @@ int kosdec_sfd_queue_visit(void *context, bool vblank) {
     int error = sfd_system_service_queued(q->system, q->playback, sample_due, &turn);
     if(!error) {
         bool ahead = q->prerender ? turn.clocked : vblank;
-        pull_due(&turn, ahead ? q->lead_frames : 0);
+        pull_due(&turn, ahead ? q->lead_frames : 0, false);
         error = turn.error;
     }
     bool done = !error && kosdec_sfd_playback_finished(q->playback);
