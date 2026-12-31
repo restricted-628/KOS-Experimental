@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_planes.h
+../libkosmaths/upstream/include/ksma_planes.h

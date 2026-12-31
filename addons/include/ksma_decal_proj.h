@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_decal_proj.h
+../libkosmaths/upstream/include/ksma_decal_proj.h

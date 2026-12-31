@@ -44,7 +44,7 @@ Use [KOS_COMPONENTS](../doc/manual/projects.md#choose-optional-components) for t
 | [KOSdec](libkosdec/README.md) | [Choose the archive reader, codec or player](../doc/manual/media.md). Build the individual components you use. |
 | [libVQ](libVQ/README.md) | Cook textures on the host by default. The [optional SH-4 encoder](libVQ/README.md#dreamcast-encoder) is a separate archive for runtime content. |
 | [HACC](libhacc/README.md) | Header-only. Apply [hacc.mk](libhacc/hacc.mk) to the objects that compile blend programs. See the [target diagnostic](../tests/hacc-pvr-test/). |
-| [AVCast](https://github.com/JiltedValkyrie/avcast) | Pinned upstream source at `addons/libavcast/upstream`. No SDK archive or automatic link. |
+| [AVCast](libavcast/README.md) | Optional comparison player. Build with `make -C addons/libavcast player`. KOSdec remains independent. |
 
 ## Add a library
 

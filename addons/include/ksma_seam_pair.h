@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_seam_pair.h
+../libkosmaths/upstream/include/ksma_seam_pair.h

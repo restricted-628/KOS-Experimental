@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_fog_linear.h
+../libkosmaths/upstream/include/ksma_fog_linear.h

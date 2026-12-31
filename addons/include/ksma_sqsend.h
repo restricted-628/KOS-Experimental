@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_sqsend.h
+../libkosmaths/upstream/include/ksma_sqsend.h

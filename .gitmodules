@@ -13,3 +13,9 @@
 [submodule "addons/libavcast/upstream"]
 	path = addons/libavcast/upstream
 	url = https://github.com/JiltedValkyrie/avcast.git
+[submodule "addons/libkosmaths/upstream"]
+	path = addons/libkosmaths/upstream
+	url = https://github.com/JiltedValkyrie/kosmaths.git
+[submodule "addons/libavcast/audio-lab"]
+	path = addons/libavcast/audio-lab
+	url = https://github.com/JiltedValkyrie/audio-lab.git

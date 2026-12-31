@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_project.h
+../libkosmaths/upstream/include/ksma_project.h

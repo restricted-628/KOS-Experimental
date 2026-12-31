@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_vertex.h
+../libkosmaths/upstream/include/ksma_vertex.h

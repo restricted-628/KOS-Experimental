@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_tri_row.h
+../libkosmaths/upstream/include/ksma_tri_row.h

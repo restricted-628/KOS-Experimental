@@ -5,8 +5,8 @@ HACC_SH4DER := $(KOS_BASE)/addons/libsh4der/upstream
 ifeq ($(wildcard $(HACC_ROOT)/include/hacc/hacc.h),)
 $(error Initialize addons/libhacc/upstream with git submodule update --init)
 endif
-ifeq ($(wildcard $(HACC_SH4DER)/third_party/kosmaths/include/ksma_mesh.h),)
-$(error Initialize addons/libsh4der/upstream and its third_party/kosmaths submodule)
+ifeq ($(wildcard $(KOS_BASE)/addons/libkosmaths/upstream/include/ksma_mesh.h),)
+$(error Initialize addons/libsh4der/upstream and addons/libkosmaths/upstream)
 endif
 
 HACC_CPPFLAGS := -isystem $(KOS_BASE)/addons/libhacc/include \

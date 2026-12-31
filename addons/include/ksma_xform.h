@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_xform.h
+../libkosmaths/upstream/include/ksma_xform.h

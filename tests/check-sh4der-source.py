@@ -6,8 +6,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 SUBMODULE = "addons/libsh4der/upstream"
 PIN = "9403c44ee53d43bff3bb327c16c003d0794a5200"
-MATHS_PATH = "third_party/kosmaths"
-MATHS_PIN = "b15ee4f12188a045b479989ad570935d84dd1fe0"
+MATHS_PATH = "addons/libkosmaths/upstream"
+MATHS_PIN = "32dff51c63659af4e4fa6dd6ba664df93b3fc2f6"
 URL = "https://github.com/JiltedValkyrie/SH4DER-PVR.git"
 
 
@@ -27,31 +27,33 @@ def verify():
         raise ValueError("vendor path is not its own repository")
     if git(vendor, "rev-parse", "HEAD") != PIN or git(vendor, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("vendor checkout is not the clean reviewed pin")
-    maths = vendor / MATHS_PATH
+    if git(ROOT, "config", "--file", ".gitmodules", "--get", f"submodule.{MATHS_PATH}.url") != "https://github.com/JiltedValkyrie/kosmaths.git":
+        raise ValueError("unexpected KOSMOS Maths repository")
+    maths = ROOT / MATHS_PATH
     if not (maths / ".git").exists():
-        raise ValueError("initialize SH4DER's third_party/kosmaths submodule")
-    if git(vendor, "ls-tree", "HEAD", MATHS_PATH).split() != ["160000", "commit", MATHS_PIN, MATHS_PATH]:
+        raise ValueError("initialize addons/libkosmaths/upstream submodule")
+    if git(ROOT, "ls-files", "--stage", MATHS_PATH).split() != ["160000", MATHS_PIN, "0", MATHS_PATH]:
         raise ValueError("unexpected KOSMOS Maths gitlink")
     if git(maths, "rev-parse", "HEAD") != MATHS_PIN or git(maths, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("KOSMOS Maths checkout is not the clean reviewed pin")
-    links = [("sh4der", "include"), ("sh4dow_dc.h", "include/sh4dow_dc.h")]
+    links = [("sh4der", vendor / "include"), ("sh4dow_dc.h", vendor / "include/sh4dow_dc.h")]
     for header in ("ksma_block2d.h", "ksma_cdefs.h", "ksma_colour.h",
                    "ksma_decal_proj.h", "ksma_envmap.h", "ksma_exp.h",
                    "ksma_fill.h", "ksma_fog_linear.h", "ksma_idct8x8.h",
                    "ksma_light2_pass.h", "ksma_light_zone.h", "ksma_mesh.h",
                    "ksma_mesh_lit.h", "ksma_mesh_lit2.h", "ksma_mesh_ram.h",
-                   "ksma_mesh_ram_lit.h", "ksma_overbright.h", "ksma_planes.h",
+                   "ksma_mesh_ram_lit.h", "ksma_overbright.h", "ksma_pcm.h", "ksma_planes.h",
                    "ksma_pointlight.h", "ksma_proj_uv.h", "ksma_project.h",
                    "ksma_ray_cylinder.h", "ksma_refract_uv.h", "ksma_seam.h",
                    "ksma_seam_pair.h", "ksma_shadow.h", "ksma_skin.h",
                    "ksma_sqsend.h", "ksma_strips.h", "ksma_ta_bytes.h",
                    "ksma_tri_row.h", "ksma_twiddle.h", "ksma_vertex.h",
                    "ksma_xform.h", "ksma_xmtrx.h"):
-        links.append((header, f"{MATHS_PATH}/include/{header}"))
-        links.append((f"kosmaths/{header}", f"{MATHS_PATH}/include/{header}"))
+        links.append((header, maths / "include" / header))
+        links.append((f"kosmaths/{header}", maths / "include" / header))
     for name, target in links:
         link = ROOT / "addons/include" / name
-        if not link.is_symlink() or link.resolve(strict=True) != vendor / target:
+        if not link.is_symlink() or link.resolve(strict=True) != target:
             raise ValueError(f"unexpected public header link: {name}")
     for license_path in (vendor / "LICENSE", maths / "LICENSE", ROOT / "addons/libsh4der/LICENSE.SH4DOW-DC"):
         if not license_path.is_file():

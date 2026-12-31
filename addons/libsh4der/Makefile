@@ -11,8 +11,8 @@ ifneq ($(MAKECMDGOALS),clean)
 ifeq ($(wildcard upstream/include/sh4der_core.h),)
 $(error SH4DER-PVR is missing. Initialize addons/libsh4der/upstream from the KOS root (see README.md))
 endif
-ifeq ($(wildcard upstream/third_party/kosmaths/include/ksma_colour.h),)
-$(error KOSMOS Maths is missing. See the nested dependency instructions in addons/libsh4der/README.md)
+ifeq ($(wildcard ../libkosmaths/upstream/include/ksma_colour.h),)
+$(error KOSMOS Maths is missing. See the dependency instructions in addons/libsh4der/README.md)
 endif
 endif
 

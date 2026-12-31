@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_block2d.h
+../libkosmaths/upstream/include/ksma_block2d.h

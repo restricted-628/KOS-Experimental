@@ -2,8 +2,9 @@
 
 [HACC](https://github.com/JiltedValkyrie/HACC) is a header-only library for
 layering blend operations on the Dreamcast's main and secondary accumulation
-buffers. The SDK pins `6d6f9b380fbf679dee94ecf844075cd52a6cf688`.
+buffers. The SDK pins `388dcc7ba4ee8a4313d31fbece75d3c843ac9985`.
 
+Use `<hacc/hybrid/cel_ramp.h>` for cel shading.
 For distance-based material blending, include `<hacc/hybrid/material_lod.h>`.
 The palette and fused paths are in `<hacc/hybrid/palette_blend.h>` and
 `<hacc/hybrid/fused_blend.h>`. Use the same per-object flags shown below.
@@ -16,7 +17,7 @@ initialize the headers before building the SDK and your game.
 
 ```sh
 git submodule update --init -- addons/libhacc/upstream addons/libsh4der/upstream addons/libsh4zam/upstream
-git -C addons/libsh4der/upstream submodule update --init -- third_party/kosmaths
+git submodule update --init -- addons/libkosmaths/upstream
 ```
 
 Include the fragment in your game Makefile and select flags for the object
@@ -100,6 +101,6 @@ Build [the target test](../../tests/hacc-pvr-test/main.c) with
 The test checks scene ownership, render tickets, clip submission and DMA.
 Inspect secondary-accumulator shading on a console before judging fidelity.
 
-Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/6d6f9b380fbf679dee94ecf844075cd52a6cf688/LICENSE)
-and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/6d6f9b380fbf679dee94ecf844075cd52a6cf688/THIRD_PARTY_NOTICES.md)
+Keep the upstream [MIT license](https://github.com/JiltedValkyrie/HACC/blob/388dcc7ba4ee8a4313d31fbece75d3c843ac9985/LICENSE)
+and [third-party notices](https://github.com/JiltedValkyrie/HACC/blob/388dcc7ba4ee8a4313d31fbece75d3c843ac9985/THIRD_PARTY_NOTICES.md)
 with the relevant code and assets.

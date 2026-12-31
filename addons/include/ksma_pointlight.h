@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_pointlight.h
+../libkosmaths/upstream/include/ksma_pointlight.h

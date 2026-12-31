@@ -1,1 +1,1 @@
-../libsh4der/upstream/third_party/kosmaths/include/ksma_colour.h
+../libkosmaths/upstream/include/ksma_colour.h

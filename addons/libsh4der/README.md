@@ -6,12 +6,12 @@ from the KOS root:
 
 ```sh
 git submodule update --init -- addons/libsh4zam/upstream addons/libsh4der/upstream
-git -C addons/libsh4der/upstream submodule update --init -- third_party/kosmaths
+git submodule update --init -- addons/libkosmaths/upstream
 ```
 
 The addon and its consumers use KOS's SH4ZAM pin. The public upstream colour,
 look, PSM raster, SQ sender and view-cull headers also use KOSMOS Maths at
-`b15ee4f12188a045b479989ad570935d84dd1fe0`. Use the flat header names
+`32dff51c63659af4e4fa6dd6ba664df93b3fc2f6`. The SDK pins these headers directly so graphics and media share one version. Use the flat header names
 (for example, `<ksma_colour.h>`); older `<kosmaths/...>` includes still work.
 
 Use `<ksma_mesh.h>` to validate and adopt indexed records or bake them in
@@ -226,7 +226,7 @@ larger personal/commercial products does not remove those conditions.
 
 Preserve credits for Jilted Valkyrie (SH4DER-PVR and SH4DOW-DC),
 Falco Girgis and contributors (SH4ZAM, MIT), and Jilted Valkyrie
-([KOSMOS Maths, MIT](upstream/third_party/kosmaths/LICENSE)). This
+([KOSMOS Maths, MIT](../libkosmaths/upstream/LICENSE)). This
 adapter does not relicense any dependency under KOS's license.
 
 ## Cone spotlight for an ordinary Chunk cache
