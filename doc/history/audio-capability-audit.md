@@ -14,7 +14,7 @@ Each function is counted for its documented native behavior. The scope
 uses KOS interfaces and native content formats. Played reservations
 remain owned after coordinated stop. Retail fetch retirement and broader
 backend combinations require separate evidence. See the
-[libADX guide](../../addons/libkosdec/libADX/README.md) for its playback profiles.
+[libADX guide](../../addons/libKOSdec/libADX/README.md) for its playback profiles.
 
 ## Original audit scope
 

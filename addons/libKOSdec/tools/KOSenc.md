@@ -6,7 +6,7 @@ build with the MPEG-1/2 video, MP2, ADX and raw video encoders. Set KOSENC_FFMPE
 executable path or use a sibling ffmpeg executable or PATH, in that order. No FFmpeg binary
 or host dependency is linked into the game.
 
-From addons/libkosdec run the following commands.
+From addons/libKOSdec run the following commands.
 
 ~~~sh
 gmake kosenc

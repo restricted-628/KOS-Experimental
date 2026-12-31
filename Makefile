@@ -101,14 +101,14 @@ check-host:
 	$(PYTHON) tests/check-docs.py
 	$(MAKE) -C tests/net-retirement-test test
 	$(MAKE) -C addons/libVQ test
-	$(MAKE) -C addons/libkosdec kvx-test
+	$(MAKE) -C addons/libKOSdec kvx-test
 
 check-target:
 	$(PYTHON) tests/net-retirement-test/linkage.py --sh --cc "$(KOS_CC)" --ar "$(KOS_AR)" --nm "$(KOS_CC_PREFIX)-nm"
 	$(MAKE) -C addons/libOVL
 	$(MAKE) -C addons/libVQ dreamcast
-	$(MAKE) -C addons/libkosdec kvx-example
-	$(MAKE) -C addons/libkosdec kvx-banked
+	$(MAKE) -C addons/libKOSdec kvx-example
+	$(MAKE) -C addons/libKOSdec kvx-banked
 	$(MAKE) -C examples/dreamcast/pvr/vq_shared
 	$(MAKE) -C examples/dreamcast/drop-in/overlay
 	$(PYTHON) tests/sdk-integration/check.py

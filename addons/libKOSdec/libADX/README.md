@@ -1057,7 +1057,7 @@ Audio correction is accepted and available; do not compensate by permuting PCM.
 
 ## Audio player example
 
-`make -C addons/libkosdec/libADX audio-example` builds
+`make -C addons/libKOSdec/libADX audio-example` builds
 `.build/sh4/disc_audio.elf`. Supply your own admitted `/cd/test.adx`. The example
 opens an explicit direct-disc source and exercises producer controls, output
 controls, early source cancellation, bounded seek and output-rate changes. Supply

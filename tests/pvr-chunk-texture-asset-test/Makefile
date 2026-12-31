@@ -26,7 +26,7 @@ clean:
 	rm -rf $(TARGET) $(TARGET).dSYM .build
 
 # Opt-in integration check using the real encoders and AFS packer.
-AFS = ../../addons/libkosdec/libAFS
+AFS = ../../addons/libKOSdec/libAFS
 ARCHIVE_FLAGS = -I$(AFS)/include -I.build
 .PHONY: archive-fixture test-archive archive-dreamcast
 archive-fixture:

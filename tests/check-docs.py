@@ -115,7 +115,7 @@ def main():
                  HTML / 'drop_in_examples.html',
                  HTML / 'utility_catalog.html', HTML / 'sdk_tests.html']
         pages.extend(HTML / f'manual_{chapter.stem}.html' for chapter in chapters)
-        for pattern in ('lib*/README.md', 'libkosdec/lib*/README.md'):
+        for pattern in ('lib*/README.md', 'libKOSdec/lib*/README.md'):
             pages.extend(HTML / f'addon_{p.parent.name}.html'
                          for p in (ROOT / 'addons').glob(pattern))
         for source in pages:

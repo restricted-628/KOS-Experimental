@@ -57,7 +57,7 @@ def build(name, folder, make):
             codec, archive, inputs = "AFS", "messages.afs", files
         else:
             codec, archive, inputs = "ACX", "voices.acx", ("silence.ahx",)
-        tool = ROOT / f"addons/libkosdec/lib{codec}/.build/host" / codec.lower()
+        tool = ROOT / f"addons/libKOSdec/lib{codec}/.build/host" / codec.lower()
         # Exercise replacement as well as initial creation. Leave a kept
         # project with the original inputs and the files a developer expects.
         run(folder, make, "-W", inputs[-1], "all")

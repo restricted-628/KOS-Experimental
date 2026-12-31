@@ -5,7 +5,7 @@ KOS_GENERATED = silence.ahx voices.acx voices.c
 CFLAGS += -Werror
 include $(KOS_BASE)/env/game.mk
 
-ACX_DIR = $(KOS_BASE)/addons/libkosdec/libACX
+ACX_DIR = $(KOS_BASE)/addons/libKOSdec/libACX
 ACX = $(ACX_DIR)/.build/host/acx
 BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
 VOICE ?= silence.ahx

@@ -912,15 +912,15 @@ INPUT                  = $(KOS_BASE)/include \
                          $(KOS_BASE)/kernel/arch/$(KOS_ARCH)/include \
                          $(KOS_BASE)/addons/include \
                          $(KOS_BASE)/addons/libkosh/include \
-                         $(KOS_BASE)/addons/libkosdec/libACX/include \
-                         $(KOS_BASE)/addons/libkosdec/libADX/include \
-                         $(KOS_BASE)/addons/libkosdec/libAFS/include \
-                         $(KOS_BASE)/addons/libkosdec/libAHX/include \
-                         $(KOS_BASE)/addons/libkosdec/libDuck/include \
-                         $(KOS_BASE)/addons/libkosdec/libKVX/include \
-                         $(KOS_BASE)/addons/libkosdec/libMP2/include \
-                         $(KOS_BASE)/addons/libkosdec/libSFD/include \
-                         $(KOS_BASE)/addons/libkosdec/libTM2X/include \
+                         $(KOS_BASE)/addons/libKOSdec/libACX/include \
+                         $(KOS_BASE)/addons/libKOSdec/libADX/include \
+                         $(KOS_BASE)/addons/libKOSdec/libAFS/include \
+                         $(KOS_BASE)/addons/libKOSdec/libAHX/include \
+                         $(KOS_BASE)/addons/libKOSdec/libDuck/include \
+                         $(KOS_BASE)/addons/libKOSdec/libKVX/include \
+                         $(KOS_BASE)/addons/libKOSdec/libMP2/include \
+                         $(KOS_BASE)/addons/libKOSdec/libSFD/include \
+                         $(KOS_BASE)/addons/libKOSdec/libTM2X/include \
                          $(KOS_BASE)/doc/README.md \
                          $(KOS_BASE)/doc/pages
 

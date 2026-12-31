@@ -64,5 +64,5 @@ with tempfile.TemporaryDirectory() as tmp:
     small, subset = link("subset", src, flags, "-DSUBSET")
     assert small < full and "vmu_get_icon_shape" in names & subset
     assert "net_tcp_shutdown" not in subset
-    members = run(prefix + "-ar", "t", "addons/libkosdec/libKVX/.build/native/libKVX-banked.a")
+    members = run(prefix + "-ar", "t", "addons/libKOSdec/libKVX/.build/native/libKVX-banked.a")
     assert "snd_gdstream.o" not in members.splitlines()

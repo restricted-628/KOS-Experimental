@@ -5,7 +5,7 @@ KOS_GENERATED = messages.afs messages.c
 CFLAGS += -Werror
 include $(KOS_BASE)/env/game.mk
 
-AFS_DIR = $(KOS_BASE)/addons/libkosdec/libAFS
+AFS_DIR = $(KOS_BASE)/addons/libKOSdec/libAFS
 AFS = $(AFS_DIR)/.build/host/afs
 BIN2C = $(KOS_BASE)/utils/bin2c/bin2c
 

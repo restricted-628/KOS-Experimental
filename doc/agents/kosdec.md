@@ -1,6 +1,6 @@
 # KOSdec media addon
 
-KOSdec owns `addons/libkosdec`: independent `libADX`, `libSFD`, `libAHX`,
+KOSdec owns `addons/libKOSdec`: independent `libADX`, `libSFD`, `libAHX`,
 `libAFS`, `libACX`, `libMP2`, `libDuck`, `libTM2X` and `libKVX` components plus host tools. libADX playback qualification
 applies to the documented Flycast profiles on KOS Experimental. Stock KOS is a
 separate target. libSFD has independent video and optional synchronized audio
@@ -8,36 +8,36 @@ paths. Its standalone OIX/AMX example owns startup cache/MMU state; the archive
 does not. Preserve the documented profiles, numerical contracts, source notices
 and separate hardware/runtime gates.
 
-The standalone [libDuck](../../addons/libkosdec/libDuck/README.md) owns
+The standalone [libDuck](../../addons/libKOSdec/libDuck/README.md) owns
 DK3/DK4 block decoding and frame counts. Keep it free of video and devices.
 
-The opt-in [KOS Video experiment](../../addons/libkosdec/libKVX/README.md) owns interleaved and banked KVX authoring and playback (libVQ host, LZ4 host and target). Run its `test`, `sanitize`, `example` and `banked` targets. Preserve the single stereo predictor stream, retained texture and separate direct-reader retirement.
+The opt-in [KOS Video experiment](../../addons/libKOSdec/libKVX/README.md) owns interleaved and banked KVX authoring and playback (libVQ host, LZ4 host and target). Run its `test`, `sanitize`, `example` and `banked` targets. Preserve the single stereo predictor stream, retained texture and separate direct-reader retirement.
 
-The standalone [libTM2X decoder](../../addons/libkosdec/libTM2X/README.md)
+The standalone [libTM2X decoder](../../addons/libKOSdec/libTM2X/README.md)
 owns TM2X packet decoding, audio block reassembly and bounded AVI traversal.
 Use `make tm2x-test tm2x-sanitize` in KOSdec to include libDuck and libAFS. Preserve
 the last good reference on rejection. The optional player owns sound, texture
 DMA and render tickets, not global device initialization or the reader.
 Test and build from the component directory.
 
-The opt-in [libAHX decoder](../../addons/libkosdec/libAHX/README.md)
+The opt-in [libAHX decoder](../../addons/libKOSdec/libAHX/README.md)
 provides finite-source mono PCM16.
 Preserve default FIPR, optional ordered FMAC, FPSCR restoration and the distinct
 coded and declared sample counts. The synchronous stream service leaves input
 and PCM scheduling to the caller. Device playback stays downstream.
 
-The standalone [libMP2 decoder](../../addons/libkosdec/libMP2/README.md)
+The standalone [libMP2 decoder](../../addons/libKOSdec/libMP2/README.md)
 accepts ordinary MPEG-1 Layer II elementary audio and produces interleaved
 PCM16. Preserve frame bounds, separate channel history, and SH-4 FPSCR
 restoration. File and device ownership stay with its caller.
 
-The [libACX addon](../../addons/libkosdec/libACX/README.md) reads and authors
+The [libACX addon](../../addons/libKOSdec/libACX/README.md) reads and authors
 ordinal archives independently. Preserve big-endian offsets and exact payload
 sizes, including empty members. The existing libADX lookup owns its
 cooperative transport and stays an independent entry point.
 
-The optional [host encoders](../../addons/libkosdec/tools/README.md) share
-libDuck’s private quantizer. Run `make -C addons/libkosdec/tools tm2x-test
+The optional [host encoders](../../addons/libKOSdec/tools/README.md) share
+libDuck’s private quantizer. Run `make -C addons/libKOSdec/tools tm2x-test
 tm2x-sanitize` for the AVI and DK4 round trip. Keep host tools out of SH-4 builds.
 
 The optional host `tools/adxcheck` validates standalone assets with the unchanged
@@ -302,7 +302,7 @@ or provider admission. Keep the existing VFS lifetime restrictions and the
 separate sound-memory retirement contract.
 
 Native middleware collections/source/recovery/SFA composition is documented in
-addons/libkosdec/libADX/NATIVE_MIDDLEWARE.md. Keep source loans outstanding through
+addons/libKOSdec/libADX/NATIVE_MIDDLEWARE.md. Keep source loans outstanding through
 all copied consumers, including views that outlive directory metadata. Group/file
 close-all must continue independent slots while preserving failures and consumed
 close reporting. Recovery preparation follows checked software join and retains

@@ -373,7 +373,7 @@ it is a historical index, not evidence that those changes passed tests.
 
 - Reserve one running Service Executor through shutdown and join. A second
   start returns `EBUSY`. Read fiber and service snapshots by thread ID.
-- [Register libADX workers](../../addons/libkosdec/libADX/README.md#fork-native-audio-player)
+- [Register libADX workers](../../addons/libKOSdec/libADX/README.md#fork-native-audio-player)
   before starting the game executor. Keep sound control on the owner thread
   and stop players before destroying the executor. Rebuild player users
   against the updated headers.
@@ -722,7 +722,7 @@ it is a historical index, not evidence that those changes passed tests.
 - Reduce MPEG block processing and reuse chroma across four RGB565 pixels.
   Filtered wide frames no longer use a fixed 320-byte row buffer.
 - Decode full ADX groups into contiguous PCM space and halve the AHX
-  cosine table. Document [per-file SH-4 build settings](../../addons/libkosdec/README.md#build-the-current-component).
+  cosine table. Document [per-file SH-4 build settings](../../addons/libKOSdec/README.md#build-the-current-component).
   Hardware playback timing remains unmeasured.
 
 ## 2026-12-12 — Compact Chunk and PVR math

@@ -6,7 +6,7 @@ endif
 
 kos_addons := $(KOS_BASE)/addons
 kos_libdir := $(kos_addons)/lib/$(KOS_ARCH)
-kos_media := $(kos_addons)/libkosdec
+kos_media := $(kos_addons)/libKOSdec
 kos_codecs := SFD TM2X KVX ADX AFS ACX AHX MP2 Duck
 kos_standard := PVR sh4zam MP KUI SND LZ4 conio kosh kosfat kosext2fs kosutils navi ppp pthread sh4der
 kos_extra := OVL VQ $(kos_codecs)

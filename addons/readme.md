@@ -41,7 +41,7 @@ Use [KOS_COMPONENTS](../doc/manual/projects.md#choose-optional-components) for t
 | Component | How to use it |
 | --- | --- |
 | [libOVL](libOVL/README.md) | [One ELF](../examples/dreamcast/drop-in/overlay/) builds and links `-lOVL` for you. For separate files see [resident and one slot](../examples/dreamcast/basic/overlay/) and [resource banks](../examples/dreamcast/pvr/overlay_banks/). |
-| [KOSdec](libkosdec/README.md) | [Choose the archive reader, codec or player](../doc/manual/media.md). Build the individual components you use. |
+| [KOSdec](libKOSdec/README.md) | [Choose the archive reader, codec or player](../doc/manual/media.md). Build the individual components you use. |
 | [libVQ](libVQ/README.md) | Cook textures on the host by default. The [optional SH-4 encoder](libVQ/README.md#dreamcast-encoder) is a separate archive for runtime content. |
 | [HACC](libhacc/README.md) | Header-only. Apply [hacc.mk](libhacc/hacc.mk) to the objects that compile blend programs. See the [target diagnostic](../tests/hacc-pvr-test/). |
 | [AVCast](libavcast/README.md) | Optional comparison player. Build with `make -C addons/libavcast player`. KOSdec remains independent. |

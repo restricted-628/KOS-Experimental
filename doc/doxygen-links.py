@@ -23,7 +23,7 @@ def pages():
     yield Path("examples/dreamcast/drop-in/README.md"), "drop_in_examples"
     yield Path("utils/readme.md"), "utility_catalog"
     yield Path("tests/README.md"), "sdk_tests"
-    for pattern in ("lib*/README.md", "libkosdec/lib*/README.md"):
+    for pattern in ("lib*/README.md", "libKOSdec/lib*/README.md"):
         for guide in sorted((ROOT / "addons").glob(pattern)):
             yield guide.relative_to(ROOT), "addon_" + guide.parent.name
 

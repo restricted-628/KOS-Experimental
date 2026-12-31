@@ -45,7 +45,7 @@ repository root with the host tools built, run
 utils/pvrtex/pvrtex-libvq -i wall.png -o wall.dt -f rgb565 -c 64
 utils/pvrtex/pvrtex-libvq -i icons.png -o icons.dt -f pal4bpp
 python3 utils/pvrtex/pvm.py level.pvm 7=wall.dt 19:4=icons.dt
-addons/libkosdec/libAFS/.build/host/afs pack game.afs level.pvm
+addons/libKOSdec/libAFS/.build/host/afs pack game.afs level.pvm
 ```
 
 Use a new output path. Each argument gives a unique ID (0–8191), an optional
@@ -76,7 +76,7 @@ prepares the final native fetch word on the host.
 ### Load by ID
 
 Include `<dc/pvr_texture_archive.h>`. For AFS, also include `<kosdec/afs.h>`
-and link libAFS. For fixed archives, [generate an index](../../addons/libkosdec/libAFS/README.md)
+and link libAFS. For fixed archives, [generate an index](../../addons/libKOSdec/libAFS/README.md)
 and call `kosdec_afs_open_indexed` with its matching archive. Get a member
 by ordinal or name. The reader below keeps every position relative to the
 selected member.

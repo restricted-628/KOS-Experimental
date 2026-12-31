@@ -12,7 +12,7 @@ $(TARGET): $(OBJS) $(KOS_BASE)/lib/dreamcast/libkallisti.a
 clean:
 	rm -f $(TARGET) $(TARGET).map $(OBJS) playback.elf tones.afs
 
-AFS_DIR = $(KOS_BASE)/addons/libkosdec/libAFS
+AFS_DIR = $(KOS_BASE)/addons/libKOSdec/libAFS
 .PHONY: playback
 playback: playback.elf tones.afs
 

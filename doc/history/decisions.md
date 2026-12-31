@@ -844,7 +844,7 @@ destination and only render completion releases a submitted texture pin.
 
 **Accepted, 2026-11-11:** Publish KOSdec's reviewed native ADX music foundation
 for port integration, independently of unfinished full middleware parity.
-The original implementation lives in `addons/libkosdec/libADX`; installed APIs
+The original implementation lives in `addons/libKOSdec/libADX`; installed APIs
 are namespaced `kosdec_adx_*`, not a legacy ABI replacement. Its explicit build
 retains the pinned SH4ZAM definitions and exact scalar FMAC policy.
 
@@ -932,7 +932,7 @@ Simulated drive latency is not a physical playback guarantee.
 ### KOS Video (2026-12-17)
 
 KVX is the name for both audio layouts. Keep layout identifiers internal
-to the file format. The optional [banked player](../../addons/libkosdec/libKVX/README.md)
+to the file format. The optional [banked player](../../addons/libKOSdec/libKVX/README.md)
 uses one serialized file position and finite direct audio. Polls can block
 during guarded refills; the example uses an ordinary thread, not a cooperative
 fiber. Keep the finite extension private to this build. No change to default
@@ -949,8 +949,8 @@ console throughput.
 ### Standalone AHX and AFS addons
 
 Build libAHX and libAFS independently; neither changes the dependencies of
-existing players. The [AHX decoder](../../addons/libkosdec/libAHX/README.md) covers
-unencrypted mono type 0x10 version 6. The [AFS reader and host tool](../../addons/libkosdec/libAFS/README.md)
+existing players. The [AHX decoder](../../addons/libKOSdec/libAHX/README.md) covers
+unencrypted mono type 0x10 version 6. The [AFS reader and host tool](../../addons/libKOSdec/libAFS/README.md)
 cover ordinal archives with optional names; repacking preserves member
 contents, not the original physical layout.
 
@@ -1074,7 +1074,7 @@ thread explicitly so diagnostics can report its services and mailboxes.
 Register asynchronous libADX workers before starting the game executor.
 A standalone player may acquire the executor when it is free. Phased
 playback stays caller-driven. See [execution](../../doc/manual/execution.md)
-and [libADX](../../addons/libkosdec/libADX/README.md#fork-native-audio-player).
+and [libADX](../../addons/libKOSdec/libADX/README.md#fork-native-audio-player).
 
 ## D26 — Game-facing multiplayer
 

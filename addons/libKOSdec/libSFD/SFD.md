@@ -8,7 +8,7 @@ files and raw MPEG-1 entry points keep their original meaning.
 
 ## Run the example
 
-From `addons/libkosdec` in an active SDK environment, run
+From `addons/libKOSdec` in an active SDK environment, run
 
 ```sh
 make media-sfd BUILD="$PWD/.build"

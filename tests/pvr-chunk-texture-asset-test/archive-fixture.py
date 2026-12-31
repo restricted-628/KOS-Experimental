@@ -9,7 +9,7 @@ import tempfile
 converter = Path('../../utils/pvr-model-convert/pvr-model-convert').resolve()
 encoder = Path('../../utils/pvrtex/pvrtex-libvq').resolve()
 packer = Path('../../utils/pvrtex/pvm.py').resolve()
-afs = Path('../../addons/libkosdec/libAFS/.build/host/afs').resolve()
+afs = Path('../../addons/libKOSdec/libAFS/.build/host/afs').resolve()
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
