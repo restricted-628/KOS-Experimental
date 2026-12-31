@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Joseph Black */
 
 #include <kosdec/sfd_pvr_scene.h>
+#include <dc/pvr_image.h>
 
 #include "present_internal.h"
 #include "pvr_internal.h"
@@ -32,11 +33,7 @@ static enum kosdec_sfd_render_event upload_picture(void *context, size_t slot,
     return result;
 }
 
-struct movie_quad {
-    pvr_poly_hdr_t header;
-    pvr_vertex_t vertices[4];
-};
-_Static_assert(sizeof(struct movie_quad) == 160, "PVR header and four vertices");
+_Static_assert(sizeof(pvr_image_packet_t) == 160, "PVR header and four vertices");
 
 static uint32_t mask_format(const struct kosdec_sfd_pvr_title *title) {
     return PVR_TXRFMT_PAL8BPP | PVR_TXRFMT_8BPP_PAL(title->scene->luma_bank);
@@ -86,54 +83,27 @@ static enum kosdec_sfd_render_event submit_surfaces(void *context, size_t slot,
     unsigned color_width = sfd_pvr_texture_width(title->profile);
     unsigned color_height = sfd_pvr_texture_height(title->profile);
     unsigned mask_width = sfd_pvr_mask_width(title->profile);
-    pvr_list_t list = blend == KOSDEC_SFD_BLEND_OPAQUE
-        ? PVR_LIST_OP_POLY : PVR_LIST_TR_POLY;
-    pvr_filter_mode_t filter = display->bilinear ? PVR_FILTER_BILINEAR : PVR_FILTER_NONE;
-    struct movie_quad packets[2];
-    struct movie_quad *color = &packets[masked ? 1 : 0];
-    pvr_poly_cxt_t polygon;
-    pvr_poly_cxt_txr(&polygon, list, PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED,
-        color_width, color_height, title->textures[slot], filter);
-    polygon.gen.culling = PVR_CULLING_NONE;
-    polygon.gen.specular = true;
-    if(masked || blend == KOSDEC_SFD_BLEND_ADDITIVE)
-        polygon.blend.dst = PVR_BLEND_ONE;
-    if(square)
-        polygon.txr.uv_clamp = PVR_UVCLAMP_UV;
-    pvr_poly_compile(&color->header, &polygon);
-    if(masked) {
-        pvr_poly_cxt_txr(&polygon, list, mask_format(title), mask_width,
-            mask_width, title->masks[slot], filter);
-        polygon.gen.culling = PVR_CULLING_NONE;
-        polygon.depth.write = PVR_DEPTHWRITE_DISABLE;
-        polygon.blend.src = PVR_BLEND_ZERO;
-        if(square)
-            polygon.txr.uv_clamp = PVR_UVCLAMP_UV;
-        pvr_poly_compile(&packets[0].header, &polygon);
-    }
-
+    pvr_image_view_t color = {title->textures[slot],
+        PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED, color_width, color_height};
+    pvr_image_view_t mask = {0};
+    if(masked)
+        mask = (pvr_image_view_t){title->masks[slot], mask_format(title), mask_width, mask_width};
+    pvr_image_blend_t mode = masked ? PVR_IMAGE_MASKED :
+        blend == KOSDEC_SFD_BLEND_ADDITIVE ? PVR_IMAGE_ADDITIVE :
+        blend == KOSDEC_SFD_BLEND_OPAQUE ? PVR_IMAGE_OPAQUE : PVR_IMAGE_TRANSLUCENT;
+    pvr_image_batch_t batch;
+    if(pvr_image_prepare(&batch, &color, masked ? &mask : NULL, mode,
+                         display->bilinear ? PVR_FILTER_BILINEAR : PVR_FILTER_NONE, square))
+        return KOSDEC_SFD_RENDER_ERROR;
     for(size_t q = 0; q < count; q += 4) {
+        pvr_image_point_t corners[4];
         for(size_t i = 0; i < 4; ++i) {
             const struct kosdec_sfd_surface_point *point = &points[q + i];
-            color->vertices[i] = (pvr_vertex_t){
-                .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x = point->x, .y = point->y, .z = 1.0f / point->depth,
-                .u = point->image_x / color_width,
-                .v = point->image_y / color_height,
-                .argb = point->argb, .oargb = point->offset_argb
-            };
-            if(masked) {
-                packets[0].vertices[i] = color->vertices[i];
-                packets[0].vertices[i].u = point->image_x / mask_width;
-                packets[0].vertices[i].v = point->image_y / mask_width;
-                packets[0].vertices[i].oargb = 0;
-            }
+            corners[i] = (pvr_image_point_t){point->x, point->y, 1.0f / point->depth,
+                point->image_x, point->image_y, point->argb, point->offset_argb};
         }
-
-        /* The mask and color pass must both fit, or neither can be admitted. */
-        const void *data = !masked && q ? (const void *)color->vertices : packets;
-        size_t bytes = masked ? sizeof(packets) : q ? sizeof(color->vertices) : sizeof(*color);
-        if(pvr_list_prim(list, data, bytes) < 0) {
+        pvr_image_build(&batch, corners);
+        if(pvr_image_append(&batch, q != 0)) {
             if(!q)
                 return KOSDEC_SFD_RENDER_ERROR;
             state->incomplete = true;
@@ -386,11 +356,11 @@ int kosdec_sfd_pvr_scene_enable_luma(struct kosdec_sfd_pvr_scene *scene, unsigne
         return -1;
     }
 
-    uint32_t palette[SFD_PVR_LUMA_LEVELS];
-    for(unsigned i = 0; i < SFD_PVR_LUMA_LEVELS; ++i)
-        palette[i] = (uint32_t)i << 24;
-    if(pvr_set_pal_entries(bank * SFD_PVR_LUMA_LEVELS, palette, SFD_PVR_LUMA_LEVELS) < 0)
+    int error = pvr_image_mask_palette(bank);
+    if(error) {
+        errno = error;
         return -1;
+    }
     scene->luma_enabled = true;
     scene->luma_bank = (uint8_t)bank;
     return 0;

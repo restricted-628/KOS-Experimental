@@ -7,6 +7,37 @@ the combined A/V profiles still need end-to-end runtime qualification.
 
 ## Resident SAN animations
 
+Run `gmake san-example` after sourcing the SDK environment. The
+[example](examples/san.c) loads `/cd/ANIM.SAN` or a path argument, draws
+two windows, and loops at eight pictures per second. A pauses or resumes
+and Start exits. Use [sanenc](../tools/README.md) to prepare frames.
+
+### Buffered playback
+
+Use `<kosdec/san_player.h>` with a game-owned PVR scene and zeroed slots.
+Assign a different color surface and optional mask to each slot. One works
+for serialized use. Two allow a conversion alongside a previous draw.
+Reserve the global stride for compact color. For full alpha enable
+presorted translucent rendering, set ARGB8888 palette mode and call
+`kosdec_san_palette(bank)` once on a reserved PAL8 bank.
+
+1. Call `kosdec_san_update` with a zero-based animation tick. Poll the same
+   tick again on EAGAIN. Holding a tick pauses, changing it seeks. Choose
+   once, loop or ping-pong. Keep the clip and its bytes immutable.
+2. Use `kosdec_san_draw` with groups of four [image points](../../libPVR/README.md).
+   Opaque, translucent, additive and premultiplied 256-level mask modes
+   are supported. Other metadata modes return ENOTSUP from the player.
+   For a model call `kosdec_san_sample` before using the returned slot's
+   color surface in a Chunk binding. Custom masked geometry must also
+   submit the opacity and additive passes in order.
+3. Finish the game scene once and pass its ticket to `kosdec_san_submitted`
+   for all sampled slots, including after a partial draw. The player never
+   starts or ends the scene. An untracked submission must retain its slots.
+4. Poll `kosdec_san_drain` through EBUSY before releasing surfaces or
+   replacing the clip. Wait for success before freeing any input.
+
+### Individual pictures
+
 Include `<kosdec/san.h>` and link with `-lSFD`. Open a complete resident
 YU0M animation once with `kosdec_san_open`. Select any zero-based picture
 with `kosdec_san_get`. Color and optional mask pointers refer directly

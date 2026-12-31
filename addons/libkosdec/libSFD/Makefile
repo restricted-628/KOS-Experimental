@@ -30,12 +30,13 @@ endif
 SH_CFLAGS ?= -O2
 HOST_CFLAGS ?= -O2
 STRICT = -std=gnu17 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-lto
-INCLUDES = -Iinclude -I$(ADX_ROOT)/include -isystem $(SHZ_ROOT)/include
+INCLUDES = -idirafter ../../include -Iinclude -I$(ADX_ROOT)/include -isystem $(SHZ_ROOT)/include
 NAMES = decoder demux convert idct player title title_workspace present
 SOURCES = $(addprefix src/,$(addsuffix .c,$(NAMES)))
-HEADERS = $(wildcard include/kosdec/*.h src/*.h)
+IMAGE_HEADERS = ../../include/dc/pvr_image.h ../../include/dc/pvr_image_sequence.h ../../include/dc/pvr_image_extent.h
+HEADERS = $(wildcard include/kosdec/*.h src/*.h) $(IMAGE_HEADERS)
 ADX_HEADERS = $(wildcard $(ADX_ROOT)/include/kosdec/*.h)
-SH_OBJS = $(BUILD)/sh4/san.o $(BUILD)/sh4/san_pvr.o $(BUILD)/sh4/queue.o $(addprefix $(BUILD)/sh4/,$(addsuffix .o,$(NAMES))) $(BUILD)/sh4/audio.o $(BUILD)/sh4/audio_stream.o $(BUILD)/sh4/playback.o $(BUILD)/sh4/playback_workspace.o $(BUILD)/sh4/player_joint.o $(BUILD)/sh4/player_disc_file.o $(BUILD)/sh4/mpv_playlist.o $(BUILD)/sh4/mpv_playlist_afs.o $(BUILD)/sh4/display_filter.o $(BUILD)/sh4/pvr_scene.o $(BUILD)/sh4/pvr_fx.o $(BUILD)/sh4/pvr_movie.o $(BUILD)/sh4/pvr_alpha.o $(BUILD)/sh4/pvr_playback.o $(BUILD)/sh4/system.o $(BUILD)/sh4/system_playback.o $(BUILD)/sh4/fx.o
+SH_OBJS = $(BUILD)/sh4/san_player.o $(BUILD)/sh4/san.o $(BUILD)/sh4/san_pvr.o $(BUILD)/sh4/queue.o $(addprefix $(BUILD)/sh4/,$(addsuffix .o,$(NAMES))) $(BUILD)/sh4/audio.o $(BUILD)/sh4/audio_stream.o $(BUILD)/sh4/playback.o $(BUILD)/sh4/playback_workspace.o $(BUILD)/sh4/player_joint.o $(BUILD)/sh4/player_disc_file.o $(BUILD)/sh4/mpv_playlist.o $(BUILD)/sh4/mpv_playlist_afs.o $(BUILD)/sh4/display_filter.o $(BUILD)/sh4/pvr_scene.o $(BUILD)/sh4/pvr_fx.o $(BUILD)/sh4/pvr_movie.o $(BUILD)/sh4/pvr_alpha.o $(BUILD)/sh4/pvr_playback.o $(BUILD)/sh4/system.o $(BUILD)/sh4/system_playback.o $(BUILD)/sh4/fx.o
 HOST_FLAGS = $(HOST_CFLAGS) $(STRICT) $(INCLUDES) -DSHZ_TLS_MODEL=SHZ_TLS_PTHREAD
 SHZ_SOURCE = $(SHZ_ROOT)/source/sw/shz_xmtrx_sw.c
 CAPTURE_HOLD_MS ?= 0
@@ -64,6 +65,12 @@ $(BUILD)/sh4/libSFD.a: $(SH_OBJS)
 install: sh4
 	mkdir -p $(PREFIX)/include/kosdec $(PREFIX)/lib/dreamcast
 	cp include/kosdec/*.h $(PREFIX)/include/kosdec/
+	mkdir -p $(PREFIX)/include/dc
+	@for header in $(IMAGE_HEADERS); do \
+	    if ! test "$$header" -ef "$(PREFIX)/include/dc/$${header##*/}"; then \
+	        cp "$$header" "$(PREFIX)/include/dc/" || exit 1; \
+	    fi; \
+	done
 	cp $(BUILD)/sh4/libSFD.a $(PREFIX)/lib/dreamcast/
 $(BUILD)/host/shz.o: $(SHZ_SOURCE)
 	@mkdir -p $(@D)
@@ -170,9 +177,9 @@ $(BUILD)/host/fx: tests/fx.c tests/system_mock.c src/system.c src/fx.c src/pvr_f
 fx-test: $(BUILD)/host/fx
 	$(abspath $(BUILD))/host/fx
 
-$(BUILD)/host/san: tests/san.c src/san.c src/san_pvr.c tests/pvr_include/dc/pvr.h $(HEADERS) Makefile
+$(BUILD)/host/san: tests/san.c src/san.c src/san_pvr.c src/san_player.c tests/pvr_include/dc/pvr.h $(HEADERS) Makefile
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_FLAGS) -Itests/pvr_include tests/san.c src/san.c src/san_pvr.c -o $@
+	$(HOST_CC) $(HOST_FLAGS) -Itests/pvr_include tests/san.c src/san.c src/san_pvr.c src/san_player.c -o $@
 present-test: $(BUILD)/host/san $(BUILD)/host/present $(BUILD)/host/render $(BUILD)/host/pvr-scene
 	$(abspath $(BUILD))/host/san
 	$(abspath $(BUILD))/host/present
@@ -251,3 +258,7 @@ sfd-video-test: $(BUILD)/host/shz.o
 	        -fps_mode passthrough -pix_fmt yuv420p -f rawvideo "$$dir/reference.yuv"; \
 	    "$(BUILD)/host/sfd-video-test" "$$dir/wide.sfd" "$$dir/reference.yuv" "$$version"; \
 	done
+
+.PHONY: san-example
+san-example: $(BUILD)/sh4/libSFD.a
+	$(SH_CC) $(STRICT) $(INCLUDES) examples/san.c $< -o $(BUILD)/san.elf
