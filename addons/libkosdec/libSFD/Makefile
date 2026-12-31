@@ -235,11 +235,14 @@ $(addprefix $(BUILD)/sh4/,decode-bench.elf decode-bench-qvga.elf decode-bench-64
 
 # Optional host comparison against FFmpeg, including marker and mode rejection.
 FFMPEG ?= ffmpeg
-.PHONY: ksfd-test
-ksfd-test: $(BUILD)/host/shz.o
-	$(HOST_CC) $(HOST_FLAGS) tests/ksfd.c src/decoder.c src/demux.c src/idct.c \
-	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/ksfd-test
-	python3 -B tests/queue_fixture.py "$(BUILD)/host" --mpeg2 --seconds 4 --video-kbps 2000 --ffmpeg "$(FFMPEG)"
-	"$(FFMPEG)" -nostdin -v error -y -i "$(BUILD)/host/wide.m2v" -map 0:v:0 -an \
-	    -fps_mode passthrough -pix_fmt yuv420p -f rawvideo "$(BUILD)/host/ksfd.yuv"
-	$(BUILD)/host/ksfd-test "$(BUILD)/host/wide.ksfd" "$(BUILD)/host/ksfd.yuv"
+.PHONY: sfd-video-test
+sfd-video-test: $(BUILD)/host/shz.o
+	$(HOST_CC) $(HOST_FLAGS) tests/sfd_video.c src/decoder.c src/demux.c src/idct.c \
+	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/sfd-video-test
+	@set -e; for version in 1 2; do \
+	    dir="$(BUILD)/host/mpeg$$version"; \
+	    python3 -B tests/queue_fixture.py "$$dir" --mpeg$$version --seconds 4 --video-kbps 2000 --ffmpeg "$(FFMPEG)"; \
+	    "$(FFMPEG)" -nostdin -v error -y -i "$$dir/wide.m$${version}v" -map 0:v:0 -an \
+	        -fps_mode passthrough -pix_fmt yuv420p -f rawvideo "$$dir/reference.yuv"; \
+	    "$(BUILD)/host/sfd-video-test" "$$dir/wide.sfd" "$$dir/reference.yuv" "$$version"; \
+	done

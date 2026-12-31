@@ -8,7 +8,7 @@ import sys
 from av_fixture import HEADER, make_adx, stereo_music
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
-import ksfd
+import sfdmux
 
 
 def pictures(ffmpeg, source, count, bitrate, max_kbps=None, vbv_kib=40, mpeg2=False):
@@ -23,7 +23,7 @@ def pictures(ffmpeg, source, count, bitrate, max_kbps=None, vbv_kib=40, mpeg2=Fa
         ffmpeg, '-loglevel', 'error', '-f', 'lavfi', '-i', source,
         '-frames:v', str(count), '-an', '-c:v', codec, '-bf', '0',
         '-g', '15', '-b:v', bitrate, *metadata, *limits, '-f', codec, '-'])
-    return ksfd.split_pictures(data, count)
+    return sfdmux.split_pictures(data, count)
 
 
 def stereo(frames, reverse):
@@ -36,7 +36,7 @@ def stereo(frames, reverse):
 
 
 def program(frames, step, tracks):
-    return ksfd.program(frames, step, tracks, HEADER)
+    return sfdmux.program(frames, step, tracks, HEADER)
 
 
 if __name__ == '__main__':
@@ -53,8 +53,10 @@ if __name__ == '__main__':
                       help='640x448 at exactly 30 fps for media-640x448')
     size.add_argument('--vga', action='store_true',
                       help='640x480 at exactly 30 fps for media-640x480')
-    parser.add_argument('--mpeg2', action='store_true',
-                        help='make wide.ksfd with progressive MPEG-2 and stereo ADX at 30 fps')
+    codec = parser.add_mutually_exclusive_group()
+    for version in (1, 2):
+        codec.add_argument(f'--mpeg{version}', dest='mpeg', action='store_const', const=version,
+                           help=f'make wide.sfd with MPEG-{version} and stereo ADX at 30 fps')
     parser.add_argument('--grain', type=int, default=0, choices=range(101), metavar='0..100',
                         help='seeded temporal noise for high-rate stress tests')
     parser.add_argument('--video-kbps', type=int, default=2500,
@@ -74,7 +76,7 @@ if __name__ == '__main__':
         parser.error('duration must be 4 to 300 seconds')
     args.out.mkdir(parents=True, exist_ok=True)
     n = args.seconds * 30
-    step = 3000 if args.mpeg2 or args.qvga or args.vga or args.native448 or args.scaled336 else 3003
+    step = 3000 if args.mpeg or args.qvga or args.vga or args.native448 or args.scaled336 else 3003
     size = ('640x480' if args.vga else '640x448' if args.native448 else
             '320x240' if args.qvga else '480x336')
     source = size + (':rate=30' if step == 3000 else ':rate=30000/1001')
@@ -83,12 +85,12 @@ if __name__ == '__main__':
     if args.grain:
         pattern += f',noise=alls={args.grain}:allf=t+u:all_seed=734'
     wide = pictures(args.ffmpeg, pattern, n,
-                    f'{args.video_kbps}k', args.max_video_kbps, args.vbv_kib or 40, args.mpeg2)
-    if args.mpeg2:
+                    f'{args.video_kbps}k', args.max_video_kbps, args.vbv_kib or 40, args.mpeg == 2)
+    if args.mpeg:
         video = b''.join(wide)
-        (args.out / 'wide.ksfd').write_bytes(ksfd.mux(video, stereo(samples, False)))
-        (args.out / 'wide.m2v').write_bytes(video)
-        print(f'wide.ksfd {n} progressive pictures, {samples} stereo frames')
+        (args.out / 'wide.sfd').write_bytes(sfdmux.mux(video, stereo(samples, False), args.mpeg))
+        (args.out / f'wide.m{args.mpeg}v').write_bytes(video)
+        print(f'wide.sfd MPEG-{args.mpeg} {n} progressive pictures, {samples} stereo frames')
         raise SystemExit
     small = pictures(args.ffmpeg, 'testsrc=size=160x128:rate=30', n, '160k')
     tracks = [stereo(samples, False), stereo(samples - 1068, True)]

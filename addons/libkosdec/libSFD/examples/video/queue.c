@@ -35,11 +35,10 @@ enum { STRESS = 0, MOVIE_COUNT = 1 };
 enum { STRESS = 1, MOVIE_COUNT = 2 };
 #endif
 
-#ifdef SFD_KSFD
-#define MAIN_MOVIE "/cd/wide.ksfd"
+#define MAIN_MOVIE "/cd/wide.sfd"
+#ifdef SFD_ONE_TRACK
 #define ALTERNATE_TRACK 0
 #else
-#define MAIN_MOVIE "/cd/wide.sfd"
 #define ALTERNATE_TRACK 0xc1
 #endif
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mux progressive 30 fps MPEG-2 video and 32 kHz stereo ADX for KOSdec."""
+"""Mux 30 fps MPEG-1 or progressive MPEG-2 video and 32 kHz stereo ADX into SFD."""
 import argparse
 from pathlib import Path
 import re
@@ -57,14 +57,18 @@ def program(frames, step, tracks, header, mpeg2=False):
     return out
 
 
-def mux(video, adx):
+def mux(video, adx, mpeg=None):
     """Package already encoded streams. Keep both elementary payloads intact."""
     seq = b'\0\0\1\xb3'
     ext = b'\0\0\1\xb5'
     pic = b'\0\0\1\0'
     count = video.count(pic)
     if not count or len(video) < 22 or not video.startswith(seq):
-        raise ValueError('expected MPEG-2 elementary video')
+        raise ValueError('expected an MPEG video elementary stream')
+    detected = 2 if video[12:16] == ext else 1
+    if mpeg is not None and mpeg != detected:
+        raise ValueError('requested MPEG version conflicts with the sequence header')
+    mpeg2 = detected == 2
     frames = split_pictures(video, count)
     shape = video[4:8]
     dims = int.from_bytes(shape[:3], 'big')
@@ -76,7 +80,9 @@ def mux(video, adx):
         if len(frame) >= 98304 - 128:
             raise ValueError(f'picture {i} exceeds the example coded buffer')
         if frame.startswith(seq):
-            if (len(frame) < 22 or frame[4:8] != shape or frame[11] & 3 or frame[12:16] != ext or
+            if len(frame) < 12 or frame[4:8] != shape or frame[11] & 3:
+                raise ValueError(f'unsupported sequence at picture {i}')
+            if mpeg2 and (len(frame) < 22 or frame[12:16] != ext or
                     frame[16] >> 4 != 1 or frame[17] & 15 != 10 or
                     frame[18] & 224 or not frame[19] & 1 or frame[21] & 127):
                 raise ValueError(f'unsupported sequence at picture {i}')
@@ -84,11 +90,17 @@ def mux(video, adx):
         if len(frame) < at + 8:
             raise ValueError(f'truncated picture {i}')
         kind = (frame[at + 5] >> 3) & 7
+        if kind not in (1, 2) or (not i and kind != 1):
+            raise ValueError(f'expected I/P video starting with an I-picture at picture {i}')
+        if not mpeg2:
+            if ext in frame:
+                raise ValueError(f'unexpected MPEG-2 extension at picture {i}')
+            continue
         e = frame.find(ext, at + 4)
         if (kind == 2 and e >= 0 and e + 6 <= len(frame) and
                 (not 1 <= (frame[e+4] & 15) <= 7 or not 1 <= frame[e+5] >> 4 <= 7)):
             raise ValueError(f'unsupported motion range at picture {i}')
-        if (kind not in (1, 2) or (not i and kind != 1) or e != at + (8 if kind == 1 else 9) or
+        if (e != at + (8 if kind == 1 else 9) or
                 e + 9 > len(frame) or frame[e+4] >> 4 != 8 or
                 frame[e+6] & 15 != 3 or frame[e+7:e+9] != b'\x41\x80' or
                 frame.find(ext, e + 4) >= 0):
@@ -104,19 +116,21 @@ def mux(video, adx):
     if not samples <= stated <= ((samples+31)//32)*32:
         raise ValueError('ADX duration does not match video')
     adx = adx[:12] + samples.to_bytes(4, 'big') + adx[16:]
-    return program(frames, 3000, [adx], header, True)
+    return program(frames, 3000, [adx], header, mpeg2)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mpeg', type=int, choices=(1, 2),
+                        help='require a specific video version (default: detect from input)')
     parser.add_argument('video', type=Path)
     parser.add_argument('audio', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     try:
-        if args.output.suffix.lower() != '.ksfd':
-            raise ValueError('use a .ksfd output path')
-        movie = mux(args.video.read_bytes(), args.audio.read_bytes())
+        if args.output.suffix.lower() != '.sfd':
+            raise ValueError('use a .sfd output path')
+        movie = mux(args.video.read_bytes(), args.audio.read_bytes(), args.mpeg)
         with args.output.open('xb') as out:
             out.write(movie)
     except (OSError, ValueError) as exc:

@@ -241,8 +241,8 @@ the game owns the scene. The stress build adds a silent memory-backed
 inset. See [movie queues and audio controls](libSFD/README.md#separate-media-and-render-owners)
 for the ownership and buffering rules.
 
-For progressive MPEG-2 video and ADX, see the [KSFD example and muxer](libSFD/KSFD.md).
-Build it with `make media-ksfd`.
+For one stereo ADX track with MPEG-1 or progressive MPEG-2, use the
+[SFD example and muxer](libSFD/SFD.md). Build it with `make media-sfd`.
 
 Rebuild the kernel and media libraries together for the PVR display
 gate, YUV row uploads and cooperative gain and pan changes. From this directory use

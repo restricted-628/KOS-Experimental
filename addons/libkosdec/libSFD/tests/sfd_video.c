@@ -1,4 +1,4 @@
-/* Exercise the marked MPEG-2 program with fragmented PES input. */
+/* Exercise both SFD video codecs with fragmented PES input. */
 #include "../src/mpeg_internal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -65,13 +65,14 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
     }
     assert(frames == 120 && audio == 288 + 4000 * 36 + 18 && fgetc(raw) == EOF);
     double mae = (double)error / (frames * sizeof(reference));
-    printf("KSFD %u pictures, %zu ADX bytes, mean absolute difference %.6f\n", frames, audio, mae);
+    printf("SFD MPEG-%d %u pictures, %zu ADX bytes, mean absolute difference %.6f\n",
+           demux.mpeg2 ? 2 : 1, frames, audio, mae);
     assert(mae < 0.5);
     return 0;
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3);
+    assert(argc == 4);
     FILE *movie = fopen(argv[1], "rb"), *raw = fopen(argv[2], "rb");
     assert(movie && raw && !fseek(movie, 0, SEEK_END));
     long n = ftell(movie);
@@ -82,7 +83,13 @@ int main(int argc, char **argv) {
     fclose(movie);
     assert(!decode(bytes, n, raw));
     fclose(raw);
-    /* A missing profile marker must not enable MPEG-2 for an ordinary SFD. */
+    if(!strcmp(argv[3], "1")) {
+        assert(!memcmp(bytes + 30, "SofdecStream", 12));
+        free(bytes);
+        return 0;
+    }
+    assert(!strcmp(argv[3], "2"));
+    /* Reject an unknown version before decoding a picture. */
     assert(!memcmp(bytes + 30, "KOSdecM2\1", 9));
     bytes[38] = 2;
     assert(decode(bytes, n, NULL) < 0);

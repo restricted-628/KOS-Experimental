@@ -26,6 +26,13 @@ the player's packet buffer. Output must fit a single 32-bit RIFF file.
 Check playback and memory on the target; an accepted encode is not a
 real-time guarantee.
 
+## SFD muxer
+
+Combine encoded 30 fps I/P video and 32 kHz stereo ADX with
+`python3 sfdmux.py video.m2v music.adx movie.sfd`. The same command works
+with MPEG-1 video. Use `--mpeg 1` or `--mpeg 2` to check the codec.
+See [SFD authoring and playback](../libSFD/SFD.md) for input limits.
+
 ## SFD bitrate
 
 Build and run the host tool from the addon directory.
@@ -44,8 +51,8 @@ The peak is a sliding window in coded order covering one nominal second
 and GOP headers count toward the following picture. The largest picture
 helps identify unusually large bursts.
 
-Use one complete fixed-format MPEG-1 SFD program per file. The estimates
-include every language and file padding. They exclude seeks, filesystem
+Use one complete fixed-format MPEG-1 or MPEG-2 SFD program per file.
+The estimates include every language and file padding. They exclude seeks, filesystem
 traffic and other assets. They assume continuous playback and do not
 model read-ahead or timestamp gaps. The tool measures traffic without
 decoding pictures or qualifying real-time performance.

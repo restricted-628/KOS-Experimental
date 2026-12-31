@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 Joseph Black */
-/* Offline MPEG-1 picture and multiplex traffic estimates for SFD authoring. */
+/* Offline MPEG picture and multiplex traffic estimates for SFD authoring. */
 #include <kosdec/sfd.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -9,7 +9,7 @@ struct survey {
     uint64_t window[60], sum, peak_window, peak_picture;
     uint32_t prefix;
     unsigned width, height, rate, fps, header_left;
-    bool have_picture, ended;
+    bool have_picture, ended, mpeg2;
 };
 
 static const unsigned nominal[] = {0, 24, 24, 25, 30, 30, 50, 60, 60};
@@ -30,7 +30,7 @@ static void close_picture(struct survey *s, uint64_t end) {
 }
 
 /* Carry the elementary stream prefix across packet and input boundaries.
-   An MPEG-1 sequence starts with 12-bit width and height, aspect and rate. */
+   An MPEG sequence starts with 12-bit width and height, aspect and rate. */
 static bool video_span(struct survey *s, const uint8_t *p, size_t n) {
     for(size_t i = 0; i < n; ++i) {
         ++s->video;
@@ -97,6 +97,7 @@ static bool measure(FILE *file, struct survey *s) {
             if(r != KOSDEC_SFD_DEMUX_PACKET)
                 return false;
             if(packet.stream_id == 0xe0) {
+                s->mpeg2 = packet.mpeg2;
                 if(!video_span(s, packet.data, packet.bytes))
                     return false;
             } else {
@@ -112,8 +113,8 @@ static void report(const char *name, const struct survey *s) {
         fps *= 1000.0 / 1001.0;
     double seconds = s->pictures / fps;
     uint64_t count = s->pictures < s->fps ? s->pictures : s->fps;
-    printf("%s  %ux%u  %.3f fps  %" PRIu64 " pictures  %.3f s\n",
-           name, s->width, s->height, fps, s->pictures, seconds);
+    printf("%s  MPEG-%u  %ux%u  %.3f fps  %" PRIu64 " pictures  %.3f s\n",
+           name, s->mpeg2 ? 2u : 1u, s->width, s->height, fps, s->pictures, seconds);
     printf("  E0 video %.1f kbit/s  peak %" PRIu64 " pictures %.1f kbit/s"
            "  largest picture %" PRIu64 " bytes\n",
            s->video * 0.008 / seconds, count, s->peak_window * 0.008 * fps / count,
@@ -146,7 +147,7 @@ int main(int argc, char **argv) {
         if(measure(file, &s))
             report(argv[i], &s);
         else {
-            fprintf(stderr, "%s: expected one complete, fixed-format MPEG-1 SFD program\n", argv[i]);
+            fprintf(stderr, "%s: expected one complete, fixed-format SFD program\n", argv[i]);
             status = 1;
         }
         fclose(file);
