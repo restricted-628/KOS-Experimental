@@ -7,8 +7,8 @@
 
 /* One macroblock, compacted to the 1..6 blocks with AC coefficients.
    Each target consumes 64 natural-order floats. Low means only the first
-   ten zigzag positions can be nonzero. The byte destination may be
-   unaligned. Only intra luma can have a bias of 16. */
+   ten zigzag positions and an optional +1 at index 63 can be nonzero.
+   The byte destination may be unaligned. Only intra luma can have a bias of 16. */
 struct sfd_idct_target {
     uint8_t *dst;
     uint16_t stride;

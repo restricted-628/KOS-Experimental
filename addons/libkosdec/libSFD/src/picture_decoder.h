@@ -374,8 +374,60 @@ static void sfd_motion_plane(const uint8_t *src, uint8_t *dst,
     }
 }
 
+/* A skipped P macroblock and a coded one with a zero motion vector
+   use the same 16x16 luma and two 8x8 chroma rectangles. All three
+   planes are consecutive and dimensions are multiples of sixteen. */
+static __attribute__((noinline)) void sfd_stationary(const struct sfd_picture *ref,
+    struct sfd_picture *target, unsigned width, unsigned column, unsigned row) {
+    const unsigned y = (row * width + column) * 16;
+    const unsigned uv = row * width * 4 + column * 8;
+#ifdef __sh__
+    const uint8_t *src = ref->plane[0] + y;
+    uint8_t *dst = target->plane[0] + y + 16;
+    __asm__ volatile(
+        "fschg\n\t"
+        ".rept 16\n\t"
+        "fmov.d @%[src]+,dr0\n\t" "fmov.d @%[src],dr2\n\t"
+        "add %[step],%[src]\n\t"
+        "fmov.d dr2,@-%[dst]\n\t" "fmov.d dr0,@-%[dst]\n\t"
+        "add %[pitch],%[dst]\n\t"
+        ".endr\n\t"
+        "fschg"
+        : [src] "+&r"(src), [dst] "+&r"(dst)
+        : [step] "r"(width - 8), [pitch] "r"(width + 16)
+        : "fr0", "fr1", "fr2", "fr3", "memory");
+    for(unsigned i = 1; i <= 2; ++i) {
+        src = ref->plane[i] + uv;
+        dst = target->plane[i] + uv;
+        __asm__ volatile(
+            "fschg\n\t"
+            ".rept 8\n\t"
+            "fmov.d @%[src],dr0\n\t" "add %[pitch],%[src]\n\t"
+            "fmov.d dr0,@%[dst]\n\t" "add %[pitch],%[dst]\n\t"
+            ".endr\n\t"
+            "fschg"
+            : [src] "+&r"(src), [dst] "+&r"(dst)
+            : [pitch] "r"(width / 2)
+            : "fr0", "fr1", "memory");
+    }
+#else
+    for(unsigned i = 0; i < 3; ++i) {
+        unsigned start = i ? uv : y, size = i ? 8 : 16;
+        for(unsigned j = 0; j < size; ++j, start += i ? width / 2 : width)
+            memcpy(target->plane[i] + start, ref->plane[i] + start, size);
+    }
+#endif
+}
+
 static void sfd_predict(struct context *ctx, const struct sfd_picture_decoder *dec,
     struct sfd_picture *target, const struct sfd_slice *slice, unsigned type) {
+    /* P pictures have already validated the newest reference. The
+       general path also handles word-aligned caller workspaces. */
+    if(type == SFD_P && !slice->vector[0].x && !slice->vector[0].y &&
+       !(((uintptr_t)target->plane[0] | (uintptr_t)dec->image[dec->newest].plane[0]) & 7u)) {
+        sfd_stationary(&dec->image[dec->newest], target, dec->width, slice->column, slice->row);
+        return;
+    }
     bool forward = type == SFD_P || (slice->direction & SFD_FORWARD);
     bool backward = type == SFD_B && (slice->direction & SFD_BACKWARD);
     for(unsigned reference = 0; reference < 2; ++reference) {

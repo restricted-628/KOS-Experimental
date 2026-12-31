@@ -29,6 +29,13 @@ fixture command and boot `media-sfd-qvga.elf`. The disc filename stays
 `wide.sfd`. To preserve a 640×448 image at this size, scale to 320×224
 and pad eight black rows above and below before encoding.
 
+For native 640×448 at 30 fps, build `media-sfd-640x448` and use
+`--640x448` with either fixture codec. The player presents the full image
+at 1:1 with 16 black rows above and below. It uses one 640-pixel stride
+and point sampling. Each decoded picture costs 420 KiB before metadata.
+Use `SFD_PICTURE_SLOTS` to budget main RAM for short bursts. A longer
+queue cannot compensate for sustained decode times above 33.3 ms.
+
 `QUEUE PASS` indicates that playback completed and audio accounting
 passed. Check `displayed`, `skips`, `superseded`, `starved` and the lag
 report separately. A long high-motion scene can exhaust the decoded

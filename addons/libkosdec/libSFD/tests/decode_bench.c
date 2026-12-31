@@ -46,7 +46,9 @@ static void check_transform(void) {
                 seed = seed * 1664525u + 1013904223u;
                 float value = block + j < 64 ? (i == block + j ? -175 : 0) :
                               (int)(seed >> 20) - 2048;
-                coeff[j * 64 + i] = low && i / 8 + i % 8 > 3 ? 0 : value;
+                if(low && i / 8 + i % 8 > 3)
+                    value = i == 63 && ((block + j) & 4) ? 1 : 0;
+                coeff[j * 64 + i] = value;
             }
         }
         CHECK(!kosdec_sfd_private_idct_batch_f32(coeff, expected, count));

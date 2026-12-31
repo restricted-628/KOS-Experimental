@@ -169,7 +169,11 @@ complete:
         if(next == 1 && (parity & 7) != 4 && !bits->context->block)
             return next;
         coef[63] = (float)((int)coef[63] ^ 1);
-        next = 64;
+        /* Preserve the short transform when only the mismatch bit
+           occupies the high frequencies. Force a transform for DC
+           halfway cases. Both the dense and observer paths see +1. */
+        if(next == 1)
+            next = 2;
     }
     return next;
 }

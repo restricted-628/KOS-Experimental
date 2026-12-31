@@ -52,20 +52,21 @@ media-example media-stress: media
 	    "$(media_root)/ahx/$(AHX_SYNTH)/sh4/libAHX.a" "$(media_root)/adx/sh4/libADX.a" \
 	    -o "$(media_root)/$(if $(filter media-stress,$@),media-stress,media-group).elf"
 
-.PHONY: media-queue media-single media-qvga media-sfd media-sfd-qvga media-480x336 media-640x448 media-640x480
+.PHONY: media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 media-480x336 media-640x448 media-640x480
 SFD_VBLANK_LEAD ?= 0
 SFD_PICTURE_SLOTS ?= 5
 SFD_OIX ?= 0
 SFD_OIX_PAGE_KIB ?= 4
 oix_suffix = $(if $(filter 1,$(SFD_OIX)),-oix$(if $(filter 64 1024,$(SFD_OIX_PAGE_KIB)),-$(SFD_OIX_PAGE_KIB)k))
 media-sfd-qvga: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_QVGA -DSFD_ONE_TRACK
+media-sfd-640x448: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_640X448 -DSFD_ONE_TRACK
 media-sfd: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_480X336 -DSFD_ONE_TRACK
 media-480x336: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_480X336
 media-640x448: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_640X448
 media-640x480: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_640X480
 media-qvga: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_QVGA
 media-single: queue_flags = -DSFD_SINGLE_MOVIE
-media-queue media-single media-qvga media-sfd media-sfd-qvga media-480x336 media-640x448 media-640x480: media
+media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 media-480x336 media-640x448 media-640x480: media
 	$(SH_CC) $(queue_flags) -DSFD_OIX=$(SFD_OIX) -DSFD_OIX_PAGE_KIB=$(SFD_OIX_PAGE_KIB) \
 	    -DSFD_VBLANK_LEAD=$(SFD_VBLANK_LEAD) \
 	    -DSFD_PICTURE_SLOTS=$(SFD_PICTURE_SLOTS) -O2 -std=gnu17 -Wall -Wextra -Werror -IlibADX/include -IlibSFD/include \

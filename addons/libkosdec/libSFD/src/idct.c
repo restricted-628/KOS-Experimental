@@ -82,12 +82,13 @@ static inline float round_float_residual(float biased) {
     "ftrc fr6,fpul\n\t" "sts fpul,%[v]\n\t" \
     "mov.w %[v],@%[out]\n\t" "add #16,%[out]\n\t"
 
-/* Up to zigzag slot 9, only the low four coefficients on each
-   axis can be occupied. Preserve the full butterfly's product order. */
-#define SFD_IDCT_LOW \
+/* Up to zigzag slot 9, only the first four coefficients on each
+   axis and the MPEG-2 mismatch corner can be occupied. Supply the
+   last odd input separately in the column pass. */
+#define SFD_IDCT_LOW(last) \
     "fmov.s @%[in]+,fr0\n\t" "fmov.s @%[in]+,fr4\n\t" \
     "fmov.s @%[in]+,fr1\n\t" "fmov.s @%[in]+,fr5\n\t" \
-    "fldi0 fr6\n\t"         "fldi0 fr7\n\t" \
+    "fldi0 fr6\n\t"         last \
     "fmov fr1,fr14\n\t"     "fmul %[c2],fr1\n\t" \
     "fmul %[c6],fr14\n\t"   "ftrv xmtrx,fv4\n\t" \
     "fmov fr0,fr3\n\t"      SFD_IDCT_FINISH
@@ -96,7 +97,7 @@ static inline float round_float_residual(float biased) {
 static inline void idct_low_first(const float *coeff, float *transposed) {
     for(unsigned y = 0; y < 3; ++y) {
         float *out = transposed + y;
-        __asm__ volatile(SFD_IDCT_LOW
+        __asm__ volatile(SFD_IDCT_LOW("fldi0 fr7\n\t")
             SFD_LOW_STORE(fr7) SFD_LOW_STORE(fr3) SFD_LOW_STORE(fr2) SFD_LOW_STORE(fr15)
             SFD_LOW_STORE(fr5) SFD_LOW_STORE(fr4) SFD_LOW_STORE(fr14) SFD_LOW_STORE(fr1)
             : [in] "+&r"(coeff), [out] "+&r"(out)
@@ -158,7 +159,7 @@ static inline void idct_sh4(const float *coeff, int16_t *residual) {
 #define SFD_ADD_NEXT(reg) \
     SFD_SIGNED_ROUND(reg) SFD_READ_PIXEL "ftrc fr6,fpul\n\t" SFD_ADD_PIXEL
 
-#define SFD_ADD_OUTPUT \
+#define SFD_ADD_OUTPUT(...) \
     "fmov %[scale],fr0\n\t" \
     SFD_SIGNED_ROUND(fr7) "ftrc fr6,fpul\n\t" \
     SFD_ADD_NEXT(fr3) SFD_ADD_NEXT(fr2) SFD_ADD_NEXT(fr15) \
@@ -167,7 +168,7 @@ static inline void idct_sh4(const float *coeff, int16_t *residual) {
     : [in] "+&r"(in), [out] "+&r"(out), [v] "=&r"(v), [px] "=&r"(px) \
     : [c2] "f"(C2), [c6] "f"(C6), [scale] "f"(0.125f), \
       [zero] "f"(0.0f), [pos] "f"(0.5f), [neg] "f"(-0.5f), \
-      [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) \
+      [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) __VA_OPT__(,) __VA_ARGS__ \
     : SFD_IDCT_CLOBBERS, "fpul", "t"
 
 static void idct_add(float *transposed, const float *coeff, uint8_t *dst, unsigned stride) {
@@ -177,18 +178,29 @@ static void idct_add(float *transposed, const float *coeff, uint8_t *dst, unsign
         uint8_t *out = dst + x;
         int v, px;
         __asm__ volatile(SFD_IDCT_ROW
-            SFD_ADD_OUTPUT);
+            SFD_ADD_OUTPUT());
     }
 }
 
+/* MPEG-2 mismatch control may populate only (7,7) outside the
+   low triangle. The first transform of [0,...,0,1] is the final
+   basis column, mirrored and negated. Carry it into the last odd
+   input of each column without filling the other four rows. */
+static const float *sfd_last_row(const float *coeff) {
+    static const float zero[8] = {0};
+    static const float one[8] = {C7, -C5, C3, -C1, C1, -C3, C5, -C7};
+    return coeff[63] == 0 ? zero : one;
+}
+
 static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride) {
+    const float *last = sfd_last_row(coeff);
     idct_low_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
         uint8_t *out = dst + x;
         int v, px;
-        __asm__ volatile(SFD_IDCT_LOW
-            SFD_ADD_OUTPUT);
+        __asm__ volatile(SFD_IDCT_LOW("fmov.s @%[last],fr7\n\t")
+            SFD_ADD_OUTPUT([last] "r"(last + x)));
     }
 }
 
@@ -209,7 +221,7 @@ static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, un
     "sts fpul,%[v]\n\t" "ftrc " #tmp ",fpul\n\t" \
     "sub %[bias],%[v]\n\t" SFD_CLAMP_STORE
 
-#define SFD_PUT_OUTPUT \
+#define SFD_PUT_OUTPUT(...) \
     "fmov %[scale],fr0\n\t" \
     SFD_ROUND(fr7,fr6) SFD_ROUND(fr3,fr7) "ftrc fr6,fpul\n\t" \
     SFD_ROUND(fr2,fr6) SFD_PUT_NEXT(fr7) \
@@ -223,7 +235,7 @@ static void idct_add_low(float *transposed, const float *coeff, uint8_t *dst, un
     : [in] "+&r"(in), [out] "+&r"(out), [v] "=&r"(v) \
     : [c2] "f"(C2), [c6] "f"(C6), [scale] "f"(0.125f), \
       [pos] "f"(0.5f), [bias] "r"(bias), \
-      [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) \
+      [limit] "r"(255), [nil] "r"(0), [stride] "r"(stride) __VA_OPT__(,) __VA_ARGS__ \
     : SFD_IDCT_CLOBBERS, "fpul", "t"
 
 static void idct_put(float *transposed, const float *coeff, uint8_t *dst, unsigned stride, int bias) {
@@ -233,18 +245,19 @@ static void idct_put(float *transposed, const float *coeff, uint8_t *dst, unsign
         uint8_t *out = dst + x;
         int v;
         __asm__ volatile(SFD_IDCT_ROW
-            SFD_PUT_OUTPUT);
+            SFD_PUT_OUTPUT());
     }
 }
 
 static void idct_put_low(float *transposed, const float *coeff, uint8_t *dst, unsigned stride, int bias) {
+    const float *last = sfd_last_row(coeff);
     idct_low_first(coeff, transposed);
     const float *in = transposed;
     for(unsigned x = 0; x < 8; ++x) {
         uint8_t *out = dst + x;
         int v;
-        __asm__ volatile(SFD_IDCT_LOW
-            SFD_PUT_OUTPUT);
+        __asm__ volatile(SFD_IDCT_LOW("fmov.s @%[last],fr7\n\t")
+            SFD_PUT_OUTPUT([last] "r"(last + x)));
     }
 }
 #undef SFD_PUT_OUTPUT
