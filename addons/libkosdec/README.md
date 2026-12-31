@@ -10,8 +10,8 @@ KOSdec groups independently linkable Dreamcast media components:
 - [libAHX](libAHX/README.md): incremental mono AHX decoding and streaming PCM16.
 - `libMP2`: [MPEG-1 Audio Layer II](libMP2/README.md) to PCM16, with incremental input.
 - [libAFS](libAFS/README.md): bounded archive reader, resident partition lookup, sparse overlays and host authoring.
-- [libACX](libACX/README.md): ordinal archive reader, plus host packing and extraction tools.
-- `tools`: host ADX asset compatibility checker.
+- [libACX](libACX/README.md): ordinal archive reader with host-generated indices, packing and extraction.
+- [Host tools](tools/README.md) include ADX inspection, MP2 import and TM2X/DK4 authoring.
 
 libADX provides incremental float decoding, repeat and release,
 buffered file and direct-disc input, ACX/AFS lookup, stream joints, and a
@@ -20,6 +20,15 @@ fiber-fed player. Checked playback is qualified for the profiles in the
 behavior remain unverified.
 
 See [Copyright and licenses](PROVENANCE.md) for contributor and dependency notices.
+
+## Build the complete set
+
+After sourcing the fork environment, run `gmake codecs` in this directory
+to build all nine SH-4 libraries. To stage matching headers and archives
+for a game, run `gmake codecs-install PREFIX=/absolute/path/to/addons`.
+Use a fresh destination and rebuild consumers, including any program that
+embeds an ACX archive handle. The default target still builds ADX alone.
+Host programs are built separately.
 
 ## Build the current component
 
