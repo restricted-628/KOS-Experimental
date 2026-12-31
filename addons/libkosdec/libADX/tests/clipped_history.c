@@ -74,7 +74,24 @@ static void check_jobs(void) {
     CHECK(h[0] == INT16_MAX && h[1] == INT16_MAX);
 }
 
+static void check_endpoints(void) {
+    /* At scale 8192, -4 is exactly representable PCM minimum. +4 and
+       -5 both clip. Exercise both nibble positions and unaligned input. */
+    _Alignas(4) uint8_t storage[19] = {0, 0x1f, 0xff};
+    for(unsigned i=0; i<16; ++i)
+        storage[3+i] = i & 1 ? 0xbc : 0xc4;
+    const int16_t zero[2] = {0, 0};
+    int16_t endpoints[64] = {0}, history[2] = {0};
+    CHECK(media_adx_channel_group(storage+1,32,zero,history,endpoints,2)==16);
+    for(unsigned i=0; i<32; ++i) {
+        CHECK(endpoints[i*2]==(i%4==1 ? INT16_MAX : INT16_MIN));
+        CHECK(endpoints[i*2+1]==0);
+    }
+    CHECK(history[0]==INT16_MIN && history[1]==INT16_MIN);
+}
+
 int main(void) {
+    check_endpoints();
     /* c0=1, c1=0, scale=8192. Every intermediate is exactly binary32.
        +7,-7 => +57344,0; emitted PCM is +32767,0.
        Feeding clipped +32767 back would make the second output -24577.

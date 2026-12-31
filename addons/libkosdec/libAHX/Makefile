@@ -20,7 +20,7 @@ endif
 WARNINGS = -std=gnu17 -Wall -Wextra -Werror -Iinclude
 FP_FLAGS = -fno-fast-math -ffp-contract=off -frounding-math -fno-lto
 PUBLIC_HEADERS = include/kosdec/ahx.h include/kosdec/ahx_stream.h include/kosdec/ahx_player.h
-HEADERS = $(PUBLIC_HEADERS) src/frame.h src/tables.h
+HEADERS = $(PUBLIC_HEADERS) src/frame.h src/tables.h ../layer2_internal.h
 SOURCES = src/parser.c src/decoder.c src/stream.c
 MODE_BUILD = $(BUILD)/$(AHX_SYNTH)
 SH_OBJECTS = $(patsubst src/%.c,$(MODE_BUILD)/sh4/%.o,$(SOURCES))
@@ -28,6 +28,8 @@ SH_OBJECTS = $(patsubst src/%.c,$(MODE_BUILD)/sh4/%.o,$(SOURCES))
 .PHONY: sh4 install test sanitize clean
 sh4: $(MODE_BUILD)/sh4/libAHX.a
 
+# decode_granule installs the required FPSCR once for all SH4ZAM dots.
+$(MODE_BUILD)/sh4/decoder.o: private SH_CFLAGS += -DNDEBUG
 $(MODE_BUILD)/sh4/%.o: src/%.c $(HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(SH_CC) $(SH_CFLAGS) $(WARNINGS) $(FP_FLAGS) $(SYNTH_INCLUDES) $(SYNTH_FLAGS) -MD -MP -c $< -o $@

@@ -1,5 +1,5 @@
 /* Copyright (C) 2026 Joseph Black */
-/* Original scalar ADX math. */
+/* Block ADX prediction and PCM conversion. */
 #include "adx_math.h"
 #include <sh4zam/shz_cdefs.h>
 #if !defined(__sh__)
@@ -43,18 +43,17 @@ SHZ_FORCE_INLINE float multiply(float a, float b) {
 /* Finite domain is established by coefficient admission and bounded jobs.
    Test representable endpoints BEFORE the signed conversion. */
 SHZ_FORCE_INLINE int16_t pcm16(float scaled, unsigned *clips) {
-    if(scaled >= 0x1p31f) {
+    /* Compare against the last in-range binary32 value. SH-4 can use
+       FCMP/GT alone for each bound. INT32_MIN itself is representable. */
+    if(scaled > 0x1.fffffep30f) {
         ++*clips;
         return INT16_MAX;
     }
-    if(scaled <= -0x1p31f) {
-        *clips += scaled < -0x1p31f;
+    if(scaled < -0x1p31f) {
+        ++*clips;
         return INT16_MIN;
     }
-    int32_t word = (int32_t)scaled;
-    uint32_t upper = (uint32_t)word >> 16;
-    int32_t sample = upper < 32768u ? (int32_t)upper : (int32_t)upper - 65536;
-    return (int16_t)sample;
+    return (int16_t)((int32_t)scaled >> 16);
 }
 
 struct predictor {
@@ -68,15 +67,102 @@ static const float residual_q16[16] = {
     -0x8p16f, -0x7p16f, -0x6p16f, -0x5p16f, -0x4p16f, -0x3p16f, -0x2p16f, -0x1p16f
 };
 
+#ifdef __sh__
+/* Interleave both predictors with input extraction and PCM stores. The
+   floating history never sees saturation. Use the C path when a block has
+   a partial output or contains unpublished samples. */
+#define ADX_PAIR(a,b) { (a)*65536.0f, (b)*65536.0f }
+#define ADX_ROW(a) { ADX_PAIR(a,0), ADX_PAIR(a,1), ADX_PAIR(a,2), ADX_PAIR(a,3), \
+    ADX_PAIR(a,4), ADX_PAIR(a,5), ADX_PAIR(a,6), ADX_PAIR(a,7), ADX_PAIR(a,-8), \
+    ADX_PAIR(a,-7), ADX_PAIR(a,-6), ADX_PAIR(a,-5), ADX_PAIR(a,-4), \
+    ADX_PAIR(a,-3), ADX_PAIR(a,-2), ADX_PAIR(a,-1) }
+static const float pairs[16][16][2] __attribute__((aligned(32))) = {
+    ADX_ROW(0), ADX_ROW(1), ADX_ROW(2), ADX_ROW(3),
+    ADX_ROW(4), ADX_ROW(5), ADX_ROW(6), ADX_ROW(7),
+    ADX_ROW(-8), ADX_ROW(-7), ADX_ROW(-6), ADX_ROW(-5),
+    ADX_ROW(-4), ADX_ROW(-3), ADX_ROW(-2), ADX_ROW(-1)
+};
+#undef ADX_PAIR
+#undef ADX_ROW
+static inline void expand_full(struct predictor *p, const uint8_t *in, float scale,
+                               int16_t *pcm, unsigned stride, unsigned *clips) {
+    unsigned n = 8;
+    int v;
+    float x = p->latest, y = p->preceding;
+    unsigned count = *clips;
+    /* Keep both copies visible to GCC for SH branch and pool distances.
+       FTRC saturates to the signed endpoints under the required masked
+       traps profile. Count overflows separately, including exact INT32_MIN
+       in the in-range set. Neither conversion changes float feedback. */
+#define ADX_DECODE_PAIR \
+        "mov.b @%[in]+,r0\n\t" "fmul %[c1],%[y]\n\t" \
+        "extu.b r0,r0\n\t" "fmov %[c0],fr0\n\t" \
+        "shll2 r0\n\t" "add r0,r0\n\t" \
+        "fmac fr0,%[x],%[y]\n\t" "add %[lut],r0\n\t" \
+        "fmov.s @r0+,fr1\n\t" "fmov.s @r0,fr2\n\t" \
+        "fmul %[c1],%[x]\n\t" "fmov %[scale],fr0\n\t" \
+        "fmac fr0,fr1,%[y]\n\t" "fmov %[c0],fr0\n\t" \
+        "fmac fr0,%[y],%[x]\n\t" \
+        "fcmp/gt %[hi],%[y]\n\t" "fmov %[scale],fr0\n\t" \
+        "addc %[zero],%[count]\n\t" "fcmp/gt %[y],%[lo]\n\t" \
+        "fmac fr0,fr2,%[x]\n\t" "addc %[zero],%[count]\n\t" \
+        "ftrc %[y],fpul\n\t" \
+        "fcmp/gt %[hi],%[x]\n\t" "addc %[zero],%[count]\n\t" \
+        "sts fpul,%[v]\n\t" "ftrc %[x],fpul\n\t" \
+        "swap.w %[v],%[v]\n\t" "fcmp/gt %[x],%[lo]\n\t" \
+        "mov.w %[v],@%[out]\n\t" "add %[step],%[out]\n\t" \
+        "sts fpul,%[v]\n\t" "addc %[zero],%[count]\n\t" \
+        "swap.w %[v],%[v]\n\t" "mov.w %[v],@%[out]\n\t" \
+        "add %[step],%[out]\n\t"
+    __asm__ volatile(
+        "1:\n\t"
+        ADX_DECODE_PAIR
+        ADX_DECODE_PAIR
+        "dt %[n]\n\t" "bf 1b"
+        : [in] "+&r"(in), [out] "+&r"(pcm), [x] "+&f"(x), [y] "+&f"(y),
+          [n] "+&r"(n), [count] "+&r"(count), [v] "=&r"(v)
+        : [step] "r"(stride * 2), [zero] "r"(0), [lut] "r"(pairs),
+          [hi] "f"(0x1.fffffep30f), [lo] "f"(-0x1p31f), [c0] "f"(p->c0),
+          [c1] "f"(p->c1), [scale] "f"(scale)
+        : "fr0","fr1","fr2","r0","t","fpul","memory");
+#undef ADX_DECODE_PAIR
+    p->latest = x;
+    p->preceding = y;
+    *clips = count;
+}
+#endif
+
 SHZ_FORCE_INLINE void expand_block(struct predictor *p, const uint8_t block[18],
                                   unsigned frames, unsigned visible, int16_t *pcm,
                                   unsigned stride, unsigned *clips) {
     /* Encoding 3 uses 13 scale bits; the high control bit was checked above. */
     unsigned scale_word = (unsigned)block[0] * 256u + block[1];
     float scale = (float)((scale_word & 0x1fffu) + 1u);
+#ifdef __sh__
+    if(visible == 32) {
+        expand_full(p, block + 2, scale, pcm, stride, clips);
+        return;
+    }
+#endif
     float h1 = p->latest;
     float h2 = p->preceding;
-    for(unsigned i = 0; i < frames; ++i) {
+    /* Consume the visible prefix in pairs. A byte supplies two residuals.
+       Alternate the histories so the second predictor sees the original
+       floating-point result even when its PCM representation clipped. */
+    unsigned i = 0;
+    for(; i + 1 < visible; i += 2) {
+        unsigned packed = block[2 + i / 2];
+        float first = multiply(p->c1, h2);
+        first = multiply_add(p->c0, h1, first);
+        h2 = multiply_add(scale, residual_q16[packed >> 4], first);
+        float second = multiply(p->c1, h1);
+        second = multiply_add(p->c0, h2, second);
+        h1 = multiply_add(scale, residual_q16[packed & 15], second);
+        pcm[i * stride] = pcm16(h2, clips);
+        pcm[(i + 1) * stride] = pcm16(h1, clips);
+    }
+    /* Odd visible tails and hidden padding still advance prediction. */
+    for(; i < frames; ++i) {
         unsigned packed = block[2 + i / 2];
         float residual = residual_q16[(packed >> ((i & 1) ? 0 : 4)) & 15];
         float value = multiply(p->c1, h2);

@@ -2,16 +2,9 @@
 #include "mp2_internal.h"
 
 #include "tables.h"
+#include "../../layer2_internal.h"
 #include <stdalign.h>
 #include <string.h>
-
-#if defined(__sh__)
-#define SHZ_SH4_DOT_FIPR
-#include <sh4zam/shz_scalar.h>
-#if SHZ_BACKEND != SHZ_SH4
-#error libMP2 requires the SH4ZAM single-precision SH-4 backend
-#endif
-#endif
 
 struct bit_input {
     const uint8_t *data;
@@ -140,11 +133,7 @@ static bool read_triplet(struct bit_input *input, const struct quantizer *q,
     unsigned samples[3]) {
     if(q->grouped) {
         unsigned code = read_bits(input, q->bits);
-        for(unsigned i = 0; i < 3; ++i) {
-            samples[i] = code % q->levels;
-            code /= q->levels;
-        }
-        return !code && !input->failed;
+        return !input->failed && layer2_triplet(code, q->levels, samples);
     }
     for(unsigned i = 0; i < 3; ++i) {
         samples[i] = read_bits(input, q->bits);
@@ -213,19 +202,24 @@ static enum kosdec_mp2_result unpack(struct kosdec_mp2_decoder *d, const uint8_t
     return KOSDEC_MP2_OK;
 }
 
+#ifndef __sh__
 static float dot(const float *a, const float *b, unsigned count) {
     float sum = 0;
-#if defined(__sh__)
-    for(unsigned i = 0; i < count; i += 4) {
-        /* The pinned SH4ZAM wrapper places y,x,w,z in physical FIPR lanes. */
-        sum += shz_dot8f(a[i+1], a[i], a[i+3], a[i+2], b[i+1], b[i], b[i+3], b[i+2]);
-    }
-#else
     for(unsigned i = 0; i < count; ++i)
         sum += a[i] * b[i];
-#endif
     return sum;
 }
+
+static float layer2_cosine(const float *a, const float *b) {
+    return dot(a, b, 32);
+}
+static float layer2_window(const float *a, const float *rows[16], unsigned i) {
+    float taps[16];
+    for(unsigned tap = 0; tap < 16; ++tap)
+        taps[tap] = rows[tap][i];
+    return dot(a, taps, 16);
+}
+#endif
 
 static int16_t pcm16(float value) {
     if(value >= 32767.0f)
@@ -239,23 +233,20 @@ static void synthesis(float *history, unsigned head, const float *subband,
     int16_t *out, unsigned stride) {
     float *current = history + head;
     for(unsigned row = 0; row < 16; ++row) {
-        float value = dot(mp2_cosine[row], subband, BANDS);
+        float value = layer2_cosine(mp2_cosine[row], subband);
         current[row] = value;
         current[32 - row] = -value;
     }
     current[16] = 0;
     for(unsigned row = 33; row <= 48; ++row) {
-        float value = dot(mp2_cosine[row - 17], subband, BANDS);
+        float value = layer2_cosine(mp2_cosine[row - 17], subband);
         current[row] = value;
         current[96 - row] = value;
     }
+    const float *rows[16];
+    layer2_window_rows(history, head, rows);
     for(unsigned i = 0; i < BANDS; ++i) {
-        float taps[16];
-        for(unsigned tap = 0; tap < 16; ++tap) {
-            unsigned offset = head + i + 64u * tap + 32u * (tap & 1u);
-            taps[tap] = history[offset & (HISTORY - 1)];
-        }
-        out[i * stride] = pcm16(dot(mp2_window[i], taps, 16));
+        out[i * stride] = pcm16(layer2_window(mp2_window[i], rows, i));
     }
 }
 

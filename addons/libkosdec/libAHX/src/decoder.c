@@ -3,20 +3,14 @@
 #include <kosdec/ahx.h>
 #include "frame.h"
 #include "tables.h"
+#ifdef KOSDEC_AHX_FMAC
+#define LAYER2_FMAC
+#endif
+#include "../../layer2_internal.h"
 
 #include <stdalign.h>
 #include <string.h>
-#if defined(__sh__)
-#ifndef KOSDEC_AHX_FMAC
-/* The pinned SH4ZAM dot defaults to scalar C, even on SH-4. Select its
-   FIPR implementation for this translation unit only. */
-#define SHZ_SH4_DOT_FIPR
-#include <sh4zam/shz_scalar.h>
-#if SHZ_BACKEND != SHZ_SH4
-#error libAHX FIPR synthesis requires the SH4ZAM single-precision SH-4 backend
-#endif
-#endif
-#else
+#ifndef __sh__
 #include <fenv.h>
 #include <math.h>
 #if defined(__clang__)
@@ -94,27 +88,21 @@ static void prepare_frame(struct kosdec_ahx_decoder *d) {
 
 static inline float multiply_add(float a, float b, float c) {
 #if defined(__sh__)
-    register float first __asm__("fr0") = a;
-    __asm__("fmac %1,%2,%0" : "+f"(c) : "f"(first), "f"(b));
-    return c;
+    return layer2_mac(a, b, c);
 #else
     return fmaf(a, b, c);
 #endif
 }
 
+#ifndef __sh__
 #ifndef KOSDEC_AHX_FMAC
 static inline float dot4(const float *a, const float *b) {
-#if defined(__sh__)
-    /* The pinned scalar helper loads y,x,w,z into the physical lanes. */
-    return shz_dot8f(a[1], a[0], a[3], a[2], b[1], b[0], b[3], b[2]);
-#else
     /* Reference Flycast FIPR operation under the saved rounding mode. */
     double sum = (double)a[0] * b[0];
     sum += (double)a[1] * b[1];
     sum += (double)a[2] * b[2];
     sum += (double)a[3] * b[3];
     return (float)sum;
-#endif
 }
 #endif
 
@@ -129,6 +117,17 @@ static float dot(const float *a, const float *b, unsigned length) {
 #endif
     return sum;
 }
+
+static float layer2_cosine(const float *a, const float *b) {
+    return dot(a, b, 32);
+}
+static float layer2_window(const float *a, const float *rows[16], unsigned i) {
+    float taps[16];
+    for(unsigned tap = 0; tap < 16; ++tap)
+        taps[tap] = rows[tap][i];
+    return dot(a, taps, 16);
+}
+#endif
 
 static int16_t pcm16(float sample) {
     if(sample >= 0x1p31f)
@@ -146,23 +145,20 @@ static void synthesize(struct kosdec_ahx_decoder *d, const float *subband, int16
        the positive zero of the original sum on exact cancellation. */
     float *current = d->history + d->head;
     for(unsigned row = 0; row < 16; ++row) {
-        float value = dot(ahx_cosine[row], subband, AHX_SUBBANDS);
+        float value = layer2_cosine(ahx_cosine[row], subband);
         current[row] = value;
         current[32 - row] = value == 0.0f ? 0.0f : -value;
     }
     current[16] = 0.0f;
     for(unsigned row = 33; row <= 48; ++row) {
-        float value = dot(ahx_cosine[row - 17], subband, AHX_SUBBANDS);
+        float value = layer2_cosine(ahx_cosine[row - 17], subband);
         current[row] = value;
         current[96 - row] = value;
     }
+    const float *rows[16];
+    layer2_window_rows(d->history, d->head, rows);
     for(unsigned i = 0; i < AHX_SUBBANDS; ++i) {
-        float taps[16];
-        for(unsigned tap = 0; tap < 16; ++tap) {
-            unsigned at = d->head + i + 64u * tap + 32u * (tap % 2u);
-            taps[tap] = d->history[at & (HISTORY_LENGTH - 1)];
-        }
-        pcm[i] = pcm16(dot(ahx_window[i], taps, 16));
+        pcm[i] = pcm16(layer2_window(ahx_window[i], rows, i));
     }
 }
 
@@ -170,13 +166,7 @@ static bool unpack_band(unsigned q, const uint8_t *input, unsigned *at, unsigned
     unsigned width = ahx_code_bits(q);
     if(ahx_grouped(q)) {
         unsigned packed = ahx_read_bits(input, at, width);
-        unsigned levels = ahx_levels[q];
-        if(packed >= levels * levels * levels)
-            return false;
-        for(unsigned i = 0; i < 3; ++i) {
-            samples[i] = packed % levels;
-            packed /= levels;
-        }
+        return layer2_triplet(packed, ahx_levels[q], samples);
     } else {
         for(unsigned i = 0; i < 3; ++i)
             samples[i] = ahx_read_bits(input, at, width);
