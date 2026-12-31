@@ -160,7 +160,7 @@ int snd_stream_update(snd_stream_hnd_t h,const snd_stream_config_t *c,uint32_t f
     (void)h;
     assert(fields==(SND_CHANNEL_UPDATE_VOLUME|SND_CHANNEL_UPDATE_PAN) ||
            fields==SND_CHANNEL_UPDATE_FREQUENCY || fields==SND_CHANNEL_UPDATE_PAN ||
-           fields==SND_CHANNEL_UPDATE_ROUTING);
+           fields==SND_CHANNEL_UPDATE_ROUTING || fields==SND_CHANNEL_UPDATE_FILTER);
     mock_update_fields=fields;
     ++mock_updates;
     if(mock_failure==MOCK_UPDATE) return error();

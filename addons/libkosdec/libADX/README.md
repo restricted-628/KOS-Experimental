@@ -684,8 +684,13 @@ Rebuild consumers for the expanded implementation-owned player state.
 
 `kosdec_adx_player_set_filter_settings` stores the raw Dreamcast cutoff and
 resonance values and `kosdec_adx_player_get_filter_settings` reads them back.
-They persist across source rebinds. The compatibility route leaves playback
-unchanged by this setting. The producer PCM callback remains separate.
+They persist across source rebinds. To apply these settings to a normal
+PCM stream, call `kosdec_adx_player_enable_output_filter(player, true)`.
+Use a hardware cutoff level from 0 to 8191 and resonance from 0 to 31.
+All five envelope points receive the same level. Changes apply at start or
+through a live channel update. Pass false to bypass the hardware filter.
+The retained, mono-clock and stereo-transpose routes do not expose this
+control. The producer PCM callback remains separate.
 
 After checked stop of a compatible ordinary stereo handle, the initial
 transpose setter can stage a different rate before re-prime. The last

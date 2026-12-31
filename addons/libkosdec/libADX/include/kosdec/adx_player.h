@@ -633,9 +633,14 @@ int kosdec_adx_player_set_pan(struct kosdec_adx_player *, unsigned channel, int 
 /* Last successfully configured software setting, including AUTO; not device
    readback. Valid after failure/stop too. Null output or channel>1 is EINVAL. */
 int kosdec_adx_player_get_pan(const struct kosdec_adx_player *, unsigned channel, int *pan);
-/* Dreamcast compatibility settings. The baseline player stores these raw values
-   without filtering the output. They start at zero and persist across sources
-   and stop until reinit. This API is separate from the producer PCM callback. */
+/* Raw settings start at zero and persist across sources and stop until
+   reinit. By default these are readback only. Enabling output filtering
+   programs the AICA low-pass filter with a constant cutoff level (0..8191,
+   not Hz) and resonance (0..31) on both channels. Subsequent changes apply
+   live. Call on the stream owner outside service. Retained and specialized
+   mono-clock/stereo-transpose routes return ENOTSUP. This is separate from
+   the producer PCM callback. */
+int kosdec_adx_player_enable_output_filter(struct kosdec_adx_player *, bool enabled);
 int kosdec_adx_player_set_filter_settings(struct kosdec_adx_player *,
     int32_t cutoff, int32_t resonance);
 int kosdec_adx_player_get_filter_settings(const struct kosdec_adx_player *,

@@ -469,7 +469,8 @@ int kosdec_adx_player_enable_retained_clock(struct kosdec_adx_player *p,
        p->memory.sound_bytes > 65536)
         return bad();
 #ifdef MEDIA_ADX_RETAINED_CLOCK
-    if(p->compat_route_fields || p->ordinary_stereo || p->ordinary_mono_clock)
+    if(p->output.channel[0].filter.enabled || p->compat_route_fields ||
+       p->ordinary_stereo || p->ordinary_mono_clock)
         return unsupported();
     if(p->output.channel[0].volume != 255 || p->output.channel[1].volume != 255 ||
        p->requested_pan[0] != KOSDEC_ADX_PAN_AUTO ||
@@ -2721,6 +2722,7 @@ int kosdec_adx_compat_player_enable_stereo_transpose(struct kosdec_adx_player *p
        p->memory.sound_bytes % 64)
         return unsupported();
     if(p->compat_service->servicing) return busy();
+    if(p->output.channel[0].filter.enabled) return unsupported();
     p->ordinary_stereo = true;
     return 0;
 #else
@@ -2737,6 +2739,7 @@ int kosdec_adx_compat_player_enable_mono_clock(struct kosdec_adx_player *p) {
        p->memory.sound_bytes < 16384)
         return unsupported();
     if(p->compat_service->servicing) return busy();
+    if(p->output.channel[0].filter.enabled) return unsupported();
     p->ordinary_mono_clock = true;
     return 0;
 #else
@@ -2859,9 +2862,41 @@ int kosdec_adx_player_get_pan(const struct kosdec_adx_player *p, unsigned channe
     *pan = p->requested_pan[channel];
     return 0;
 }
+static int apply_output_filter(struct kosdec_adx_player *p, bool enabled,
+                               int32_t cutoff, int32_t resonance) {
+    if(p->info.state >= KOSDEC_ADX_PLAYER_FAILED ||
+       (enabled && ((uint32_t)cutoff > 8191 || (uint32_t)resonance > 31)))
+        return bad();
+    if(p->retained_offsets || p->ordinary_stereo || p->ordinary_mono_clock)
+        return unsupported();
+    if(p->compat_service && p->compat_service->servicing)
+        return busy();
+
+    snd_stream_config_t config = p->output;
+    for(unsigned ch = 0; ch < 2; ++ch) {
+        config.channel[ch].filter.enabled = enabled;
+        if(enabled) {
+            config.channel[ch].filter.resonance = (uint8_t)resonance;
+            for(unsigned i = 0; i < 5; ++i)
+                config.channel[ch].filter.level[i] = (uint16_t)cutoff;
+        }
+    }
+    if(has_output(p) && snd_stream_update(p->sound,&config,SND_CHANNEL_UPDATE_FILTER) < 0)
+        return failed(p,errno);
+    p->output = config;
+    return 0;
+}
+
+int kosdec_adx_player_enable_output_filter(struct kosdec_adx_player *p, bool enabled) {
+    if(!valid(p)) return bad();
+    return apply_output_filter(p,enabled,p->filter_settings.cutoff,p->filter_settings.resonance);
+}
+
 int kosdec_adx_player_set_filter_settings(struct kosdec_adx_player *p,
     int32_t cutoff, int32_t resonance) {
     if(!valid(p)) return bad();
+    if(p->output.channel[0].filter.enabled && apply_output_filter(p,true,cutoff,resonance) < 0)
+        return -1;
     p->filter_settings = (struct kosdec_adx_filter_settings){cutoff, resonance};
     return 0;
 }

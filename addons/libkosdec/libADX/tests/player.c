@@ -1636,7 +1636,32 @@ static void reinitialize_source(struct fixture *f,unsigned channels,unsigned rat
         CHECK(kosdec_adx_sequence_start(&f->sequence)==KOSDEC_ADX_MORE);
     }
 }
+static void channel_filter(void) {
+    struct fixture f;
+    init(&f,2,false);
+    CHECK(!kosdec_adx_player_set_filter_settings(&f.player,-1,31));
+    CHECK(kosdec_adx_player_enable_output_filter(&f.player,true)<0 && errno==EINVAL);
+    CHECK(!kosdec_adx_player_set_filter_settings(&f.player,8191,31));
+    CHECK(!kosdec_adx_player_enable_output_filter(&f.player,true));
+    CHECK(!mock_updates && !kosdec_adx_player_start(&f.player));
+    CHECK(!until_sound(&f));
+    CHECK(mock_output.channel[0].filter.enabled && mock_output.channel[1].filter.enabled);
+    CHECK(mock_output.channel[1].filter.level[4]==8191);
+    CHECK(kosdec_adx_player_set_filter_settings(&f.player,8192,5)<0 && errno==EINVAL);
+    CHECK(kosdec_adx_player_set_filter_settings(&f.player,0,32)<0 && errno==EINVAL);
+    CHECK(!mock_updates && !kosdec_adx_player_set_filter_settings(&f.player,4020,7));
+    CHECK(mock_update_fields==SND_CHANNEL_UPDATE_FILTER && mock_updates==1);
+    for(unsigned ch=0;ch<2;++ch) {
+        CHECK(mock_output.channel[ch].filter.resonance==7);
+        for(unsigned i=0;i<5;++i) CHECK(mock_output.channel[ch].filter.level[i]==4020);
+    }
+    CHECK(!kosdec_adx_player_enable_output_filter(&f.player,false));
+    CHECK(!mock_output.channel[0].filter.enabled && !mock_output.channel[1].filter.enabled);
+    CHECK(!kosdec_adx_player_stop(&f.player,1000));
+    free(f.data);
+}
 static void filter_settings(void) {
+    channel_filter();
     struct fixture f;
     init(&f, 2, false);
     struct kosdec_adx_filter_settings settings = {19, 31};
