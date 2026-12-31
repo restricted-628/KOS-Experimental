@@ -5,6 +5,30 @@ presentation, and optional synchronized ADX playback. Video-only consumers
 do not need libADX. The managed paths have host and SH-4 build coverage;
 the combined A/V profiles still need end-to-end runtime qualification.
 
+## Resident SAN animations
+
+Include `<kosdec/san.h>` and link with `-lSFD`. Open a complete resident
+YU0M animation once with `kosdec_san_open`. Select any zero-based picture
+with `kosdec_san_get`. Color and optional mask pointers refer directly
+to the input. The caller controls timing and repetition. Admission checks
+the declared extents once and requires exact file length, with no disc padding.
+
+For hardware upload, include `<kosdec/san_pvr.h>` and use a 32-byte-aligned
+file buffer. Provide a YUV422 surface matching the coded dimensions.
+A 320×240 picture uses a 320-pixel X32 stride and a 512×256 polygon extent.
+For a masked picture, supply a matching twiddled PAL8 surface and configure
+the palette and blend in your renderer. The blend field describes the asset.
+The loader leaves the current scene, stride and palette unchanged.
+
+Call `kosdec_san_upload_async` only on idle surfaces. It copies a supplied
+mask via store queues before submitting the color conversion. A successful
+submission returns a PVR request. Keep the input and both surfaces alive
+until the request reaches a terminal state. Check for successful conversion,
+destroy the request and then draw. Retire the draw ticket before recycling
+the textures. If submission fails, discard the contents of that pair.
+
+## Streaming movies
+
 The [SFD streaming example and muxer](SFD.md) use one `.sfd` extension.
 The player selects MPEG-1 or the experimental MPEG-2 I/P or I/P/B path from the stream.
 
@@ -12,7 +36,7 @@ The player selects MPEG-1 or the experimental MPEG-2 I/P or I/P/B path from the 
 
 - Resident MPEG-1 program-stream extraction with the SFD marker, E0 video,
   optional C0–DF audio packets (counted and skipped), and sector-padded program end.
-- MPEG-1 video: 320×240, 30 fps, default quantization matrices, I/P/B pictures,
+- MPEG-1 video: 320×240, 29.97 or 30 fps, default quantization matrices, I/P/B pictures,
   at most 4 MiB and 360 pictures. The caller supplies the expected picture count.
   The resident example requires exactly 360 pictures.
 - Bounded integer inverse quantization and half-pixel interpolation, with
@@ -207,7 +231,7 @@ sequence headers the decoder admits.
 | `KOSDEC_SFD_PICTURE_288X160` | 288×160 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_256X256` | 256×256 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_320X224` | 320×224 | 29.97, 30 |
-| `KOSDEC_SFD_PICTURE_320X240` (default) | 320×240 | 30, plus 24 and 29.97 with the MPV timeline |
+| `KOSDEC_SFD_PICTURE_320X240` (default) | 320×240 | 29.97 and 30, plus 24 with the MPV timeline |
 | `KOSDEC_SFD_PICTURE_352X240` | 352×240 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_480X336` | 480×336 | 29.97, 30 |
 | `KOSDEC_SFD_PICTURE_320X448` | 320×448 | 23.976, 24, 29.97, 30 |
@@ -218,7 +242,7 @@ sequence headers the decoder admits.
 
 For example, set `config.profile = KOSDEC_SFD_PICTURE_320X224` before
 measuring and allocating a title; no padding to 320×240 is needed.
-The resident test API and fixed-size MPV playlist API remain 320×240.
+The resident test API remains 320×240. MPV playlists also support 256×256 color.
 23.976 and 29.97 denote 24000/1001 and 30000/1001 respectively.
 Color profiles publish YUV420 without a separate opacity plane.
 The streaming decoder accepts the default or explicit MPEG-1 intra
@@ -869,8 +893,8 @@ them before switching to content that requires a different display setup.
 ### MPV playlist and repeat
 
 Use `<kosdec/sfd_mpv_playlist.h>` for ordered video-only files on the
-direct ISO9660 mount. Register up to 16 independently decodable 320×240
-MPEG-1 files at 24, 29.97 or 30 FPS with default or custom quantization
+direct ISO9660 mount. Register up to 16 independently decodable MPEG-1 files
+matching the configured 320×240 or 256×256 color profile at 24, 29.97 or 30 FPS with default or custom quantization
 matrices. A stopped player, its ordinary input
 queue, and two disjoint direct-file staging workspaces back the playlist.
 New entries can be registered while it plays. Count includes the active

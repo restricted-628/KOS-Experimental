@@ -53,14 +53,23 @@ typedef struct {
     uint32_t argb, oargb;
 } pvr_vertex_t;
 
-typedef enum { PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_PAL8BPP } pvr_txr_surface_format_t;
+typedef enum { PVR_TXR_SURFACE_RGB565, PVR_TXR_SURFACE_YUV422, PVR_TXR_SURFACE_PAL8BPP } pvr_txr_surface_format_t;
 typedef enum { PVR_TXR_SURFACE_LINEAR, PVR_TXR_SURFACE_TWIDDLED } pvr_txr_surface_layout_t;
-typedef enum { PVR_TXR_TRANSFER_DMA } pvr_txr_transfer_t;
+typedef enum { PVR_TXR_TRANSFER_SQ, PVR_TXR_TRANSFER_DMA } pvr_txr_transfer_t;
 typedef struct {
     pvr_ptr_t vram;
     pvr_txr_surface_format_t format;
     uint32_t width, height;
+    pvr_txr_surface_layout_t layout;
+    size_t byte_size;
+    unsigned mip_levels;
 } pvr_txr_surface_t;
+
+typedef struct pvr_txr_request pvr_txr_request_t;
+typedef enum { PVR_TXR_YUV420 } pvr_txr_yuv_format_t;
+int pvr_txr_surface_yuv_input_size(const pvr_txr_surface_t *, pvr_txr_yuv_format_t, size_t *);
+int pvr_txr_surface_yuv_upload_async(const pvr_txr_surface_t *, pvr_txr_yuv_format_t,
+    const void *, size_t, pvr_txr_request_t **);
 
 int pvr_txr_surface_alloc(pvr_txr_surface_t *, uint32_t, uint32_t,
     pvr_txr_surface_format_t, pvr_txr_surface_layout_t, bool);

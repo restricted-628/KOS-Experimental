@@ -1748,6 +1748,8 @@ static void scene_tests(void) {
     full_alpha_movie();
     full_alpha_pes_tail();
     color_profiles();
+    custom_matrices(KOSDEC_SFD_PICTURE_320X240, 320, 240, 4);
+    rejected_sequence(KOSDEC_SFD_PICTURE_320X240, 320, 240, 3);
     custom_matrices(KOSDEC_SFD_PICTURE_160X128, 160, 128, 1);
     custom_matrices(KOSDEC_SFD_PICTURE_320X224, 320, 224, 4);
     custom_matrices(KOSDEC_SFD_PICTURE_352X240, 352, 240, 5);

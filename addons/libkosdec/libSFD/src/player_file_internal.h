@@ -2,6 +2,9 @@
 #define KOSDEC_SFD_PLAYER_FILE_INTERNAL_H
 #include <kosdec/sfd_player.h>
 
+bool kosdec_sfd_private_mpv_matches(const struct kosdec_sfd_player *player,
+    unsigned width, unsigned height);
+
 /* The async file adapter is a separate archive object. The core retains a
    file binding through checked retirement without knowing its transport. */
 typedef int (*kosdec_sfd_file_read)(void *file, uint8_t *out, size_t room,

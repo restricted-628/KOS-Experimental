@@ -441,6 +441,24 @@ int main(int argc, char **argv) {
 #ifndef __DREAMCAST__
     if(argc == 2) {
         struct sfd_disc_mock fresh = disc_mock;
+        /* Registration must use the configured coded size. Only the sequence
+           header changes here, so stop before decoding the mock payload. */
+        uint8_t saved[3];
+        memcpy(saved, a + 4, sizeof(saved));
+        memcpy(a + 4, (uint8_t[]){0x10, 0x01, 0x00}, 3);
+        assert(kosdec_sfd_mpv_playlist_entry_file(p, name_a) == ENOTSUP);
+        assert(!kosdec_sfd_mpv_playlist_count(p));
+        struct kosdec_sfd_player_config square = config;
+        square.profile = KOSDEC_SFD_PICTURE_256X256;
+        assert(kosdec_sfd_player_init(title_mem, title_size, &square) == title);
+        assert(!kosdec_sfd_mpv_playlist_entry_file(p, name_a));
+        assert(kosdec_sfd_mpv_playlist_entry_file(p, name_b) == ENOTSUP);
+        assert(kosdec_sfd_mpv_playlist_count(p) == 1);
+        stop(p);
+        assert(disc_mock.opens == disc_mock.closes);
+        memcpy(a + 4, saved, sizeof(saved));
+        assert(kosdec_sfd_player_init(title_mem, title_size, &config) == title);
+        disc_mock = fresh;
         /* A 24 fps clip with an explicit flat non-intra matrix and
            a short SFV trailer must retain the original picture values. */
         size_t length = a_bytes + 64 + 432;

@@ -1227,6 +1227,15 @@ size_t kosdec_sfd_player_skipped_pictures(const struct kosdec_sfd_player *p) {
         p->run.prior_skips + skipped;
 }
 
+bool kosdec_sfd_private_mpv_matches(const struct kosdec_sfd_player *player,
+    unsigned width, unsigned height) {
+    enum kosdec_sfd_picture_profile profile = player->config.profile;
+    if(profile != KOSDEC_SFD_PICTURE_320X240 && profile != KOSDEC_SFD_PICTURE_256X256)
+        return false;
+    const struct sfd_picture_layout layout = sfd_picture_layout(profile);
+    return width == layout.width && height == layout.coded_height;
+}
+
 bool kosdec_sfd_player_get_image_size(const struct kosdec_sfd_player *p,
     struct kosdec_sfd_image_size *size) {
     if(!p || !size)

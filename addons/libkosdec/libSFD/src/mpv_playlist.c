@@ -72,7 +72,7 @@ static int read_at(const struct entry *entry, uint32_t offset, uint8_t *output, 
     return 0;
 }
 
-static int inspect(struct entry *entry) {
+static int inspect(struct entry *entry, const struct kosdec_sfd_player *player) {
     static const uint8_t start[] = {0, 0, 1, 0xb3};
     static const uint8_t end[] = {0, 0, 1, 0xb7};
     static const char marker[] = KOSDEC_SFD_MPV_METADATA_MARKER;
@@ -87,7 +87,7 @@ static int inspect(struct entry *entry) {
     unsigned width = header[4] * 16u + (header[5] >> 4);
     unsigned height = (header[5] & 15u) * 256u + header[6];
     unsigned rate = header[7] & 15u;
-    if(width != 320 || height != 240 || !sfd_mpv_rate(rate))
+    if(!kosdec_sfd_private_mpv_matches(player, width, height) || !sfd_mpv_rate(rate))
         return ENOTSUP;
     /* The stream decoder consumes optional quantization matrices, including
        headers that cross a staging boundary. */
@@ -169,7 +169,7 @@ int kosdec_sfd_private_mpv_entry_range(struct kosdec_sfd_mpv_playlist *p, const 
         entry.offset = range->offset;
         entry.bytes = range->bytes;
     }
-    error = inspect(&entry);
+    error = inspect(&entry, p->player);
     if(error) {
         (void)fs_close(entry.fd);
         return error;

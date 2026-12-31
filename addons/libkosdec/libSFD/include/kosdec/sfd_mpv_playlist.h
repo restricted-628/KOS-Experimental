@@ -22,8 +22,9 @@ struct kosdec_sfd_mpv_playlist *kosdec_sfd_mpv_playlist_init(void *workspace, si
     struct kosdec_sfd_player *player, struct kosdec_sfd_disc_file *first,
     struct kosdec_sfd_disc_file *next);
 
-/* Retain an open, independently decodable MPV file in FIFO order. 320x240
-   MPEG-1 at 24, 30000/1001 or 30 FPS, with a complete sequence end. Returns
+/* Retain an open, independently decodable MPV file in FIFO order. Match
+   the configured 320x240 or 256x256 color profile. MPEG-1 at 24, 30000/1001
+   or 30 FPS requires a complete sequence end. Returns
    positive errno on failure, leaving the queue unchanged. File lookup and
    header/footer probes may block. New files can be registered during play
    and after a release request until the playlist reports DONE. */

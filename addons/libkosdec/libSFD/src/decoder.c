@@ -364,9 +364,8 @@ static bool supported_sequence(const uint8_t *h, bool mpv,
     unsigned height = (h[1] & 15u) * 256u + h[2];
     const struct sfd_picture_layout layout = sfd_picture_layout(profile);
     unsigned rate = h[3] & 15u;
-    bool supported_rate = rate == 5 ||
+    bool supported_rate = rate == 4 || rate == 5 ||
         (mpv && sfd_mpv_rate(rate)) ||
-        (rate == 4 && profile != KOSDEC_SFD_PICTURE_320X240) ||
         (rate == 1 && profile == KOSDEC_SFD_PICTURE_160X128) ||
         ((rate == 1 || rate == 2) && (profile == KOSDEC_SFD_PICTURE_320X448 ||
                                       profile == KOSDEC_SFD_PICTURE_640X448));
