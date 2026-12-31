@@ -444,35 +444,76 @@ static __attribute__((noinline)) void sfd_stationary(const struct sfd_picture *r
 #endif
 }
 
-static void sfd_predict(struct context *ctx, const struct sfd_picture_decoder *dec,
-    struct sfd_picture *target, const struct sfd_slice *slice, unsigned type) {
-    /* P pictures have already validated the newest reference. The
-       general path also handles word-aligned caller workspaces. */
-    if(type == SFD_P && !slice->vector[0].x && !slice->vector[0].y &&
-       !(((uintptr_t)target->plane[0] | (uintptr_t)dec->image[dec->newest].plane[0]) & 7u)) {
-        sfd_stationary(&dec->image[dec->newest], target, dec->width, slice->column, slice->row);
-        return;
-    }
-    bool forward = type == SFD_P || (slice->direction & SFD_FORWARD);
-    bool backward = type == SFD_B && (slice->direction & SFD_BACKWARD);
-    for(unsigned reference = 0; reference < 2; ++reference) {
-        if(reference ? !backward : !forward)
-            continue;
-        int index = type == SFD_P || reference ? dec->newest : dec->older;
-        if(index < 0)
-            media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
-        const struct sfd_motion *mv = &slice->vector[reference];
-        int x = mv->x * (mv->full_pixel ? 2 : 1);
-        int y = mv->y * (mv->full_pixel ? 2 : 1);
-        for(unsigned plane = 0; plane < 3; ++plane) {
-            unsigned div = plane ? 2 : 1;
-            unsigned size = 16 / div;
-            sfd_motion_plane(dec->image[index].plane[plane], target->plane[plane],
-                dec->width / div, dec->height / div, slice->column * size,
-                slice->row * size, size, x / (int)div, y / (int)div,
-                forward && backward && ctx->controls.fast_halfpel, reference && forward);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+/* Average both zero-motion references directly into the target. Each
+   word is read once from each source, with no intermediate target copy. */
+static __attribute__((noinline)) void sfd_stationary_pair(const struct sfd_picture *a,
+    const struct sfd_picture *b, struct sfd_picture *target, unsigned width,
+    unsigned column, unsigned row) {
+    for(unsigned i = 0; i < 3; ++i) {
+        unsigned size = i ? 8 : 16, pitch = i ? width / 2 : width;
+        unsigned start = (row * pitch + column) * size;
+        for(unsigned y = 0; y < size; ++y, start += pitch) {
+            for(unsigned x = start; x < start + size; x += 4) {
+                uint32_t left = sfd_word(a->plane[i] + x);
+                uint32_t right = sfd_word(b->plane[i] + x);
+                sfd_put_word(target->plane[i] + x, sfd_average_word(left, right));
+            }
         }
     }
+}
+#endif
+
+/* Keep the interpolation loops and edge handling out of the much
+   smaller stationary dispatch. GCC otherwise emits two copies of
+   the interpolation kernel for different prediction directions. */
+#if defined(__sh__) && defined(__GNUC__) && !defined(__clang__)
+__attribute__((noclone))
+#endif
+static __attribute__((noinline)) void sfd_predict_motion(const struct sfd_picture_decoder *dec,
+    const struct sfd_picture *source, struct sfd_picture *target, const struct sfd_slice *slice,
+    unsigned reference, bool fast, bool blend) {
+    const struct sfd_motion *mv = &slice->vector[reference];
+    int x = mv->x * (mv->full_pixel ? 2 : 1);
+    int y = mv->y * (mv->full_pixel ? 2 : 1);
+    for(unsigned plane = 0; plane < 3; ++plane) {
+        unsigned div = plane ? 2 : 1;
+        unsigned size = 16 / div;
+        sfd_motion_plane(source->plane[plane], target->plane[plane],
+            dec->width / div, dec->height / div, slice->column * size,
+            slice->row * size, size, x / (int)div, y / (int)div, fast, blend);
+    }
+}
+
+static void sfd_predict(struct context *ctx, const struct sfd_picture_decoder *dec,
+    struct sfd_picture *target, const struct sfd_slice *slice, unsigned type) {
+    bool forward = type == SFD_P || (slice->direction & SFD_FORWARD);
+    bool backward = type == SFD_B && (slice->direction & SFD_BACKWARD);
+    int first = type == SFD_P || !forward ? dec->newest : dec->older;
+    if(first < 0 || (backward && dec->newest < 0))
+        media_mpeg_fail(ctx, KOSDEC_SFD_MPEG_INVALID);
+    const struct sfd_picture *ref = &dec->image[first];
+    uintptr_t alignment = (uintptr_t)target->plane[0] | (uintptr_t)ref->plane[0];
+    if(!forward || !backward) {
+        /* A B macroblock using just one reference can copy like a P
+           macroblock. The unused vector can still hold a prior value. */
+        const struct sfd_motion *mv = &slice->vector[backward];
+        if(!mv->x && !mv->y && !(alignment & 7u))
+            sfd_stationary(ref, target, dec->width, slice->column, slice->row);
+        else
+            sfd_predict_motion(dec, ref, target, slice, backward, false, false);
+        return;
+    }
+    const struct sfd_picture *next = &dec->image[dec->newest];
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if(!(slice->vector[0].x | slice->vector[0].y | slice->vector[1].x | slice->vector[1].y) &&
+       !((alignment | (uintptr_t)next->plane[0]) & 3u)) {
+        sfd_stationary_pair(ref, next, target, dec->width, slice->column, slice->row);
+        return;
+    }
+#endif
+    sfd_predict_motion(dec, ref, target, slice, 0, ctx->controls.fast_halfpel, false);
+    sfd_predict_motion(dec, next, target, slice, 1, ctx->controls.fast_halfpel, true);
 }
 
 static uint8_t sfd_sample(int value) {

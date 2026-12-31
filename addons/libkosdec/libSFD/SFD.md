@@ -16,7 +16,8 @@ python3 -B libSFD/tests/queue_fixture.py .build/example --mpeg2 --seconds 4 --vi
 ```
 
 Use `--mpeg1` instead of `--mpeg2` for the same example with MPEG-1.
-Add `--b-frames 2` to the MPEG-2 fixture command to exercise reordering.
+Add `--b-frames 1` or `--b-frames 2` to the MPEG-2 fixture command to
+exercise reordering. The default is zero.
 Place `.build/example/wide.sfd` at the root of the data track and boot
 `.build/media-sfd.elf`. The example uses 480×336, 30 fps and one stereo
 track. Expect 120 pictures and 128,000 stereo frames. The end report
@@ -94,7 +95,11 @@ The decoder holds both references through their intervening B pictures.
 Managed adaptive playback can skip a late B picture without abandoning
 the reference chain. The explicit player cutoff API keeps its existing
 recovery rules. B pictures can reduce file size but add prediction work.
-Compare lag and skips with the same source and bitrate before choosing.
+For zero motion, a B macroblock with one reference uses the same aligned
+copy as a P macroblock. A B macroblock with two stationary references
+averages both directly into the output. Moving blocks still interpolate
+before averaging. Compare displayed pictures, lag and skips at a fixed
+bitrate before choosing a B-picture interval.
 
 The supported MPEG-2 subset uses progressive 4:2:0 I/P/B frames, frame
 prediction, eight-bit DC precision, linear quantizer scale, normal scan

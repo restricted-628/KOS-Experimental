@@ -239,8 +239,8 @@ FFMPEG ?= ffmpeg
 sfd-video-test: $(BUILD)/host/shz.o
 	$(HOST_CC) $(HOST_FLAGS) tests/sfd_video.c src/present.c src/decoder.c src/demux.c src/idct.c \
 	    $(BUILD)/host/shz.o -lm -pthread -o $(BUILD)/host/sfd-video-test
-	@set -e; for version in 1 2 2b; do \
-	    codec=$${version%b}; extra=; if test "$$version" = 2b; then extra="--b-frames 2"; fi; \
+	@set -e; for version in 1 2 2b1 2b2; do \
+	    codec=$${version%b?}; extra=; if test "$$version" != "$$codec"; then extra="--b-frames $${version#*b}"; fi; \
 	    dir="$(BUILD)/host/mpeg$$version"; \
 	    python3 -B tests/queue_fixture.py "$$dir" --mpeg$$codec $$extra --seconds 4 --video-kbps 2000 --ffmpeg "$(FFMPEG)"; \
 	    "$(FFMPEG)" -nostdin -v error -y -i "$$dir/wide.m$${codec}v" -map 0:v:0 -an \

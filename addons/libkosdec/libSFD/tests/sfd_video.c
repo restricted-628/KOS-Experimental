@@ -131,8 +131,13 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw, bool late) {
     assert(frames + skips == 120 && (late ? skips > 0 : !skips));
     assert(audio == 288 + 4000 * 36 + 18 && fgetc(raw) == EOF);
     check_output(p, frames - 1, previous, false);
-    if(demux.mpeg2_b)
-        assert(exchanges && exchanges < frames - 1);
+    if(demux.mpeg2_b) {
+        unsigned count = 0;
+        for(unsigned i = 0; i < shown; ++i)
+            count += disposable[i];
+        /* With one B between references the late pass can skip every B. */
+        assert(count && exchanges + skips == count && exchanges < frames - 1);
+    }
     else
         assert(exchanges == (demux.mpeg2 ? frames - 1 : 0));
     double mae = (double)error / (frames * sizeof(reference));
@@ -153,7 +158,7 @@ int main(int argc, char **argv) {
     assert(bytes && fread(bytes, 1, n, movie) == (size_t)n);
     fclose(movie);
     assert(!decode(bytes, n, raw, false));
-    bool bip = !strcmp(argv[3], "2b");
+    bool bip = !strcmp(argv[3], "2b1") || !strcmp(argv[3], "2b2");
     if(bip) {
         rewind(raw);
         assert(!decode(bytes, n, raw, true));
