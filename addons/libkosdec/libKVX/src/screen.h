@@ -2,6 +2,7 @@
 #define KVX_SCREEN_H
 #include "wire.h"
 #include <kos.h>
+#include <dc/pvr_image.h>
 
 typedef struct {
     _Alignas(32) pvr_poly_hdr_t header;
@@ -33,15 +34,10 @@ static inline void prepare(kvx_screen *s, pvr_ptr_t texture, unsigned flags) {
            Half-texel offsets are along Y; no read beyond the coded rows. */
         uint32_t alpha = i == 1 ? 36 : i == 2 ? 32 : 255;
         float shift = i == 1 ? -.5f : i == 2 ? .5f : 0;
-        for(int j = 0; j < 4; ++j) {
-            q->v[j] = (pvr_vertex_t){
-                .flags = j == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-                .x = j&1 ? WIDTH : 0, .y = j&2 ? 464 : 16, .z = 1.f+i,
-                .u = (j&1 ? WIDTH-.5f : .5f) / 1024.f,
-                .v = ((j&2 ? HEIGHT-.5f : .5f) + shift) / 512.f,
-                .argb = alpha<<24 | 0xffffff
-            };
-        }
+        pvr_image_point_t points[4];
+        pvr_image_rect(points, 0, 16, WIDTH, 448, 1.f+i, .5f, .5f+shift,
+                       WIDTH-1, HEIGHT-1, alpha<<24 | 0xffffff, 0);
+        pvr_image_vertices(q->v, points, 1.f/1024, 1.f/512, 0);
     }
     if(flags & KVX_BACKGROUND) {
         /* The plane extends over the scanout; explicitly mask both margins. */

@@ -628,12 +628,15 @@ static int clock_test(void) {
     CHECK(tm_hold(&c, true, 12) && c.begin == 1152);
     CHECK(tm_hold(&c, false, 13));
     c = (tm_clock_t){.written = 1024, .observed = 256};
+    CHECK(tm_refill_allowed(&c, 9744, 65536));
     CHECK(tm_hold(&c, true, 20));
+    CHECK(!tm_refill_allowed(&c, 9744, 65536));
     tm_supplied(&c, 512);
     CHECK(tm_played(&c, 900, &played) && played == 900);
     CHECK(tm_played(&c, 1500, &played) && played == 1024);
     CHECK(tm_hold(&c, true, 30) && c.held_at == 20);
     CHECK(tm_hold(&c, false, 40));
+    CHECK(tm_refill_allowed(&c, 9744, 65536));
     tm_supplied(&c, 1024);
     CHECK(!tm_hold(&c, true, 45) && !c.held);
     CHECK(tm_played(&c, 1536, &played) && played == 1024);

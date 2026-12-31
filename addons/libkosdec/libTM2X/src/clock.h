@@ -31,6 +31,10 @@ static inline bool tm_hold(tm_clock_t *c, bool pause, uint64_t now) {
     return true;
 }
 
+static inline bool tm_refill_allowed(const tm_clock_t *c, size_t queued, size_t prefill) {
+    return !c->held && queued < prefill;
+}
+
 static inline void tm_supplied(tm_clock_t *c, size_t bytes) {
     c->written += bytes;
     if(c->held)

@@ -4,6 +4,7 @@
 #include "clock.h"
 #include "picture.h"
 #include <kos.h>
+#include <dc/pvr_image.h>
 #include <errno.h>
 #include <malloc.h>
 #include <stdalign.h>
@@ -34,13 +35,6 @@ struct kosdec_tm2x_player {
 
 typedef kosdec_tm2x_player_t player_t;
 
-static unsigned extent(unsigned n) {
-    unsigned p = 8;
-    while(p < n)
-        p *= 2;
-    return p;
-}
-
 static void geometry(player_t *p, const kosdec_tm2x_view_t *v,
                      unsigned w, unsigned h) {
     pvr_poly_cxt_t ctx;
@@ -51,16 +45,10 @@ static void geometry(player_t *p, const kosdec_tm2x_view_t *v,
     ctx.gen.culling = PVR_CULLING_NONE;
     ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
     pvr_poly_compile(&p->header, &ctx);
-    for(unsigned i = 0; i < 4; ++i) {
-        p->vertices[i] = (pvr_vertex_t){
-            .flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX,
-            .x = v->x + ((i & 1) ? v->width : 0),
-            .y = v->y + ((i & 2) ? v->height : 0),
-            .u = ((i & 1) ? p->movie.width - 0.5f : 0.5f) / w,
-            .v = ((i & 2) ? p->movie.height - 0.5f : 0.5f) / h,
-            .z = 1.0f, .argb = 0xffffffff
-        };
-    }
+    pvr_image_point_t points[4];
+    pvr_image_rect(points, v->x, v->y, v->width, v->height, 1, 0.5f, 0.5f,
+                   p->movie.width - 1, p->movie.height - 1, 0xffffffff, 0);
+    pvr_image_vertices(p->vertices, points, 1.0f/w, 1.0f/h, 0);
 }
 
 /* Only called synchronously by start/poll. The stream driver deinterleaves
@@ -85,7 +73,9 @@ static void *supply(snd_stream_hnd_t stream, int request, int *got) {
 }
 
 static int refill(player_t *p) {
-    if(p->queued >= PREFILL)
+    /* Both regular polls and decode-time disc service enter here. During
+       pause the silent span starts exactly at pcm + queued. */
+    if(!tm_refill_allowed(&p->clock, p->queued, PREFILL))
         return 0;
     if(p->head >= PREFILL) {
         memmove(p->pcm, p->pcm + p->head, p->queued);
@@ -123,7 +113,7 @@ int kosdec_tm2x_service_audio(player_t *p) {
         return 0;
     snd_stream_status_t status;
     p->serviced_at = timer_us_gettime64();
-    if((!p->clock.held && refill(p) < 0) || snd_stream_poll_ex(p->stream) ||
+    if(refill(p) < 0 || snd_stream_poll_ex(p->stream) ||
        snd_stream_get_status(p->stream, &status) ||
        !tm_played(&p->clock, status.played_bytes, &p->played)) {
         p->result = -1;
@@ -163,7 +153,7 @@ static int service_picture(void *context) {
     if(p->movie.prefetch && timer_us_gettime64() - p->prefetched_at >= 4000) {
         if(prefetch(p))
             return -1;
-        if(p->started && p->movie.audio && p->queued < PREFILL && refill(p) < 0)
+        if(p->started && p->movie.audio && refill(p) < 0)
             return -1;
     }
     return p->started && p->movie.audio ? audio_due(p) : 0;
@@ -402,7 +392,7 @@ static player_t *create_player(const kosdec_tm2x_avi_t *m, const kosdec_tm2x_vie
     memset(p, 0, sizeof(*p));
     p->stream = SND_STREAM_INVALID;
     p->movie = *m;
-    unsigned w = extent(m->width), h = extent(m->height);
+    unsigned w = pvr_image_extent(m->width), h = pvr_image_extent(m->height);
     /* Only polygon dimensions use the power-of-two extent in stride mode. */
     unsigned pitch = strided ? m->width : w;
     p->bytes = pitch * m->height * 2;
