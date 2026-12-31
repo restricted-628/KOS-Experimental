@@ -1,5 +1,11 @@
 # Host tools
 
+## Import a Layer II audio file
+
+Run `gmake`, then `.build/mp2import input.mp2 new.mp2` to copy supported
+frames and remove a recognized trailing metadata block. See the
+[MP2 file contract](../libMP2/README.md#file-import).
+
 ## Author a TrueMotion 2X movie with Duck audio
 
 From this directory, use a host C compiler and a C++17 compiler:

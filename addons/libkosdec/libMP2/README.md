@@ -25,6 +25,15 @@ the source boundary. Free format, MPEG-2 LSF, Layer I/III, encoding,
 and application/device playback are outside this implementation.
 The tables can be reproduced with `python3 tools/generate_tables.py`.
 
+## File import
+
+Build `gmake -C ../tools` and run
+`../tools/.build/mp2import input.mp2 output.mp2` on the host. It copies
+complete supported frames unchanged and strips the recognized 280-byte
+VITEC trailer only when its frame count agrees. Use a fresh output path.
+Other trailers, truncated frames and empty inputs fail. The tool checks
+framing only. The stream decoder retains its strict end-of-input behavior.
+
 ## Try it
 
 `gmake example` runs [a two-fragment decode](examples/decode-fragments.c)

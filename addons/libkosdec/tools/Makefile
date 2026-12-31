@@ -9,7 +9,16 @@ HEADERS = ../libADX/include/kosdec/adx.h ../libADX/src/adx_math.h ../libADX/src/
 FLAGS = $(STRICT) -I../libADX/include -isystem $(SHZ_INCLUDE) -DMEDIA_ADX_MATH_HOST_TEST
 
 .PHONY: all test sanitize clean
-all: $(BUILD)/adxcheck $(BUILD)/sfdrate
+all: $(BUILD)/adxcheck $(BUILD)/sfdrate $(BUILD)/mp2import
+MP2_SOURCES = mp2import.c ../libMP2/src/mp2.c
+MP2_HEADERS = ../libMP2/include/kosdec/mp2.h ../libMP2/src/mp2_internal.h ../libMP2/src/tables.h ../layer2_internal.h
+$(BUILD)/mp2import: $(MP2_SOURCES) $(MP2_HEADERS) Makefile
+	mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) $(STRICT) -I../libMP2/include $(MP2_SOURCES) -lm -o $@
+.PHONY: mp2import-test
+mp2import-test: $(BUILD)/mp2import
+	python3 test_mp2import.py $<
+
 SFD_SOURCES = sfdrate.c ../libSFD/src/demux.c
 SFD_HEADERS = ../libSFD/include/kosdec/sfd.h ../libSFD/src/demux_internal.h
 $(BUILD)/sfdrate: $(SFD_SOURCES) $(SFD_HEADERS) Makefile
@@ -22,9 +31,10 @@ $(BUILD)/adxcheck: $(SOURCES) $(HEADERS) Makefile
 $(BUILD)/sanitize/adxcheck: $(SOURCES) $(HEADERS) Makefile
 	mkdir -p $(@D)
 	$(HOST_CC) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $(FLAGS) $(SOURCES) -lm -o $@
-test: $(BUILD)/adxcheck
+test: $(BUILD)/adxcheck mp2import-test
 	python3 test_adxcheck.py $(BUILD)/adxcheck
 sanitize: $(BUILD)/sanitize/adxcheck
+	$(MAKE) mp2import-test BUILD=$(BUILD)/sanitize HOST_CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
 	python3 test_adxcheck.py $(BUILD)/sanitize/adxcheck
 # Offline movie authoring is optional. Neither compiler runs on Dreamcast.
 HOST_CXX ?= c++
