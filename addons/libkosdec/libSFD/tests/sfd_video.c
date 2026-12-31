@@ -21,18 +21,23 @@ static void check_output(struct kosdec_sfd_present *p, unsigned index, const uin
     assert(kosdec_sfd_present_release(p) == KOSDEC_SFD_PRESENT_OK);
 }
 
-static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
+static bool disposable[120];
+
+static int decode(const uint8_t *bytes, size_t length, FILE *raw, bool late) {
     struct kosdec_sfd_demux demux;
     kosdec_sfd_demux_init(&demux);
     struct kosdec_sfd_mpeg_stream *s = kosdec_sfd_mpeg_stream_init_split(
         state, sizeof(state), pictures, sizeof(pictures), coded, sizeof(coded),
         KOSDEC_SFD_PICTURE_480X336);
     assert(s);
+    if(late)
+        assert(kosdec_sfd_private_mpeg_set_adaptive_skip(s, true, 120 * 3000, 1, true));
     struct kosdec_sfd_present *p = kosdec_sfd_present_init_profile(queue, sizeof(queue), 1,
         KOSDEC_SFD_PICTURE_480X336);
     assert(p && kosdec_sfd_present_set_immediate(p));
     const uint8_t *previous = NULL;
-    unsigned exchanges = 0;
+    unsigned exchanges = 0, shown = 0, stamps = 0;
+    bool previous_exchange = false;
     unsigned frames = 0;
     size_t pos = 0, audio = 0;
     uint64_t error = 0;
@@ -43,7 +48,22 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
         if(r == KOSDEC_SFD_MPEG_STREAM_DONE)
             break;
         if(r == KOSDEC_SFD_MPEG_STREAM_FRAME) {
-            assert(raw && frame.timing.has_pts && frame.timing.pts == frames * 3000u);
+            if(!raw) {
+                /* A malformed first B may follow one valid output. */
+                assert(!frames && !kosdec_sfd_mpeg_stream_release(s));
+                ++frames;
+                continue;
+            }
+            assert(frame.timing.has_pts);
+            while(late && shown < 120 && frame.timing.pts > shown * 3000u) {
+                assert(disposable[shown++]);
+                assert(!fseek(raw, sizeof(reference), SEEK_CUR));
+            }
+            assert(shown < 120 && frame.timing.pts == shown * 3000u);
+            if(demux.mpeg2_b) {
+                assert(frame.timing.has_dts);
+                disposable[shown] = frame.timing.pts == frame.timing.dts;
+            }
             assert(fread(reference, 1, sizeof(reference), raw) == sizeof(reference));
             const uint8_t *planes[] = {frame.y, frame.cb, frame.cr};
             unsigned offset = 0;
@@ -51,14 +71,18 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
                 for(unsigned j = 0; j < (i ? 40320u : 161280u); ++j)
                     error += abs((int)planes[i][j] - reference[offset++]);
             uint8_t **retired = sfd_mpeg_retired_planes(s, &frame);
+            if(demux.mpeg2_b)
+                assert(!!retired == disposable[shown]);
+            ++shown;
             if(previous) {
                 /* Keep the preceding picture across a decode and a rejected enqueue. */
                 assert(sfd_present_stage_owned(p, &frame, retired) == KOSDEC_SFD_PRESENT_FULL);
                 assert(!retired || retired[0] == frame.y);
-                check_output(p, frames - 1, previous, demux.mpeg2);
+                check_output(p, frames - 1, previous, previous_exchange);
             }
             memcpy(expected, frame.y, sizeof(expected));
             previous = frame.y;
+            previous_exchange = retired != NULL;
             assert(sfd_present_stage_owned(p, &frame, retired) == KOSDEC_SFD_PRESENT_OK);
             if(retired) {
                 assert(retired[0] != frame.y && !((uintptr_t)retired[0] & 31u));
@@ -89,18 +113,31 @@ static int decode(const uint8_t *bytes, size_t length, FILE *raw) {
         }
         if(r != KOSDEC_SFD_DEMUX_PACKET)
             return -1;
+        if(packet.stream_id == 0xe0 && !packet.offset && packet.has_pts) {
+            if(demux.mpeg2_b) {
+                uint64_t dts = ((uint64_t)stamps * 3000 - 3000) & ((UINT64_C(1) << 33) - 1);
+                assert(packet.has_dts && packet.dts == dts);
+            }
+            ++stamps;
+        }
         if(packet.stream_id == 0xc0)
             audio += packet.bytes;
         else if(kosdec_sfd_private_mpeg_write_packet(s, &packet, &used) ||
                 used != packet.bytes)
             return -1;
     }
-    assert(frames == 120 && audio == 288 + 4000 * 36 + 18 && fgetc(raw) == EOF);
+    assert(stamps == 120 && shown == 120);
+    size_t skips = kosdec_sfd_private_mpeg_skipped_pictures(s);
+    assert(frames + skips == 120 && (late ? skips > 0 : !skips));
+    assert(audio == 288 + 4000 * 36 + 18 && fgetc(raw) == EOF);
     check_output(p, frames - 1, previous, false);
-    assert(exchanges == (demux.mpeg2 ? frames - 1 : 0));
+    if(demux.mpeg2_b)
+        assert(exchanges && exchanges < frames - 1);
+    else
+        assert(exchanges == (demux.mpeg2 ? frames - 1 : 0));
     double mae = (double)error / (frames * sizeof(reference));
-    printf("SFD MPEG-%d %u pictures, %zu ADX bytes, mean absolute difference %.6f\n",
-           demux.mpeg2 ? 2 : 1, frames, audio, mae);
+    printf("SFD MPEG-%d%s %u pictures, %zu skipped, %zu ADX bytes, mean absolute difference %.6f\n",
+           demux.mpeg2 ? 2 : 1, demux.mpeg2_b ? " I/P/B" : "", frames, skips, audio, mae);
     assert(mae < 0.5);
     return 0;
 }
@@ -115,32 +152,51 @@ int main(int argc, char **argv) {
     uint8_t *bytes = malloc(n);
     assert(bytes && fread(bytes, 1, n, movie) == (size_t)n);
     fclose(movie);
-    assert(!decode(bytes, n, raw));
+    assert(!decode(bytes, n, raw, false));
+    bool bip = !strcmp(argv[3], "2b");
+    if(bip) {
+        rewind(raw);
+        assert(!decode(bytes, n, raw, true));
+    }
     fclose(raw);
     if(!strcmp(argv[3], "1")) {
         assert(!memcmp(bytes + 30, "SofdecStream", 12));
         free(bytes);
         return 0;
     }
-    assert(!strcmp(argv[3], "2"));
+    assert(bip || !strcmp(argv[3], "2"));
     /* Reject an unknown version before decoding a picture. */
-    assert(!memcmp(bytes + 30, "KOSdecM2\1", 9));
-    bytes[38] = 2;
-    assert(decode(bytes, n, NULL) < 0);
-    bytes[38] = 1;
+    assert(!memcmp(bytes + 30, "KOSdecM2", 8) && bytes[38] == (bip ? 2 : 1));
+    bytes[38] = 3;
+    assert(decode(bytes, n, NULL, false) < 0);
+    if(bip) {
+        bytes[38] = 1; /* I/P marker cannot authorize B pictures. */
+        assert(decode(bytes, n, NULL, false) < 0);
+        bytes[38] = 2;
+        size_t b = 0;
+        while(b + 18 < (size_t)n &&
+              (memcmp(bytes + b, "\0\0\1\0", 4) || ((bytes[b + 5] >> 3) & 7) != 3))
+            ++b;
+        assert(b + 18 < (size_t)n && !memcmp(bytes + b + 9, "\0\0\1\xb5", 4));
+        uint8_t saved = bytes[b + 14];
+        bytes[b + 14] &= 0xf0; /* zero backward horizontal f_code */
+        assert(decode(bytes, n, NULL, false) < 0);
+        bytes[b + 14] = saved;
+    }
+    bytes[38] = bip ? 2 : 1;
     size_t i = 0;
     while(i + 9 < (size_t)n && memcmp(bytes + i, "\0\0\1\xb5", 4))
         ++i;
     assert(i + 9 < (size_t)n);
     bytes[i + 5] &= ~8u; /* interlaced sequence */
-    assert(decode(bytes, n, NULL) < 0);
+    assert(decode(bytes, n, NULL, false) < 0);
     bytes[i + 5] |= 8u;
     while(i + 9 < (size_t)n &&
           (memcmp(bytes + i, "\0\0\1\xb5", 4) || bytes[i + 4] >> 4 != 8))
         ++i;
     assert(i + 9 < (size_t)n);
     bytes[i + 7] |= 8u; /* alternate intra VLC table */
-    assert(decode(bytes, n, NULL) < 0);
+    assert(decode(bytes, n, NULL, false) < 0);
     free(bytes);
     return 0;
 }

@@ -721,7 +721,7 @@ static enum kosdec_sfd_mpeg_stream_result admit_byte(struct kosdec_sfd_mpeg_stre
         } else {
             unsigned type = (s->header[1] >> 3) & 7;
             if(!type || type > 3 || (type == 2 && !s->references) ||
-               (type == 3 && s->references < 2))
+               (type == 3 && (s->references < 2 || (s->video.mpeg2 && !s->video.mpeg2_b))))
                 return KOSDEC_SFD_MPEG_STREAM_INVALID;
             if(s->admitted_pictures == s->picture.frame_limit)
                 return KOSDEC_SFD_MPEG_STREAM_LIMIT;
@@ -812,9 +812,10 @@ static enum kosdec_sfd_mpeg_stream_result write_coded(
     if(s->sealed)
         return bytes ? KOSDEC_SFD_MPEG_STREAM_INVALID : KOSDEC_SFD_MPEG_STREAM_OK;
     if(packet && bytes) {
-        if(!s->elementary_bytes)
+        if(!s->elementary_bytes) {
             s->video.mpeg2 = packet->mpeg2;
-        else if(s->video.mpeg2 != packet->mpeg2)
+            s->video.mpeg2_b = packet->mpeg2 && packet->mpeg2_b;
+        } else if(s->video.mpeg2 != packet->mpeg2 || s->video.mpeg2_b != packet->mpeg2_b)
             return s->terminal = KOSDEC_SFD_MPEG_STREAM_INVALID;
     }
     if(packet && s->saw_end)
@@ -1041,13 +1042,14 @@ enum kosdec_sfd_mpeg_stream_result kosdec_sfd_mpeg_stream_pull(
 
 uint8_t **sfd_mpeg_retired_planes(struct kosdec_sfd_mpeg_stream *s,
     const struct kosdec_sfd_mpeg_frame *frame) {
-    /* KOSdecM2 v1 admits only I/P. Once the next reference has been
-       reconstructed, the older image can leave the decoder. A B-capable
-       profile must retain both references. Keep the final flush separate. */
+    /* I/P can release the older reference. I/P/B keeps both references
+       and exchanges only the third, disposable B picture. The identity
+       check also excludes reference output and the final flush. */
     struct sfd_picture_decoder *v = &s->video;
     if(!s->borrowed || !v->mpeg2 || frame->alpha || v->older < 0 || v->newest < 0)
         return NULL;
-    uint8_t **planes = v->image[v->older].plane;
+    int slot = v->mpeg2_b ? 3 - v->older - v->newest : v->older;
+    uint8_t **planes = v->image[slot].plane;
     return planes[0] == frame->y && !((uintptr_t)planes[0] & 31u) ? planes : NULL;
 }
 

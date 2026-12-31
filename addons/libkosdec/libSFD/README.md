@@ -6,7 +6,7 @@ do not need libADX. The managed paths have host and SH-4 build coverage;
 the combined A/V profiles still need end-to-end runtime qualification.
 
 The [SFD streaming example and muxer](SFD.md) use one `.sfd` extension.
-The player selects MPEG-1 or the experimental MPEG-2 I/P path from the stream.
+The player selects MPEG-1 or the experimental MPEG-2 I/P or I/P/B path from the stream.
 
 ## Current profile
 
@@ -271,7 +271,8 @@ DMA workspace through checked stop.
 
 With `split_decoder` and a null render backend, the playback workspace
 can exchange an MPEG-2 I/P picture with a free presenter slot once the
-next reference is complete. At 640×448 this saves a 420 KiB copy per
+next reference is complete. In the I/P/B profile both references stay
+with the decoder and only the B picture can be exchanged. At 640×448 this saves a 420 KiB copy per
 eligible picture. The PVR queue still packs and uploads the YUV data.
 A full queue leaves the picture on loan. Finish `kosdec_sfd_playback_stop`
 before replacing the source so both owners can release their buffers.

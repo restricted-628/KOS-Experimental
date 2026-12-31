@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 import sfdmux
 
 
-def pictures(ffmpeg, source, count, bitrate, max_kbps=None, vbv_kib=40, mpeg2=False):
+def pictures(ffmpeg, source, count, bitrate, max_kbps=None, vbv_kib=40, mpeg2=False, b_frames=0):
     codec = "mpeg2video" if mpeg2 else "mpeg1video"
     metadata = ['-seq_disp_ext', '1'] if mpeg2 else []
     limits = []
@@ -21,7 +21,7 @@ def pictures(ffmpeg, source, count, bitrate, max_kbps=None, vbv_kib=40, mpeg2=Fa
                   '-rc_init_occupancy', str(bits // 2)]
     data = subprocess.check_output([
         ffmpeg, '-loglevel', 'error', '-f', 'lavfi', '-i', source,
-        '-frames:v', str(count), '-an', '-c:v', codec, '-bf', '0',
+        '-frames:v', str(count), '-an', '-c:v', codec, '-bf', str(b_frames),
         '-g', '15', '-b:v', bitrate, *metadata, *limits, '-f', codec, '-'])
     return sfdmux.split_pictures(data, count)
 
@@ -65,7 +65,11 @@ if __name__ == '__main__':
                         help='enable VBV rate control for the main movie')
     parser.add_argument('--vbv-kib', type=int,
                         help='main encoder VBV capacity in KiB (default 40 with a maximum)')
+    parser.add_argument('--b-frames', type=int, choices=range(3), default=0,
+                        help='maximum consecutive B pictures for --mpeg2 (default 0)')
     args = parser.parse_args()
+    if args.b_frames and args.mpeg != 2:
+        parser.error('--b-frames requires --mpeg2')
     if args.max_video_kbps is not None and args.max_video_kbps < args.video_kbps:
         parser.error('max-video-kbps must be at least video-kbps')
     if args.vbv_kib is not None and (args.max_video_kbps is None or args.vbv_kib <= 0):
@@ -85,7 +89,8 @@ if __name__ == '__main__':
     if args.grain:
         pattern += f',noise=alls={args.grain}:allf=t+u:all_seed=734'
     wide = pictures(args.ffmpeg, pattern, n,
-                    f'{args.video_kbps}k', args.max_video_kbps, args.vbv_kib or 40, args.mpeg == 2)
+                    f'{args.video_kbps}k', args.max_video_kbps, args.vbv_kib or 40,
+                    args.mpeg == 2, args.b_frames)
     if args.mpeg:
         video = b''.join(wide)
         (args.out / 'wide.sfd').write_bytes(sfdmux.mux(video, stereo(samples, False), args.mpeg))

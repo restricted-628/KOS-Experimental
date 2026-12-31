@@ -22,7 +22,7 @@ struct sfd_picture_decoder {
     uint8_t intra_weights[64], inter_weights[64];
     /* Newest decoded reference is withheld until its B pictures drain. */
     int older, newest;
-    bool default_inter, mpeg2;
+    bool default_inter, mpeg2, mpeg2_b;
 };
 
 struct sfd_bits {
@@ -263,7 +263,7 @@ static inline void sfd_pairs(const uint8_t *p, unsigned off, uint32_t *even, uin
 }
 
 static __attribute__((noinline)) void sfd_diagonal(const uint8_t *src, uint8_t *dst,
-    unsigned width, unsigned size, unsigned off) {
+    unsigned width, unsigned size, unsigned off, bool blend) {
     for(unsigned x = 0; x < size; x += 4) {
         const uint8_t *p = src + x;
         uint8_t *out = dst + x;
@@ -275,10 +275,33 @@ static __attribute__((noinline)) void sfd_diagonal(const uint8_t *src, uint8_t *
             sfd_pairs(p, off, &c, &d);
             uint32_t lo = ((a + c + 0x00020002) >> 2) & 0x00ff00ff;
             uint32_t hi = ((b + d + 0x00020002) << 6) & 0xff00ff00;
-            sfd_put_word(out + y * width, lo | hi);
+            uint8_t *row = out + y * width;
+            uint32_t sample = lo | hi;
+            sfd_put_word(row, blend ? sfd_average_word(sfd_word(row), sample) : sample);
             a = c;
             b = d;
         }
+    }
+}
+
+/* Round backward prediction before averaging it with the forward
+   prediction. The two rounding steps are distinct even at half-pel. */
+static __attribute__((noinline)) void sfd_blend_rows(const uint8_t *src, uint8_t *dst,
+    unsigned width, unsigned size, unsigned off, unsigned neighbor) {
+    unsigned shift = off * 8;
+    for(unsigned y = 0; y < size; ++y) {
+        for(unsigned x = 0; x < size; x += 4) {
+            uint32_t sample = sfd_shifted_word(src + x, shift);
+            if(neighbor) {
+                uint32_t other = neighbor == 1
+                    ? (sample >> 8) | ((uint32_t)src[x + off + 4] << 24)
+                    : sfd_shifted_word(src + x + width, shift);
+                sample = sfd_average_word(sample, other);
+            }
+            sfd_put_word(dst + x, sfd_average_word(sfd_word(dst + x), sample));
+        }
+        src += width;
+        dst += width;
     }
 }
 #endif
@@ -294,19 +317,21 @@ static void sfd_motion_plane(const uint8_t *src, uint8_t *dst,
         (unsigned)top + size + fraction_y <= height;
     dst += y * width + x;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    if(interior && !blend && !(fast && fraction_x && fraction_y) &&
+    if(interior && !(fast && fraction_x && fraction_y) &&
        !(((uintptr_t)src | (uintptr_t)dst | width) & 3)) {
         unsigned off = (unsigned)left & 3;
         const uint8_t *p = src + (unsigned)top * width + ((unsigned)left - off);
         if(fraction_x && fraction_y)
-            sfd_diagonal(p, dst, width, size, off);
+            sfd_diagonal(p, dst, width, size, off, blend);
+        else if(blend)
+            sfd_blend_rows(p, dst, width, size, off, fraction_x ? 1 : fraction_y ? width : 0);
         else if(fraction_x)
             sfd_horizontal(p, dst, width, size, off);
         else if(fraction_y)
             sfd_vertical(p, dst, width, size, off * 8);
         else if(off)
             sfd_shift_copy(p, dst, width, size, off * 8);
-        if(fraction_x || fraction_y || off)
+        if(blend || fraction_x || fraction_y || off)
             return;
     }
 #endif
@@ -998,10 +1023,14 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
         sfd_mpeg2_picture(&header, type, config);
     size_t next_slice = sfd_start(ctx, b, first_slice + 4);
     struct kosdec_sfd_mpeg_timing timing = picture_timing(ctx);
+    /* On the managed I/P/B clock shed only disposable pictures.
+       Explicit caller cutoffs keep the normal recovery contract. */
+    bool protect = dec->mpeg2_b && type != SFD_B && ctx->forecast_references &&
+                   ctx->recovery == SFD_REFS_VALID;
     if((type == SFD_B && ((ctx->skip_before_enabled && picture_before(ctx, ctx->skip_before_pts)) ||
          (ctx->skip_empty_b && b->data[first_slice + 3] == 1 &&
           sfd_empty_b(sfd_payload(ctx, b, first_slice + 4, next_slice), dec->columns * dec->rows)))) ||
-       adaptive_skip(ctx, type == SFD_I, type == SFD_B, &timing)) {
+       (!protect && adaptive_skip(ctx, type == SFD_I, type == SFD_B, &timing))) {
         ++ctx->skipped_pictures;
         return NULL;
     }

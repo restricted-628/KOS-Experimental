@@ -28,9 +28,9 @@ real-time guarantee.
 
 ## SFD muxer
 
-Combine encoded 30 fps I/P video and 32 kHz stereo ADX with
+Combine 30 fps MPEG-2 I/P or I/P/B video and 32 kHz stereo ADX with
 `python3 sfdmux.py video.m2v music.adx movie.sfd`. The same command works
-with MPEG-1 video. Use `--mpeg 1` or `--mpeg 2` to check the codec.
+with MPEG-1 I/P video. Use `--mpeg 1` or `--mpeg 2` to check the codec.
 See [SFD authoring and playback](../libSFD/SFD.md) for input limits.
 
 ## SFD bitrate

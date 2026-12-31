@@ -30,6 +30,7 @@ struct kosdec_sfd_packet {
     uint8_t stream_id;
     bool has_pts, has_dts;
     bool mpeg2; /* KOSdec progressive MPEG-2 program, explicitly marked. */
+    bool mpeg2_b; /* Both references remain live for B-picture prediction. */
     uint64_t scr, pts, dts; /* Raw 33-bit values in 90 kHz ticks. */
 };
 
@@ -45,7 +46,7 @@ struct kosdec_sfd_demux {
     enum kosdec_sfd_demux_result terminal;
     uint16_t sector_offset, remaining, payload_bytes;
     uint8_t header[10], have, code, state;
-    bool has_pack, has_system, has_video, has_std, has_pts, has_dts, mpeg2;
+    bool has_pack, has_system, has_video, has_std, has_pts, has_dts, mpeg2, mpeg2_b;
 };
 
 void kosdec_sfd_demux_init(struct kosdec_sfd_demux *demux);

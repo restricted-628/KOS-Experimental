@@ -16,6 +16,7 @@ python3 -B libSFD/tests/queue_fixture.py .build/example --mpeg2 --seconds 4 --vi
 ```
 
 Use `--mpeg1` instead of `--mpeg2` for the same example with MPEG-1.
+Add `--b-frames 2` to the MPEG-2 fixture command to exercise reordering.
 Place `.build/example/wide.sfd` at the root of the data track and boot
 `.build/media-sfd.elf`. The example uses 480×336, 30 fps and one stereo
 track. Expect 120 pictures and 128,000 stereo frames. The end report
@@ -57,7 +58,12 @@ For MPEG-1, change both `mpeg2video` arguments to `mpeg1video`, use
 `clip.m1v` and pass `--mpeg 1` to the same muxer. Omit `--mpeg` to detect
 the input codec. The option checks an existing encode. It never transcodes.
 
-The muxer expects one continuous I/P elementary stream and a matching ADX
+For MPEG-2 with B pictures, change `-bf 0` to `-bf 1` or `-bf 2`.
+Keep the frame rate, ADX file and mux command the same. The muxer
+selects the stream profile from the picture types. The MPEG-1 mux path
+still accepts I/P input. Existing MPEG-1 SFD playback supports I/P/B.
+
+The muxer expects one continuous elementary stream and a matching ADX
 track. It preserves coded pictures, adds a missing sequence end and can
 trim the declared sample count within the last ADX block. It refuses to
 overwrite an existing output. It checks framing and size, without
@@ -68,11 +74,13 @@ the encoder log and budget the largest bursts for your storage device.
 
 MPEG-1 keeps the original SFD marker. For MPEG-2, the existing pack and
 PES framing carries a private stream 2 packet
-(`0xbf`) containing the eight bytes `KOSdecM2` followed by version byte `0x01`.
-It precedes the first video packet. E0 carries video and C0 carries
-32 kHz stereo ADX with 18-byte blocks per channel. Each picture starts
-a new PES with a 90 kHz timestamp increment of 3,000 ticks. Continuations
-omit timestamps. The muxer interleaves audio ahead of video, terminates
+(`0xbf`) containing the eight bytes `KOSdecM2` followed by `0x01` for I/P
+or `0x02` for I/P/B. The marker precedes the first video packet. E0
+carries video and C0 carries 32 kHz stereo ADX with 18-byte blocks per
+channel. Each picture starts a new PES. Presentation timestamps advance
+by 3,000 ticks in display order. For I/P/B, decode timestamps advance
+in coded order from −3,000 ticks modulo 2³³ so the first displayed
+picture and audio both start at zero. Continuations omit timestamps. The muxer interleaves audio ahead of video, terminates
 the program and pads it to a 2,048-byte sector boundary.
 
 Use the streaming player with the picture profile matching the movie.
@@ -82,10 +90,16 @@ The queue example opens `/cd/wide.sfd`. It borrows the same SH4ZAM
 transform, packed YUV queue, PVR upload and ADX clock as standard movies.
 AVCast is an optional comparison player and is absent from this link.
 
-The supported coding subset uses 4:2:0 progressive I/P frames, frame
+The decoder holds both references through their intervening B pictures.
+Managed adaptive playback can skip a late B picture without abandoning
+the reference chain. The explicit player cutoff API keeps its existing
+recovery rules. B pictures can reduce file size but add prediction work.
+Compare lag and skips with the same source and bitrate before choosing.
+
+The supported MPEG-2 subset uses progressive 4:2:0 I/P/B frames, frame
 prediction, eight-bit DC precision, linear quantizer scale, normal scan
 and the default intra VLC table. Sequence display metadata does not
-change the presentation geometry. B-pictures, interlaced video, alternate
+change the presentation geometry. Interlaced video, alternate
 scan and alternate intra VLCs require conversion. A raw elementary stream
 lacks the profile marker. Use the program player for MPEG-2 playback.
 
@@ -97,8 +111,9 @@ make -C libSFD sfd-video-test FFMPEG=ffmpeg
 
 The host test runs both codecs. It fragments input at the profile marker
 and across PES packets, checks ADX byte count and timestamps, compares every decoded
-plane with FFmpeg, and tests rejection of an unknown version and an
-interlaced sequence. It requires Python 3 and an FFmpeg build with
+plane with FFmpeg, and forces a late I/P/B clock to check that references
+survive skips. It rejects a wrong profile, invalid backward motion range,
+unknown version and interlaced sequence. It requires Python 3 and an FFmpeg build with
 lavfi, MPEG-1 and MPEG-2 support. FFmpeg decodes each separate
 `wide.m1v` or `wide.m2v` reference created alongside the multiplexed fixture.
 The Dreamcast example exercises ADX playback.

@@ -19,15 +19,17 @@ static void sfd_mpeg2_picture(struct sfd_bits *header, unsigned type,
     const uint8_t *p = header->bytes + offset;
     if(header->end / 8 - offset < 9 || memcmp(p, "\0\0\1\xb5", 4) ||
        (p[4] >> 4) != 8 || (p[6] & 15) != 3 || p[7] != 0x41 ||
-       p[8] != 0x80 || type == SFD_B)
+       p[8] != 0x80)
         media_mpeg_fail(header->context, KOSDEC_SFD_MPEG_INVALID);
-    if(type == SFD_P) {
-        unsigned horizontal = p[4] & 15, vertical = p[5] >> 4;
+    /* P has a forward pair. B adds an independent backward pair.
+       The base header must carry half-pel mode and the f_code escape. */
+    for(unsigned dir = 0; dir < type - 1; ++dir) {
+        unsigned horizontal = p[4 + dir] & 15, vertical = p[5 + dir] >> 4;
         if(!horizontal || horizontal > 7 || !vertical || vertical > 7 ||
-           config[0].full_pixel || config[0].residual_bits != 6)
+           config[dir].full_pixel || config[dir].residual_bits != 6)
             media_mpeg_fail(header->context, KOSDEC_SFD_MPEG_INVALID);
-        config[0].residual_bits = horizontal - 1;
-        config[0].vertical_bits = vertical - 1;
+        config[dir].residual_bits = horizontal - 1;
+        config[dir].vertical_bits = vertical - 1;
     }
 }
 

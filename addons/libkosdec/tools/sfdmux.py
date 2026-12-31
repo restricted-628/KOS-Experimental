@@ -5,8 +5,8 @@ from pathlib import Path
 import re
 
 
-def pts(value):
-    return bytes((0x21 | (((value >> 30) & 7) << 1), (value >> 22) & 255,
+def pts(value, prefix=2):
+    return bytes(((prefix << 4) | 1 | (((value >> 30) & 7) << 1), (value >> 22) & 255,
                   1 | (((value >> 15) & 127) << 1), (value >> 7) & 255,
                   1 | ((value & 127) << 1)))
 
@@ -36,10 +36,27 @@ def split_pictures(data, count):
     return frames
 
 
-def program(frames, step, tracks, header, mpeg2=False):
+def presentation_order(kinds):
+    """Assign display indices while keeping the elementary stream in coding order."""
+    order = [0] * len(kinds)
+    pending = 0
+    for i in range(1, len(kinds)):
+        if kinds[i] == 3:
+            if not pending:
+                raise ValueError(f'B-picture {i} lacks a second reference')
+            order[i] = i - 1
+        else:
+            order[pending] = i - 1
+            pending = i
+    order[pending] = len(kinds) - 1
+    return order
+
+
+def program(frames, step, tracks, header, mpeg2=False, order=None):
     out = bytearray(b'\0\0\1\xba\x21\0\x01\0\x01\x80\x01\x01')
     out += packet(0xbb, bytes.fromhex('8001010021ff'))
-    out += packet(0xbf, b'KOSdecM2\x01' if mpeg2 else b'SofdecStream')
+    marker = b'KOSdecM2\x02' if order is not None else b'KOSdecM2\x01'
+    out += packet(0xbf, marker if mpeg2 else b'SofdecStream')
     previous = [0] * len(tracks)
     for i, picture in enumerate(frames):
         # Keep audio 1.6 seconds ahead of the video on the disc.
@@ -50,7 +67,14 @@ def program(frames, step, tracks, header, mpeg2=False):
                 out += packet(0xc0 + j, stamp + track[offset:min(offset + 2016, end)])
             previous[j] = end
         for offset in range(0, len(picture), 2016):
-            stamp = pts(i * step) if not offset else b'\x0f'
+            if offset:
+                stamp = b'\x0f'
+            elif order is None:
+                stamp = pts(i * step)
+            else:
+                # Decode the first reference one picture before PTS zero
+                # in the 33-bit clock domain. Keep the audio origin at zero.
+                stamp = pts(order[i] * step, 3) + pts((i - 1) * step, 1)
             out += packet(0xe0, stamp + picture[offset:offset + 2016])
     out += b'\0\0\1\xb9'
     out += b'\xff' * (-len(out) % 2048)
@@ -76,6 +100,7 @@ def mux(video, adx, mpeg=None):
         raise ValueError('use a supported macroblock-aligned movie size')
     if shape[3] & 15 != 5:
         raise ValueError('expected exactly 30 fps')
+    kinds = []
     for i, frame in enumerate(frames):
         if len(frame) >= 98304 - 128:
             raise ValueError(f'picture {i} exceeds the example coded buffer')
@@ -90,21 +115,34 @@ def mux(video, adx, mpeg=None):
         if len(frame) < at + 8:
             raise ValueError(f'truncated picture {i}')
         kind = (frame[at + 5] >> 3) & 7
-        if kind not in (1, 2) or (not i and kind != 1):
-            raise ValueError(f'expected I/P video starting with an I-picture at picture {i}')
+        if not 1 <= kind <= (3 if mpeg2 else 2) or (not i and kind != 1):
+            raise ValueError(f'unsupported picture type or missing initial I at picture {i}')
+        kinds.append(kind)
         if not mpeg2:
             if ext in frame:
                 raise ValueError(f'unexpected MPEG-2 extension at picture {i}')
             continue
         e = frame.find(ext, at + 4)
-        if (kind == 2 and e >= 0 and e + 6 <= len(frame) and
-                (not 1 <= (frame[e+4] & 15) <= 7 or not 1 <= frame[e+5] >> 4 <= 7)):
-            raise ValueError(f'unsupported motion range at picture {i}')
         if (e != at + (8 if kind == 1 else 9) or
                 e + 9 > len(frame) or frame[e+4] >> 4 != 8 or
                 frame[e+6] & 15 != 3 or frame[e+7:e+9] != b'\x41\x80' or
                 frame.find(ext, e + 4) >= 0):
             raise ValueError(f'unsupported coding mode at picture {i}')
+        for direction in range(kind - 1):
+            horizontal = frame[e+4+direction] & 15
+            vertical = frame[e+5+direction] >> 4
+            if not 1 <= horizontal <= 7 or not 1 <= vertical <= 7:
+                raise ValueError(f'unsupported motion range at picture {i}')
+    order = presentation_order(kinds) if 3 in kinds else None
+    if order is not None:
+        group = 0
+        for i, frame in enumerate(frames):
+            at = frame.index(pic)
+            if b'\x00\x00\x01\xb8' in frame[:at]:
+                group = i
+            temporal = int.from_bytes(frame[at+4:at+6], 'big') >> 6
+            if temporal != (order[i] - group) % 1024:
+                raise ValueError(f'unexpected temporal reference at picture {i}')
     header = int.from_bytes(adx[2:4], 'big') + 4
     samples = count * 32000 // 30
     if (adx[:2] != b'\x80\0' or adx[4:12] != bytes.fromhex('0312040200007d00') or
@@ -116,7 +154,7 @@ def mux(video, adx, mpeg=None):
     if not samples <= stated <= ((samples+31)//32)*32:
         raise ValueError('ADX duration does not match video')
     adx = adx[:12] + samples.to_bytes(4, 'big') + adx[16:]
-    return program(frames, 3000, [adx], header, mpeg2)
+    return program(frames, 3000, [adx], header, mpeg2, order)
 
 
 if __name__ == '__main__':
