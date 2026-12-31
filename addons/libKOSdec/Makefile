@@ -36,17 +36,16 @@ tools-sanitize:
 SH_CC ?= kos-cc
 AHX_SYNTH ?= fipr
 media_root = $(if $(BUILD),$(abspath $(BUILD)),$(CURDIR)/.build/media)
-# Opt-in complete SDK set. Keep the existing narrow targets independent.
+# Share the movie builds when parallel goals also request media examples.
 .PHONY: codecs codecs-install
+codecs: media
+codecs-install: media-install
 codecs codecs-install:
-	$(MAKE) -C libADX $(media_goal) BUILD="$(media_root)/adx"
-	$(MAKE) -C libAHX $(media_goal) BUILD="$(media_root)/ahx"
 	$(MAKE) -C libMP2 $(media_goal) BUILD="$(media_root)/mp2"
 	$(MAKE) -C libDuck $(media_goal) BUILD="$(media_root)/duck"
 	$(MAKE) -C libAFS $(media_goal) BUILD="$(media_root)/afs"
 	$(MAKE) -C libACX $(media_goal) BUILD="$(media_root)/acx"
 	$(MAKE) -C libTM2X $(media_goal) BUILD="$(media_root)/tm2x"
-	$(MAKE) -C libSFD $(media_goal) BUILD="$(media_root)/sfd"
 	$(MAKE) -C libKVX $(media_goal) BUILD="$(media_root)/kvx"
 
 .PHONY: media media-install media-test media-example
