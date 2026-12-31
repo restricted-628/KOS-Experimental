@@ -17,7 +17,7 @@ FLAGS = -std=gnu17 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-l
     -Iinclude -I$(DUCK_ROOT)/include -I$(AFS_ROOT)/include
 SOURCES = src/tm2x.c src/avi.c src/afs.c
 PUBLIC = include/kosdec/tm2x.h include/kosdec/tm2x_avi.h include/kosdec/tm2x_player.h include/kosdec/tm2x_afs.h include/kosdec/tm2x_disc.h
-HEADERS = $(PUBLIC) src/audio.h src/input.h src/picture.h $(DUCK_ROOT)/include/kosdec/duck.h $(AFS_ROOT)/include/kosdec/afs.h $(DUCK_ROOT)/src/quantizer.h
+HEADERS = $(PUBLIC) src/audio.h src/clock.h src/input.h src/picture.h $(DUCK_ROOT)/include/kosdec/duck.h $(AFS_ROOT)/include/kosdec/afs.h $(DUCK_ROOT)/src/quantizer.h
 HOST_SOURCES = $(SOURCES) $(DUCK_ROOT)/src/duck.c $(AFS_ROOT)/src/afs.c
 OBJECTS = $(patsubst src/%.c,$(BUILD)/sh4/%.o,$(SOURCES) src/player.c src/disc.c)
 DEPS = $(abspath $(BUILD))/deps

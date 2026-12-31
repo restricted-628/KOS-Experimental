@@ -2,6 +2,7 @@
 #include <kos.h>
 #include <kosdec/tm2x_player.h>
 #include <kosdec/tm2x_disc.h>
+#include <errno.h>
 #include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,14 +82,32 @@ int main(int argc, char **argv) {
     if(movie.audio && snd_stream_init_ex(2, 32768))
         goto display;
     kosdec_tm2x_view_t view = {0, 0, 640, 480, 1024 * 1024};
-    kosdec_tm2x_player_t *player = kosdec_tm2x_create(&movie, &view);
+    /* This example owns the PVR until shutdown. */
+    unsigned stride = kosdec_tm2x_stride_width(&movie);
+    if(stride)
+        pvr_txr_set_stride(stride);
+    kosdec_tm2x_player_t *player = stride ? kosdec_tm2x_create_strided(&movie, &view) :
+                                          kosdec_tm2x_create(&movie, &view);
     if(player) {
         int rc;
+        bool paused = false, requested = false, pressed = false;
         while(!(rc = kosdec_tm2x_poll(player))) {
             maple_device_t *pad = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
             const cont_state_t *state = pad ? maple_dev_status(pad) : NULL;
             if(state && (state->buttons & CONT_START))
                 break;
+            bool down = state && (state->buttons & CONT_A);
+            if(down && !pressed)
+                requested = !requested;
+            pressed = down;
+            if(requested != paused) {
+                if(!kosdec_tm2x_pause(player, requested))
+                    paused = requested;
+                else if(errno != EBUSY) {
+                    rc = -1;
+                    break;
+                }
+            }
             /* One picture can take several polls (read, DMA, display).
                Yield to runnable work without sleeping a tick per stage. */
             thd_pass();

@@ -22,8 +22,17 @@ make test sanitize example-sh4
 Link with `-lTM2X` for video and AVI reading. Add `-lDuck` after it for
 the player or audio example. [decode.c](examples/decode.c) is an offline example
 with a 4 MiB compressed packet limit. [play.c](examples/play.c) plays
-`/cd/MOVIE.AVI` or a path argument and accepts Start to skip. It uses a
+`/cd/MOVIE.AVI` or a path argument and accepts A to pause or resume and Start to skip. It uses a
 1 MiB video packet limit, 640×480 output and the application's PVR scene.
+
+The fullscreen examples reserve the global X32 texture stride for supported
+dimensions. With a 384×224 picture this uses 168 KiB of VRAM and uploads
+168 KiB per picture. The polygon still describes a 512×256 texture.
+To opt in, obtain a nonzero width with `kosdec_tm2x_stride_width(&movie)`,
+call `pvr_txr_set_stride(width)` while the PVR is idle, then use
+`kosdec_tm2x_create_strided`. Keep the stride fixed until successful close.
+The application owns restoration. Use `kosdec_tm2x_create` for ordinary
+linear textures when other rendering needs a different stride.
 
 For archive playback, link `-lTM2X -lDuck -lAFS`. The `play-afs.elf` example
 opens member 0 of `/cd/MOVIES.AFS` without extracting it. Pass any resolved
@@ -83,6 +92,10 @@ texture, so its limit is 1024 per axis. Set the output rectangle separately:
 320×480 source across a 640×480 display. Supply a smaller centered rectangle
 for letterboxing. The library does not change display modes.
 
+Storage with the ordinary linear player follows below. The compact player
+uses four bytes per visible pixel across both CPU pictures and two bytes
+per pixel for its VRAM texture.
+
 | Coded picture | Two pitched CPU pictures | VRAM texture |
 | --- | ---: | ---: |
 | 320×240 | 480 KiB | 256 KiB |
@@ -91,7 +104,7 @@ for letterboxing. The library does not change display modes.
 | 640×480 or 720×480 | 1,920 KiB | 1,024 KiB |
 | 720×576 | 2,304 KiB | 2,048 KiB |
 
-The player rounds texture width and height up to powers of two, but only
+The linear player rounds texture width and height up to powers of two, but only
 decodes and transfers the coded rows. Add packet storage, decoder/player
 state, sound buffers (a 128 KiB queue, one decoded batch and a separate
 input block or 4 KiB for PCM),
@@ -118,6 +131,13 @@ describe storage, **not** guaranteed real-time rates.
    failure retain the owner and retry close. Never free an in-flight DMA
    source or recycle a sampled texture. A failed submission with no known
    ticket requires device recovery; do not continue rendering.
+
+Use `kosdec_tm2x_pause(player, true)` to pause and pass `false` to resume.
+Continue polling during a pause. Sound already in the device ring finishes
+before the clock holds. Resume takes effect when the queued silence ends.
+Either transition can take a ring duration (about 372 ms at 44.1 kHz).
+Retry EBUSY after polling if a previous resume is still in flight.
+Silent movies pause immediately. No extra PCM allocation is needed.
 
 The player checks for sound work between tile rows during long decodes.
 During other waits the same owner can call `kosdec_tm2x_service_audio`

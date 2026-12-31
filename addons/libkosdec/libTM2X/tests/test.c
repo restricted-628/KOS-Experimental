@@ -2,10 +2,12 @@
 #include <kosdec/tm2x.h>
 #include <kosdec/tm2x_avi.h>
 #include <kosdec/tm2x_afs.h>
+#include <kosdec/tm2x_player.h>
 #include <kosdec/tm2x_disc.h>
 #include <stdalign.h>
 #include <errno.h>
 #include "../src/audio.h"
+#include "../src/clock.h"
 #include "../src/picture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -604,8 +606,56 @@ static int split_audio(void) {
     return 0;
 }
 
+static int stride_sizes(void) {
+    CHECK(!kosdec_tm2x_stride_width(NULL));
+    for(unsigned w = 8; w <= 1024; w += 8) {
+        for(unsigned h = 8; h <= 1024; h += 8) {
+            kosdec_tm2x_avi_t m = {.width = w, .height = h};
+            unsigned expected = w % 32 || h % 16 || w == 1024 ? 0 : w;
+            CHECK(kosdec_tm2x_stride_width(&m) == expected);
+        }
+    }
+    return 0;
+}
+
+static int clock_test(void) {
+    tm_clock_t c = {0};
+    uint64_t played;
+    tm_supplied(&c, 1024);
+    CHECK(tm_played(&c, 256, &played) && played == 256);
+    CHECK(tm_hold(&c, true, 10) && tm_hold(&c, false, 11));
+    tm_supplied(&c, 128);
+    CHECK(tm_hold(&c, true, 12) && c.begin == 1152);
+    CHECK(tm_hold(&c, false, 13));
+    c = (tm_clock_t){.written = 1024, .observed = 256};
+    CHECK(tm_hold(&c, true, 20));
+    tm_supplied(&c, 512);
+    CHECK(tm_played(&c, 900, &played) && played == 900);
+    CHECK(tm_played(&c, 1500, &played) && played == 1024);
+    CHECK(tm_hold(&c, true, 30) && c.held_at == 20);
+    CHECK(tm_hold(&c, false, 40));
+    tm_supplied(&c, 1024);
+    CHECK(!tm_hold(&c, true, 45) && !c.held);
+    CHECK(tm_played(&c, 1536, &played) && played == 1024);
+    CHECK(tm_played(&c, 2000, &played) && played == 1488);
+    CHECK(!tm_played(&c, 1999, &played));
+    CHECK(tm_hold(&c, true, 50));
+    tm_supplied(&c, 256);
+    CHECK(tm_hold(&c, false, 51) && tm_hold(&c, true, 52));
+    tm_supplied(&c, 512);
+    CHECK(tm_played(&c, 3000, &played) && played == 2048);
+    CHECK(tm_hold(&c, false, 80));
+    tm_supplied(&c, 512);
+    CHECK(tm_played(&c, 3500, &played) && played == 2220);
+    return 0;
+}
+
 int main(void) {
-    int rc = neutral_run();
+    int rc = clock_test();
+    if(!rc)
+        rc = stride_sizes();
+    if(!rc)
+        rc = neutral_run();
     if(!rc)
         rc = paired_rows();
     if(!rc)

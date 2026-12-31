@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Joseph Black */
 #include <kosdec/tm2x_player.h>
 #include "audio.h"
+#include "clock.h"
 #include "picture.h"
 #include <kos.h>
 #include <errno.h>
@@ -14,6 +15,7 @@ struct kosdec_tm2x_player {
     kosdec_tm2x_t codec;
     kosdec_tm2x_avi_t movie;
     tm_audio_t audio;
+    tm_clock_t clock;
     uint8_t *packet, *audio_packet, *planes, *pcm;
     size_t limit, bytes, head, queued;
     uint32_t video_offset, video_size;
@@ -43,7 +45,8 @@ static void geometry(player_t *p, const kosdec_tm2x_view_t *v,
                      unsigned w, unsigned h) {
     pvr_poly_cxt_t ctx;
     pvr_poly_cxt_txr(&ctx, PVR_LIST_OP_POLY,
-                     PVR_TXRFMT_YUV422 | PVR_TXRFMT_NONTWIDDLED,
+                     PVR_TXRFMT_YUV422 | PVR_TXRFMT_NONTWIDDLED |
+                     (p->texture.layout == PVR_TXR_SURFACE_STRIDE ? PVR_TXRFMT_X32_STRIDE : 0),
                      w, h, p->texture.vram, PVR_FILTER_BILINEAR);
     ctx.gen.culling = PVR_CULLING_NONE;
     ctx.txr.uv_clamp = PVR_UVCLAMP_UV;
@@ -65,7 +68,14 @@ static void geometry(player_t *p, const kosdec_tm2x_view_t *v,
 static void *supply(snd_stream_hnd_t stream, int request, int *got) {
     player_t *p = snd_stream_get_userdata(stream);
     *got = 0;
-    if(!p || request <= 0 || (size_t)request > p->queued)
+    if(!p || request <= 0 || request > PREFILL)
+        return NULL;
+    tm_supplied(&p->clock, request);
+    if(p->clock.held) {
+        *got = request;
+        return p->pcm + p->queued;
+    }
+    if((size_t)request > p->queued)
         return NULL;
     void *data = p->pcm + p->head;
     p->head += request;
@@ -113,12 +123,12 @@ int kosdec_tm2x_service_audio(player_t *p) {
         return 0;
     snd_stream_status_t status;
     p->serviced_at = timer_us_gettime64();
-    if(refill(p) < 0 || snd_stream_poll_ex(p->stream) ||
-       snd_stream_get_status(p->stream, &status) || status.played_bytes < p->played) {
+    if((!p->clock.held && refill(p) < 0) || snd_stream_poll_ex(p->stream) ||
+       snd_stream_get_status(p->stream, &status) ||
+       !tm_played(&p->clock, status.played_bytes, &p->played)) {
         p->result = -1;
         return -1;
     }
-    p->played = status.played_bytes;
     return 0;
 }
 
@@ -243,8 +253,38 @@ static int present(player_t *p, uint64_t now) {
     return 1;
 }
 
+int kosdec_tm2x_pause(player_t *p, bool paused) {
+    if(!p || p->result) {
+        errno = EINVAL;
+        return -1;
+    }
+    if(p->clock.held == paused)
+        return 0;
+    uint64_t now = timer_us_gettime64();
+    if(!tm_hold(&p->clock, paused, now)) {
+        errno = EBUSY;
+        return -1;
+    }
+    if(!p->started)
+        return 0;
+    if(!p->movie.audio) {
+        if(!paused)
+            p->start += now - p->clock.held_at;
+    }
+    else if(paused) {
+        /* The queue has two prefill spans plus one decoded block. Keep
+           queued PCM intact and reuse the spare span for silent polls. */
+        memmove(p->pcm, p->pcm + p->head, p->queued);
+        p->head = 0;
+        memset(p->pcm + p->queued, 0, PREFILL);
+    }
+    return 0;
+}
+
 static int step(player_t *p) {
     const kosdec_tm2x_avi_t *m = &p->movie;
+    if(p->clock.held && (!p->started || !m->audio))
+        return 0;
     if(prefetch(p))
         return -1;
     if(!p->started) {
@@ -348,8 +388,8 @@ int kosdec_tm2x_close(player_t **slot) {
     return 0;
 }
 
-player_t *kosdec_tm2x_create(const kosdec_tm2x_avi_t *m,
-                              const kosdec_tm2x_view_t *v) {
+static player_t *create_player(const kosdec_tm2x_avi_t *m, const kosdec_tm2x_view_t *v,
+                               bool strided) {
     if(!m || !v || !m->video || !m->read || !m->rate || !m->scale ||
        !kosdec_tm2x_bytes(m->width, m->height) || m->width > 1024 ||
        m->height > 1024 || !v->width || !v->height || !v->max_packet ||
@@ -363,15 +403,18 @@ player_t *kosdec_tm2x_create(const kosdec_tm2x_avi_t *m,
     p->stream = SND_STREAM_INVALID;
     p->movie = *m;
     unsigned w = extent(m->width), h = extent(m->height);
-    p->bytes = w * m->height * 2;
+    /* Only polygon dimensions use the power-of-two extent in stride mode. */
+    unsigned pitch = strided ? m->width : w;
+    p->bytes = pitch * m->height * 2;
     p->limit = v->max_packet;
     p->planes = memalign(32, 2 * p->bytes);
     size_t batch = m->audio ? tm_batch(m) : 0;
     p->packet = malloc(p->limit);
     if(!p->planes || !p->packet ||
-       pvr_txr_surface_alloc(&p->texture, w, h, PVR_TXR_SURFACE_YUV422,
-                             PVR_TXR_SURFACE_LINEAR, false) ||
-       kosdec_tm2x_init_pitched(&p->codec, m->width, m->height, w*2,
+       pvr_txr_surface_alloc(&p->texture, pitch, strided ? m->height : h,
+                             PVR_TXR_SURFACE_YUV422,
+                             strided ? PVR_TXR_SURFACE_STRIDE : PVR_TXR_SURFACE_LINEAR, false) ||
+       kosdec_tm2x_init_pitched(&p->codec, m->width, m->height, pitch*2,
                                 p->planes, p->planes + p->bytes, p->bytes))
         goto failed;
     memset(p->planes, 0, 2 * p->bytes);
@@ -396,4 +439,15 @@ player_t *kosdec_tm2x_create(const kosdec_tm2x_avi_t *m,
 failed:
     kosdec_tm2x_close(&p);
     return NULL;
+}
+
+player_t *kosdec_tm2x_create(const kosdec_tm2x_avi_t *m, const kosdec_tm2x_view_t *v) {
+    return create_player(m, v, false);
+}
+
+player_t *kosdec_tm2x_create_strided(const kosdec_tm2x_avi_t *m, const kosdec_tm2x_view_t *v) {
+    unsigned width = kosdec_tm2x_stride_width(m);
+    if(!width || pvr_txr_get_stride() != width)
+        return NULL;
+    return create_player(m, v, true);
 }
