@@ -1,5 +1,23 @@
 # Host tools
 
+## Author a resident SAN animation
+
+Build with `gmake`. Provide frames in display order as equal-sized PNG or
+BMP images. Use straight RGBA for alpha mode. The tool premultiplies color
+and writes a twiddled eight-bit opacity plane. Other modes ignore file alpha.
+Use vertex alpha for translucent fades. Playback speed belongs to the game.
+
+```sh
+.build/sanenc alpha ANIM.SAN frames/*.png
+gmake sanenc-test
+```
+
+Modes are `opaque`, `translucent`, `add` and `alpha`. Both dimensions must
+be multiples of 16 up to 1024. If either axis is non-power-of-two, the
+width must be a multiple of 32 between 32 and 992. Each picture takes
+1.5 bytes per pixel plus the optional mask padded to power-of-two axes.
+The tool refuses to overwrite an existing file. See the [player example](../libSFD/examples/san.c).
+
 ## Import a Layer II audio file
 
 Run `gmake`, then `.build/mp2import input.mp2 new.mp2` to copy supported

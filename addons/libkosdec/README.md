@@ -11,7 +11,7 @@ KOSdec groups independently linkable Dreamcast media components:
 - `libMP2`: [MPEG-1 Audio Layer II](libMP2/README.md) to PCM16, with incremental input.
 - [libAFS](libAFS/README.md): bounded archive reader, resident partition lookup, sparse overlays and host authoring.
 - [libACX](libACX/README.md): ordinal archive reader with host-generated indices, packing and extraction.
-- [Host tools](tools/README.md) include ADX inspection, MP2 import and TM2X/DK4 authoring.
+- [Host tools](tools/README.md) include ADX inspection, MP2 import and SAN, TM2X and DK4 authoring.
 
 libADX provides incremental float decoding, repeat and release,
 buffered file and direct-disc input, ACX/AFS lookup, stream joints, and a
