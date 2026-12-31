@@ -14,8 +14,25 @@ struct sfd_checkpoint {
     void *context;
 };
 
-/* Writable only to replace the retired image during the current loan. */
-uint8_t **sfd_mpeg_retired_planes(struct kosdec_sfd_mpeg_stream *stream,
+/* The split decoder and CPU presenter share one owner. While a B picture
+   may need a staged reference, the first side to retire it gets spare.
+   The other keeps pixels. Only successful admission establishes the loan. */
+struct sfd_reference_loan {
+    uint8_t *pixels, *spare;
+};
+
+struct sfd_exchange {
+    uint8_t **planes;
+    struct sfd_reference_loan **hold;
+};
+
+static inline void sfd_set_planes(uint8_t **planes, uint8_t *base, size_t y) {
+    planes[0] = base;
+    planes[1] = base + y;
+    planes[2] = base + y + y / 4;
+}
+
+struct sfd_exchange sfd_mpeg_exchange(struct kosdec_sfd_mpeg_stream *stream,
     const struct kosdec_sfd_mpeg_frame *frame);
 
 enum kosdec_sfd_mpeg_stream_result sfd_mpeg_pull_checked(

@@ -22,6 +22,7 @@ struct sfd_picture_decoder {
     uint8_t intra_weights[64], inter_weights[64];
     /* Newest decoded reference is withheld until its B pictures drain. */
     int older, newest;
+    struct sfd_reference_loan *held;
     bool default_inter, mpeg2, mpeg2_b;
 };
 
@@ -1146,6 +1147,16 @@ static struct sfd_picture *sfd_decode_picture(struct context *ctx, struct sfd_pi
     ++ctx->decoded_pictures;
     if(type == SFD_B)
         return image;
+    /* The previous forward reference cannot be used by any later B.
+       If still queued, leave it with the presenter and take its spare. */
+    if(dec->held) {
+        if(dec->held->pixels) {
+            sfd_set_planes(dec->image[dec->older].plane, dec->held->spare,
+                           dec->width * dec->height);
+            dec->held->pixels = NULL;
+        }
+        dec->held = NULL;
+    }
     dec->older = dec->newest;
     dec->newest = slot;
     return dec->older >= 0 ? &dec->image[dec->older] : NULL;

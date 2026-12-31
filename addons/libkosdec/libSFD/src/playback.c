@@ -342,7 +342,7 @@ static int pump_title(struct kosdec_sfd_playback *p, bool input_only,
         enum kosdec_sfd_present_result r = p->need_anchor
             ? sfd_present_stage_unanchored(p->present, &frame)
             : sfd_present_stage_owned(p->present, &frame,
-                sfd_player_retired_planes(p->player, p->present, &frame));
+                sfd_player_exchange(p->player, p->present, &frame));
         if(r == KOSDEC_SFD_PRESENT_FULL)
             return p->need_anchor && sfd_present_waiting_for_anchor(p->present) ? ENOBUFS : EAGAIN;
         return r == KOSDEC_SFD_PRESENT_OK ? release_title(p) : EIO;

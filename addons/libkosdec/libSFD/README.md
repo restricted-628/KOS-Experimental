@@ -271,9 +271,13 @@ DMA workspace through checked stop.
 
 With `split_decoder` and a null render backend, the playback workspace
 can exchange an MPEG-2 I/P picture with a free presenter slot once the
-next reference is complete. In the I/P/B profile both references stay
-with the decoder and only the B picture can be exchanged. At 640×448 this saves a 420 KiB copy per
-eligible picture. The PVR queue still packs and uploads the YUV data.
+next reference is complete. In the I/P/B profile a B picture can be
+exchanged immediately. The presenter and decoder share the older
+reference read-only while the decoder predicts intervening B pictures.
+Whichever finishes first takes the spare buffer from the presenter
+slot. The other keeps the original pixels. At 640×448 this saves a
+420 KiB copy per eligible picture without adding another frame buffer.
+The PVR queue still packs and uploads the YUV data.
 A full queue leaves the picture on loan. Finish `kosdec_sfd_playback_stop`
 before replacing the source so both owners can release their buffers.
 Linked programs, alpha, MPEG-1, the final flush and direct calls to

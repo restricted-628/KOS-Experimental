@@ -117,7 +117,9 @@ make -C libSFD sfd-video-test FFMPEG=ffmpeg
 The host test runs both codecs. It fragments input at the profile marker
 and across PES packets, checks ADX byte count and timestamps, compares every decoded
 plane with FFmpeg, and forces a late I/P/B clock to check that references
-survive skips. It rejects a wrong profile, invalid backward motion range,
+survive skips. One-slot and four-slot presenters exercise both release
+orders for shared references and verify queued pixels after a full-queue
+retry. The test rejects a wrong profile, invalid backward motion range,
 unknown version and interlaced sequence. It requires Python 3 and an FFmpeg build with
 lavfi, MPEG-1 and MPEG-2 support. FFmpeg decodes each separate
 `wide.m1v` or `wide.m2v` reference created alongside the multiplexed fixture.

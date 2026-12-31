@@ -1154,18 +1154,18 @@ void sfd_player_exchange_target(struct kosdec_sfd_player *p, struct kosdec_sfd_p
     p->exchanged = false;
 }
 
-uint8_t **sfd_player_retired_planes(struct kosdec_sfd_player *p,
+struct sfd_exchange sfd_player_exchange(struct kosdec_sfd_player *p,
     struct kosdec_sfd_present *target, const struct kosdec_sfd_mpeg_frame *frame) {
     struct player_run *run = &p->run;
     if(p->exchange_target != target || run->loan != KOSDEC_SFD_PLAYER_VIDEO ||
        run->linked_program || run->linked_mpv || run->mpv)
-        return NULL;
-    uint8_t **planes = sfd_mpeg_retired_planes(run->decoder, frame);
+        return (struct sfd_exchange){0};
+    struct sfd_exchange exchange = sfd_mpeg_exchange(run->decoder, frame);
     /* A raw player restart would reset the decoder arena underneath the
        presenter. Only the paired playback stop can retire both owners. */
-    if(planes)
+    if(exchange.planes)
         p->exchanged = true;
-    return planes;
+    return exchange;
 }
 
 enum kosdec_sfd_player_result kosdec_sfd_player_stop(struct kosdec_sfd_player *p) {

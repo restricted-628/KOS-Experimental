@@ -60,6 +60,7 @@ struct kosdec_sfd_present {
     enum sfd_present_abort abort_reason;
     size_t sampled_slot;
     bool redraw_enabled, current_idle, sampled, title_stopping, destroying;
+    struct sfd_reference_loan reference;
     struct present_slot slots[];
 };
 
@@ -91,6 +92,7 @@ struct kosdec_sfd_present *kosdec_sfd_present_init(void *workspace, size_t bytes
 }
 
 static void reset_planes(struct kosdec_sfd_present *p) {
+    p->reference = (struct sfd_reference_loan){0};
     uint8_t *planes = (uint8_t *)(p->slots + p->capacity);
     /* The caller only promises presenter alignment. The measured span
        reserves enough slack to put every picture on a cache line. */
@@ -121,6 +123,12 @@ static size_t next_slot(size_t slot, size_t capacity) {
 }
 
 static void release_head(struct kosdec_sfd_present *p) {
+    /* If presentation finishes first, give the slot its original storage
+       back. The decoder may still read this picture for later B frames. */
+    if(p->reference.pixels == p->slots[p->head].pixels) {
+        p->slots[p->head].pixels = p->reference.spare;
+        p->reference.pixels = NULL;
+    }
     p->head = next_slot(p->head, p->capacity);
     --p->count;
 }
@@ -134,7 +142,7 @@ static void remember_picture_origin(struct kosdec_sfd_present *p,
 }
 
 static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p,
-    const struct kosdec_sfd_mpeg_frame *frame, bool unanchored, uint8_t **retired) {
+    const struct kosdec_sfd_mpeg_frame *frame, bool unanchored, struct sfd_exchange exchange) {
     if(!p || !frame || !frame->y || !frame->cb || !frame->cr ||
        frame->profile != p->profile ||
        !!frame->alpha != (p->layout.height != p->layout.coded_height) ||
@@ -157,12 +165,14 @@ static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p
     size_t y = (size_t)p->layout.width * p->layout.height;
     size_t c = y / 4;
     uint8_t *planes = slot->pixels;
-    if(retired) {
+    if(exchange.planes) {
         /* Commit only after admission. A full queue leaves the loan intact. */
-        slot->pixels = retired[0];
-        retired[0] = planes;
-        retired[1] = planes + y;
-        retired[2] = planes + y + c;
+        slot->pixels = exchange.planes[0];
+        if(exchange.hold) {
+            p->reference = (struct sfd_reference_loan){slot->pixels, planes};
+            *exchange.hold = &p->reference;
+        } else
+            sfd_set_planes(exchange.planes, planes, y);
     } else {
         sfd_copy_plane(planes, frame->y, y);
         sfd_copy_plane(planes + y, frame->cb, c);
@@ -177,17 +187,17 @@ static enum kosdec_sfd_present_result stage_picture(struct kosdec_sfd_present *p
 
 enum kosdec_sfd_present_result kosdec_sfd_present_stage(struct kosdec_sfd_present *p,
     const struct kosdec_sfd_mpeg_frame *frame) {
-    return stage_picture(p, frame, false, NULL);
+    return stage_picture(p, frame, false, (struct sfd_exchange){0});
 }
 
 enum kosdec_sfd_present_result sfd_present_stage_owned(struct kosdec_sfd_present *p,
-    const struct kosdec_sfd_mpeg_frame *frame, uint8_t **retired) {
-    return stage_picture(p, frame, false, retired);
+    const struct kosdec_sfd_mpeg_frame *frame, struct sfd_exchange exchange) {
+    return stage_picture(p, frame, false, exchange);
 }
 
 enum kosdec_sfd_present_result sfd_present_stage_unanchored(struct kosdec_sfd_present *p,
     const struct kosdec_sfd_mpeg_frame *frame) {
-    return stage_picture(p, frame, true, NULL);
+    return stage_picture(p, frame, true, (struct sfd_exchange){0});
 }
 
 void sfd_present_shift_timing(struct kosdec_sfd_mpeg_timing *timing, uint64_t shift) {
