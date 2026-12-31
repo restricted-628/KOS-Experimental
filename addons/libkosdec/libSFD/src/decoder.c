@@ -311,7 +311,7 @@ void kosdec_sfd_mpeg_test_motion(const uint8_t *src, uint8_t *dst, unsigned size
 }
 
 void kosdec_sfd_mpeg_test_delta(uint8_t *dst, unsigned stride, int delta) {
-    sfd_add_dc(dst, stride, delta);
+    sfd_add_dc(dst, stride, delta, false);
 }
 
 bool kosdec_sfd_mpeg_test_prefixes(void) {
