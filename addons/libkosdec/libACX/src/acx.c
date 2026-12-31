@@ -76,12 +76,31 @@ enum kosdec_acx_status kosdec_acx_open(struct kosdec_acx *out,
     return KOSDEC_ACX_OK;
 }
 
+enum kosdec_acx_status kosdec_acx_open_indexed(struct kosdec_acx *archive,
+    kosdec_acx_read_at read_at, void *context, uint64_t bytes,
+    const struct kosdec_acx_index *index) {
+    if(!archive || !read_at || !index || (index->count && !index->ranges))
+        return KOSDEC_ACX_BAD_ARGUMENT;
+    if(bytes != index->bytes || entry_position(index->count) > bytes)
+        return KOSDEC_ACX_INVALID;
+    *archive = (struct kosdec_acx){
+        .read_at = read_at, .context = context, .bytes = bytes,
+        .count = index->count, .ranges = index->ranges
+    };
+    return KOSDEC_ACX_OK;
+}
+
 enum kosdec_acx_status kosdec_acx_get(const struct kosdec_acx *archive,
     uint32_t id, struct kosdec_acx_member *out) {
     if(!archive || !archive->read_at || !out)
         return KOSDEC_ACX_BAD_ARGUMENT;
     if(id >= archive->count)
         return KOSDEC_ACX_NOT_FOUND;
+    if(archive->ranges) {
+        const struct kosdec_acx_range *range = &archive->ranges[id];
+        *out = (struct kosdec_acx_member){archive, id, range->offset, range->bytes};
+        return KOSDEC_ACX_OK;
+    }
     uint8_t entry[ENTRY_BYTES];
     enum kosdec_acx_status status = read_exact(archive, entry_position(id), entry, sizeof(entry));
     return status == KOSDEC_ACX_OK ? parse_entry(archive, id, entry, out) : status;

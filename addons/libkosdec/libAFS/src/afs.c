@@ -347,6 +347,14 @@ enum kosdec_afs_status kosdec_afs_partition_status(const struct kosdec_afs_parti
     return p && p->archive.read_at ? p->state : KOSDEC_AFS_BAD_ARGUMENT;
 }
 
+enum kosdec_afs_status kosdec_afs_partition_cancel(struct kosdec_afs_partition *p) {
+    enum kosdec_afs_status state = kosdec_afs_partition_status(p);
+    if(state != KOSDEC_AFS_LOADING && state != KOSDEC_AFS_WAIT)
+        return state;
+    p->state = KOSDEC_AFS_CANCELLED;
+    return p->state;
+}
+
 enum kosdec_afs_status kosdec_afs_partition_step(struct kosdec_afs_partition *p) {
     enum kosdec_afs_status state = kosdec_afs_partition_status(p);
     if(state != KOSDEC_AFS_LOADING && state != KOSDEC_AFS_WAIT)

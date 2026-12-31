@@ -39,6 +39,13 @@ with tempfile.TemporaryDirectory() as tmp:
     data = (root / 'sample.acx').read_bytes()
     wire(data, [(32, 5), (40, 0), (40, 3)], [b'defgh', b'', b'abc'], 4)
     assert check(root, 'list', 'sample.acx') == b'id\toffset\tbytes\n0\t32\t5\n1\t40\t0\n2\t40\t3\n'
+    check(root, 'index', 'sample.acx', 'ids.h', 'speech')
+    header = (root/'ids.h').read_text()
+    assert 'acx_speech =' in header and '{40u,0u}' in header and '{40u,3u}' in header
+    check(root, 'index', 'sample.acx', 'ids.h', 'other', ok=False)
+    assert (root/'ids.h').read_text() == header
+    check(root, 'index', 'sample.acx', 'bad.h', 'a-b', ok=False)
+    assert not (root/'bad.h').exists()
     check(root, 'extract', 'sample.acx', 'members')
     assert [p.read_bytes() for p in sorted((root/'members').iterdir())] == [b'defgh', b'', b'abc']
 

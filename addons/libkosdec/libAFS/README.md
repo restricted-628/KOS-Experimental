@@ -31,6 +31,11 @@ in order and leaves holes unnamed. Table sizes and ranges are checked
 using byte-safe loads and wide offsets.
 The member's extent always comes from the ordinal table.
 
+Call `kosdec_afs_partition_cancel` between steps to stop a loading or
+waiting directory. Cancellation keeps partial entries private. Retire
+independent provider work before reusing buffers or restarting with
+`kosdec_afs_partition_begin`.
+
 ## Package a resident directory
 
 Run this after building the final archive. Regenerate the header whenever its

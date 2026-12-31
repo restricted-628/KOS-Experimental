@@ -98,6 +98,31 @@ static int finish_output(FILE *out, const char *path, bool ok) {
     return report(path);
 }
 
+static int write_index(const struct kosdec_acx *archive, const char *path, const char *label) {
+    if(!*label || strlen(label) > 64 ||
+       label[strspn(label, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")])
+        return 2;
+    FILE *out = fopen(path, "wx");
+    if(!out)
+        return report(path);
+    fputs("#pragma once\n#include <kosdec/acx.h>\n\n", out);
+    fprintf(out, "static const struct kosdec_acx_range acx_%s_ranges[] = {\n", label);
+    if(!archive->count)
+        fputs("    {0,0},\n", out);
+    for(uint32_t id = 0; id < archive->count; ++id) {
+        struct kosdec_acx_member member;
+        if(kosdec_acx_get(archive, id, &member) != KOSDEC_ACX_OK) {
+            errno = EIO;
+            return finish_output(out, path, false);
+        }
+        fprintf(out, "    {%" PRIu32 "u,%" PRIu32 "u},\n", member.offset, member.bytes);
+    }
+    fprintf(out, "};\nstatic const struct kosdec_acx_index acx_%s = {\n"
+            "    %" PRIu64 "ull,%" PRIu32 "u,acx_%s_ranges\n};\n",
+            label, archive->bytes, archive->count, label);
+    return finish_output(out, path, !ferror(out));
+}
+
 static int extract_archive(const struct kosdec_acx *archive, const char *path,
     const char *directory) {
     size_t capacity = strlen(directory) + 32;
@@ -333,12 +358,14 @@ int main(int argc, char **argv) {
 
     bool list = argc == 3 && !strcmp(argv[1], "list");
     bool extract = argc == 4 && !strcmp(argv[1], "extract");
-    if(list || extract) {
+    bool index = argc == 5 && !strcmp(argv[1], "index");
+    if(list || extract || index) {
         struct kosdec_acx archive;
         FILE *in = open_archive(argv[2], &archive);
         if(!in)
             return 1;
-        int result = list ? list_archive(&archive, argv[2]) :
+        int result = index ? write_index(&archive, argv[3], argv[4]) :
+                     list ? list_archive(&archive, argv[2]) :
                             extract_archive(&archive, argv[2], argv[3]);
         fclose(in);
         return result;
@@ -346,6 +373,7 @@ int main(int argc, char **argv) {
 
 usage:
     fputs("usage: acx list ARCHIVE\n"
+          "       acx index ARCHIVE OUTPUT.h LABEL\n"
           "       acx extract ARCHIVE NEW_DIRECTORY\n"
           "       acx pack OUTPUT INPUT...\n"
           "       acx pack-list LIST.fls [OUTPUT.acx] [-alBYTES]\n", stderr);

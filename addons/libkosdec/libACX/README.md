@@ -59,6 +59,19 @@ and requires a total output size of at most UINT32_MAX bytes.
 The packer and extractor require fresh output paths. Extraction gives
 each member a numerically ordered `.bin` filename.
 
+## Fixed archives
+
+Run `acx index speech.acx speech.h speech` on the development host after
+packing. Include the generated header and open with
+`kosdec_acx_open_indexed(&archive, read_at, context, bytes, &acx_speech)`.
+The table costs eight bytes per member. Opening and ordinal lookup issue
+zero provider reads. The usual member reader still clips payload access.
+With libADX, bind the same parent archive and pass the member's offset and
+byte count to `kosdec_adx_source_select_range` to avoid a second lookup.
+Regenerate the header on every archive change. The size check cannot
+detect same-length replacements. Use the ordinary open for variable input.
+Rebuild all consumers because the archive structure gained a pointer.
+
 ## Reading and testing
 
 libACX returns the stored bytes; it does not decode them. Applications

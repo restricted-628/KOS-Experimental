@@ -64,6 +64,22 @@ int main(void) {
     assert(kosdec_acx_get(&archive, COUNT, &member) == KOSDEC_ACX_NOT_FOUND && member.id == 2);
     assert(source.calls == calls);
 
+    static const struct kosdec_acx_range ranges[COUNT] = {
+        [0] = {TABLE_END + 3, 3}, [COUNT - 1] = {TABLE_END + 4, 2}
+    };
+    struct kosdec_acx_index index = {LENGTH, COUNT, ranges};
+    struct kosdec_acx fast;
+    assert(kosdec_acx_open_indexed(&fast, read_at, &source, LENGTH, &index) == KOSDEC_ACX_OK);
+    assert(kosdec_acx_open_indexed(&fast, read_at, &source, LENGTH - 1, &index) == KOSDEC_ACX_INVALID);
+    index.ranges = NULL;
+    assert(kosdec_acx_open_indexed(&fast, read_at, &source, LENGTH, &index) == KOSDEC_ACX_BAD_ARGUMENT);
+    assert(kosdec_acx_get(&fast, 0, &member) == KOSDEC_ACX_OK && member.bytes == 3);
+    assert(kosdec_acx_get(&fast, COUNT, &member) == KOSDEC_ACX_NOT_FOUND);
+    assert(kosdec_acx_get(&fast, COUNT - 1, &member) == KOSDEC_ACX_OK && member.bytes == 2);
+    assert(source.calls == calls);
+    assert(kosdec_acx_read(&member, 0, output, sizeof(output), &used) == KOSDEC_ACX_OK);
+    assert(used == 2 && !memcmp(output, "at", 2) && source.calls == calls + 1);
+
     word(data + TABLE_END - 4, UINT32_MAX);
     assert(kosdec_acx_open(&archive, read_at, &source, LENGTH) == KOSDEC_ACX_INVALID);
     assert(archive.count == COUNT);

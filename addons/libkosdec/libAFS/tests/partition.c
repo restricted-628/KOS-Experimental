@@ -82,6 +82,26 @@ int main(void) {
         "patch.afs", &directory, patch_ranges, COUNT) == KOSDEC_AFS_LOADING && !overlay_source.calls);
     assert(kosdec_afs_partition_step(&patch) == KOSDEC_AFS_WAIT && overlay_source.calls == 1);
     assert(kosdec_afs_partition_status(&patch) == KOSDEC_AFS_WAIT);
+    assert(kosdec_afs_partition_cancel(NULL) == KOSDEC_AFS_BAD_ARGUMENT);
+    assert(kosdec_afs_partition_cancel(&original) == KOSDEC_AFS_OK);
+    assert(kosdec_afs_partition_cancel(&too_small) == KOSDEC_AFS_NO_SPACE);
+    assert(kosdec_afs_partition_cancel(&patch) == KOSDEC_AFS_CANCELLED);
+    assert(kosdec_afs_partition_step(&patch) == KOSDEC_AFS_CANCELLED && overlay_source.calls == 1);
+    assert(kosdec_afs_partition_begin(&patch, read_at, &overlay_source, sizeof(overlay),
+        "patch.afs", &directory, patch_ranges, COUNT) == KOSDEC_AFS_LOADING);
+    overlay_source.wait = false;
+    while(patch.loaded < 64)
+        assert(kosdec_afs_partition_step(&patch) == KOSDEC_AFS_LOADING);
+    unsigned checkpoint = overlay_source.calls;
+    assert(kosdec_afs_partition_cancel(&patch) == KOSDEC_AFS_CANCELLED);
+    assert(kosdec_afs_partition_cancel(&patch) == KOSDEC_AFS_CANCELLED);
+    assert(kosdec_afs_partition_step(&patch) == KOSDEC_AFS_CANCELLED);
+    assert(overlay_source.calls == checkpoint);
+    assert(kosdec_afs_partition_add(&registry, 42, &patch) != KOSDEC_AFS_OK);
+    overlay_source.wait = true;
+    assert(kosdec_afs_partition_begin(&patch, read_at, &overlay_source, sizeof(overlay),
+        "patch.afs", &directory, patch_ranges, COUNT) == KOSDEC_AFS_LOADING);
+    assert(kosdec_afs_partition_step(&patch) == KOSDEC_AFS_WAIT);
     assert(kosdec_afs_partition_add(&registry, 42, &patch) == KOSDEC_AFS_WAIT);
     assert(kosdec_afs_partition_open(&registry, 42, 1, &member) == KOSDEC_AFS_OK && member.bytes == 2);
     overlay_source.wait = false;

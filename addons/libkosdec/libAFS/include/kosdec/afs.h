@@ -19,7 +19,8 @@ enum kosdec_afs_status {
     KOSDEC_AFS_OK, KOSDEC_AFS_EOF, KOSDEC_AFS_NOT_FOUND,
     KOSDEC_AFS_BAD_ARGUMENT, KOSDEC_AFS_INVALID, KOSDEC_AFS_TRUNCATED,
     KOSDEC_AFS_UNSUPPORTED, KOSDEC_AFS_IO_ERROR,
-    KOSDEC_AFS_LOADING, KOSDEC_AFS_WAIT, KOSDEC_AFS_NO_SPACE, KOSDEC_AFS_BUSY
+    KOSDEC_AFS_LOADING, KOSDEC_AFS_WAIT, KOSDEC_AFS_NO_SPACE, KOSDEC_AFS_BUSY,
+    KOSDEC_AFS_CANCELLED
 };
 
 /* Synchronous byte-positioned source. Return the number of bytes copied,
@@ -134,6 +135,10 @@ enum kosdec_afs_status kosdec_afs_partition_indexed(struct kosdec_afs_partition 
 enum kosdec_afs_status kosdec_afs_partition_begin(struct kosdec_afs_partition *partition,
     kosdec_afs_read_at read_at, void *context, uint64_t bytes, const char *filename,
     void *directory, struct kosdec_afs_range *entries, uint32_t capacity);
+/* Between steps, stop an unfinished directory load. Further steps return
+   CANCELLED until begin. Ready or failed partitions keep their state.
+   The caller still owns any outstanding work in the source backend. */
+enum kosdec_afs_status kosdec_afs_partition_cancel(struct kosdec_afs_partition *partition);
 enum kosdec_afs_status kosdec_afs_partition_step(struct kosdec_afs_partition *partition);
 enum kosdec_afs_status kosdec_afs_partition_status(const struct kosdec_afs_partition *partition);
 /* Blocking load for sources that perform their own synchronous I/O. A WAIT

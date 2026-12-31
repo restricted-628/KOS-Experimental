@@ -31,7 +31,8 @@ static int report_status(const char *path, enum kosdec_afs_status status) {
     static const char *const messages[] = {
         "ok", "end of member", "member not found", "invalid argument",
         "invalid archive", "truncated archive", "unsupported archive", "read error",
-        "partition loading", "waiting for input", "insufficient workspace", "partition busy"
+        "partition loading", "waiting for input", "insufficient workspace", "partition busy",
+        "partition cancelled"
     };
     fprintf(stderr, "afs: %s: %s\n", path, messages[status]);
     return 1;
