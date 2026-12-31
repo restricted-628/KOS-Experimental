@@ -50,6 +50,9 @@ enum { STRESS = 1, MOVIE_COUNT = 2 };
 #ifndef SFD_PICTURE_SLOTS
 #define SFD_PICTURE_SLOTS 5
 #endif
+#ifndef SFD_PROFILE_SECONDS
+#define SFD_PROFILE_SECONDS 0
+#endif
 _Static_assert(SFD_PICTURE_SLOTS > 0, "A movie needs at least one picture slot");
 
 #if defined(SFD_640X448)
@@ -185,6 +188,14 @@ static void prepare(struct movie *m, bool inset) {
 }
 
 /* Runs exclusively on the media owner. The inset has its own clock. */
+#if SFD_PROFILE_SECONDS > 0
+/* Optional authoring feedback. Attribute new skips to the last picture
+   processed by this service visit. Print only after audio has retired. */
+_Static_assert(STEP == 3000 && !STRESS, "Profile one 30 fps movie");
+static unsigned skip_bins[SFD_PROFILE_SECONDS];
+static size_t last_skips;
+#endif
+
 static int visit(void *context, bool field) {
     (void)context;
     struct kosdec_sfd_playback_parts *p = &movies[0].parts;
@@ -210,6 +221,15 @@ static int visit(void *context, bool field) {
         irq_disable_scoped();
         last_position = a.source_frames;
     }
+#if SFD_PROFILE_SECONDS > 0
+    size_t skipped = kosdec_sfd_player_skipped_pictures(p->title.player);
+    if(skipped > last_skips) {
+        size_t index = kosdec_sfd_player_decoded_pictures(p->title.player) + skipped - 1;
+        if(index / 30 < SFD_PROFILE_SECONDS)
+            skip_bins[index / 30] += skipped - last_skips;
+        last_skips = skipped;
+    }
+#endif
     if(!first_starve && a.starved_frames)
         first_starve = last_position;
     if(ALTERNATE_TRACK && !phase && a.source_frames >= 16000) {
@@ -285,6 +305,7 @@ struct flip_sample {
 };
 static volatile struct flip_sample flip;
 static uint32_t previous_field, longest_hold;
+static bool short_hold;
 static unsigned one_field, two_fields, longer;
 static uint64_t total_lag;
 
@@ -310,6 +331,7 @@ static void displayed(void) {
     CHECK(sample.id == pending.id);
     if(displayed_scenes) {
         uint32_t fields = sample.field - previous_field;
+        short_hold = fields == 1;
         if(fields == 1)
             ++one_field;
         else if(fields == 2)
@@ -391,9 +413,9 @@ int main(void) {
             if(!i) {
                 CHECK(pic.frame.timing.has_pts);
                 pts = pic.frame.timing.pts;
-                /* Allow a one-field catch-up when at least 12 ms late. */
+                /* Capture the deadline while the picture is still on loan. */
                 if(m->paced)
-                    CHECK(!kosdec_sfd_picture_gate(&pic, 384, &next));
+                    CHECK(!kosdec_sfd_picture_gate(&pic, 0, &next));
             }
             const void *pixels;
             if(i) {
@@ -439,6 +461,10 @@ int main(void) {
         if(movies[0].paced) {
             /* The preceding ticket reached DISPLAYED during the upload. */
             active = next;
+            /* Prefer two fields at 30 fps. Recover a field only when at
+               least one field behind audio, or a whole picture behind
+               after a short hold. The audio deadline remains absolute. */
+            active.catch_up_frames = short_hold ? (32000 + 29) / 30 : (32000 + 59) / 60;
             CHECK(!pvr_scene_set_present_gate(kosdec_sfd_display_ready, &active));
         }
         draw(&movies[0], false);
@@ -471,6 +497,12 @@ int main(void) {
         kosdec_sfd_player_skipped_pictures(movies[0].parts.title.player);
     CHECK(pictures && (!ALTERNATE_TRACK || pictures % 30 == 0) && audio.source_frames ==
         (uint64_t)pictures * STEP * 32000 / 90000);
+#if SFD_PROFILE_SECONDS > 0
+    CHECK((pictures + 29) / 30 <= SFD_PROFILE_SECONDS);
+    for(size_t i = 0; i * 30 < pictures; ++i)
+        printf("SFD COST %zu %u\n", i, skip_bins[i]);
+    printf("SFD PROFILE %zu %zu\n", pictures, last_skips);
+#endif
     for(unsigned i = 0; i < MOVIE_COUNT; ++i) {
         struct movie *m = &movies[i];
         struct kosdec_sfd_queue_status state;

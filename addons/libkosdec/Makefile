@@ -55,6 +55,7 @@ media-example media-stress: media
 .PHONY: media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 media-480x336 media-640x448 media-640x480
 SFD_VBLANK_LEAD ?= 0
 SFD_PICTURE_SLOTS ?= 5
+SFD_PROFILE_SECONDS ?= 0
 SFD_OIX ?= 0
 SFD_OIX_PAGE_KIB ?= 4
 oix_suffix = $(if $(filter 1,$(SFD_OIX)),-oix$(if $(filter 64 1024,$(SFD_OIX_PAGE_KIB)),-$(SFD_OIX_PAGE_KIB)k))
@@ -68,7 +69,7 @@ media-qvga: queue_flags = -DSFD_SINGLE_MOVIE -DSFD_QVGA
 media-single: queue_flags = -DSFD_SINGLE_MOVIE
 media-queue media-single media-qvga media-sfd media-sfd-qvga media-sfd-640x448 media-480x336 media-640x448 media-640x480: media
 	$(SH_CC) $(queue_flags) -DSFD_OIX=$(SFD_OIX) -DSFD_OIX_PAGE_KIB=$(SFD_OIX_PAGE_KIB) \
-	    -DSFD_VBLANK_LEAD=$(SFD_VBLANK_LEAD) \
+	    -DSFD_VBLANK_LEAD=$(SFD_VBLANK_LEAD) -DSFD_PROFILE_SECONDS=$(SFD_PROFILE_SECONDS) \
 	    -DSFD_PICTURE_SLOTS=$(SFD_PICTURE_SLOTS) -O2 -std=gnu17 -Wall -Wextra -Werror -IlibADX/include -IlibSFD/include \
 	    libSFD/examples/video/queue.c "$(media_root)/sfd/sh4/libSFD.a" \
 	    "$(media_root)/adx/sh4/libADX.a" -o "$(media_root)/$@$(oix_suffix).elf"

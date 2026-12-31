@@ -228,19 +228,32 @@ static __attribute__((noinline)) void sfd_shift_copy(const uint8_t *src, uint8_t
     }
 }
 
+/* Backward prediction must round its own interpolation before it is
+   averaged with the forward prediction. Keep that second step separate. */
+static inline void sfd_predict_word(uint8_t *out, uint32_t sample, bool blend) {
+    sfd_put_word(out, blend ? sfd_average_word(sfd_word(out), sample) : sample);
+}
+
 static __attribute__((noinline)) void sfd_horizontal(const uint8_t *src, uint8_t *dst,
-    unsigned width, unsigned size, unsigned off) {
+    unsigned width, unsigned size, unsigned off, bool blend) {
+    unsigned shift = 8 * off;
     for(unsigned y = 0; y < size; ++y) {
+        /* The extra half-pixel neighbor guarantees a second containing
+           word even at offset zero. Reuse it for the following group. */
+        const uint8_t *row = src + y * width;
+        uint32_t left = sfd_word(row);
         for(unsigned x = 0; x < size; x += 4) {
-            uint32_t a = sfd_shifted_word(src + y * width + x, off * 8);
-            uint32_t b = (a >> 8) | ((uint32_t)src[y * width + x + off + 4] << 24);
-            sfd_put_word(dst + y * width + x, sfd_average_word(a, b));
+            uint32_t right = sfd_word(row + x + 4);
+            uint32_t a = shift ? (left >> shift) | (right << (32 - shift)) : left;
+            uint32_t b = (a >> 8) | (right << (24 - shift));
+            sfd_predict_word(dst + y * width + x, sfd_average_word(a, b), blend);
+            left = right;
         }
     }
 }
 
 static __attribute__((noinline)) void sfd_vertical(const uint8_t *src, uint8_t *dst,
-    unsigned width, unsigned size, unsigned shift) {
+    unsigned width, unsigned size, unsigned shift, bool blend) {
     for(unsigned x = 0; x < size; x += 4) {
         const uint8_t *p = src + x;
         uint8_t *out = dst + x;
@@ -248,7 +261,7 @@ static __attribute__((noinline)) void sfd_vertical(const uint8_t *src, uint8_t *
         for(unsigned y = 0; y < size; ++y) {
             p += width;
             uint32_t b = sfd_shifted_word(p, shift);
-            sfd_put_word(out + y * width, sfd_average_word(a, b));
+            sfd_predict_word(out + y * width, sfd_average_word(a, b), blend);
             a = b;
         }
     }
@@ -276,33 +289,20 @@ static __attribute__((noinline)) void sfd_diagonal(const uint8_t *src, uint8_t *
             sfd_pairs(p, off, &c, &d);
             uint32_t lo = ((a + c + 0x00020002) >> 2) & 0x00ff00ff;
             uint32_t hi = ((b + d + 0x00020002) << 6) & 0xff00ff00;
-            uint8_t *row = out + y * width;
-            uint32_t sample = lo | hi;
-            sfd_put_word(row, blend ? sfd_average_word(sfd_word(row), sample) : sample);
+            sfd_predict_word(out + y * width, lo | hi, blend);
             a = c;
             b = d;
         }
     }
 }
 
-/* Round backward prediction before averaging it with the forward
-   prediction. The two rounding steps are distinct even at half-pel. */
 static __attribute__((noinline)) void sfd_blend_rows(const uint8_t *src, uint8_t *dst,
-    unsigned width, unsigned size, unsigned off, unsigned neighbor) {
-    unsigned shift = off * 8;
+    unsigned width, unsigned size, unsigned shift) {
     for(unsigned y = 0; y < size; ++y) {
         for(unsigned x = 0; x < size; x += 4) {
-            uint32_t sample = sfd_shifted_word(src + x, shift);
-            if(neighbor) {
-                uint32_t other = neighbor == 1
-                    ? (sample >> 8) | ((uint32_t)src[x + off + 4] << 24)
-                    : sfd_shifted_word(src + x + width, shift);
-                sample = sfd_average_word(sample, other);
-            }
-            sfd_put_word(dst + x, sfd_average_word(sfd_word(dst + x), sample));
+            uint32_t sample = sfd_shifted_word(src + y * width + x, shift);
+            sfd_predict_word(dst + y * width + x, sample, true);
         }
-        src += width;
-        dst += width;
     }
 }
 #endif
@@ -324,12 +324,12 @@ static void sfd_motion_plane(const uint8_t *src, uint8_t *dst,
         const uint8_t *p = src + (unsigned)top * width + ((unsigned)left - off);
         if(fraction_x && fraction_y)
             sfd_diagonal(p, dst, width, size, off, blend);
-        else if(blend)
-            sfd_blend_rows(p, dst, width, size, off, fraction_x ? 1 : fraction_y ? width : 0);
         else if(fraction_x)
-            sfd_horizontal(p, dst, width, size, off);
+            sfd_horizontal(p, dst, width, size, off, blend);
         else if(fraction_y)
-            sfd_vertical(p, dst, width, size, off * 8);
+            sfd_vertical(p, dst, width, size, off * 8, blend);
+        else if(blend)
+            sfd_blend_rows(p, dst, width, size, off * 8);
         else if(off)
             sfd_shift_copy(p, dst, width, size, off * 8);
         if(blend || fraction_x || fraction_y || off)

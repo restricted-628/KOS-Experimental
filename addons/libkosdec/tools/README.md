@@ -33,6 +33,44 @@ Combine 30 fps MPEG-2 I/P or I/P/B video and 32 kHz stereo ADX with
 with MPEG-1 I/P video. Use `--mpeg 1` or `--mpeg 2` to check the codec.
 See [SFD authoring and playback](../libSFD/SFD.md) for input limits.
 
+## Tune an MPEG-2 SFD from playback
+
+Use `sfdadapt.py` for a progressive, 30 fps source at the desired output
+size and a matching 32 kHz stereo ADX track. The presets target 640×448
+and use one B picture between references. Run from this directory with
+Python 3.10 or newer and FFmpeg on the path.
+
+```sh
+python3 sfdadapt.py prepare opening.m2v opening.adx trial
+gmake -C .. media-sfd-640x448 SFD_PROFILE_SECONDS=180 SFD_PICTURE_SLOTS=20 SFD_OIX=1
+```
+
+Run the single-movie example with `trial/detail.sfd` as `/cd/wide.sfd`.
+Save one complete serial log through `QUEUE PASS`. Set `SFD_PROFILE_SECONDS`
+to at least the rounded-up duration. This optional instrumentation uses
+four bytes per second and prints after playback. The default is off.
+Use the same queue and memory settings for the comparison run.
+
+```sh
+python3 sfdadapt.py select trial/detail.m2v trial/light.m2v opening.adx detail.log tuned.sfd
+python3 -B test_sfdadapt.py
+```
+
+The tool uses the observed skip rate as a measure of playback pressure.
+The player attributes skips to the last picture processed during each
+service visit. The tool apportions one-second counts across group boundaries.
+It keeps the detailed encode unless a group exceeds `--max-skips` (default
+3 per second) and the lighter group is smaller. Only complete, matching
+closed groups are interchangeable. Use both trials from the same source
+and preparation run. The checks cover timing and picture structure and
+cannot establish source identity. The existing SFD muxer supplies timestamps
+and the original ADX payload. Playback requires no extra metadata.
+
+Use a shorter `prepare --gop` for finer control over brief difficult scenes.
+More frequent I pictures can cost detail. Disc stalls and host load can
+also cause skips. Compare the final movie against the detail trial for
+picture quality, one-field holds, late flips and audio starvation.
+
 ## SFD bitrate
 
 Build and run the host tool from the addon directory.
