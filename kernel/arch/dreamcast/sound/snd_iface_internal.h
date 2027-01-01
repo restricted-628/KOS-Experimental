@@ -68,5 +68,10 @@ int snd_observation_consume_until(const snd_channel_receipt_t *receipt,
 int snd_observation_completion_until(unsigned channel, uint32_t expected_session,
     uint64_t deadline, aica_completion_channel_t *state,
     uint64_t *started, uint64_t *finished);
+/* Submit both independent cursor requests before waiting for either.
+   Results are in stream order, with a separate time interval per side. */
+int snd_observation_pair_until(unsigned left, unsigned right, uint32_t expected_session,
+    uint64_t deadline, aica_completion_channel_t state[2],
+    uint64_t started[2], uint64_t finished[2]);
 void snd_playback_reset(void);
 #endif /* __SND_IFACE_INTERNAL_H */

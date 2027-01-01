@@ -522,51 +522,32 @@ int snd_channel_observed_consume(const snd_channel_receipt_t *receipt,
 }
 
 /* Current-generation optional record. No receipt adoption or result consumption. */
-int snd_observation_completion_until(unsigned channel, uint32_t expected_session,
-    uint64_t deadline, aica_completion_channel_t *out,
-    uint64_t *start_out, uint64_t *finish_out) {
-    uint32_t words[10] = {0}, identity, remaining;
-    aica_cmd_t *packet = (aica_cmd_t *)words;
+static int read_completion(unsigned channel, uint32_t expected_session, uint32_t identity,
+    uint64_t deadline, uint64_t started, aica_completion_channel_t *out, uint64_t *finish_out) {
     aica_completion_header_t h;
     aica_completion_channel_t c;
-    uint64_t started, finished;
-    int result = -1;
-    if(channel >= 64 || !out || !start_out || !finish_out) {
-        errno = EINVAL; return -1;
-    }
-    if(available() < 0) return -1;
-    if(!(snd_iface_observation_features() & AICA_DRIVER_FEATURE_COMPLETION)) {
-        errno = ENOTSUP; return -1;
-    }
-    if(expected_session != session) { errno = ENODEV; return -1; }
-    if(ensure_bound(deadline) < 0 || lock_until(&channel_mutex[channel], deadline) < 0)
-        return -1;
-    if(slots[channel].token) { errno = EBUSY; goto done; }
-    if(check_session() < 0 || next_cookie(&identity) < 0) goto done;
-    packet_init(packet, 10, AICA_CMD_OBSERVATION_SAMPLE, identity);
-    words[8] = session; words[9] = channel;
-    started = timer_ms_gettime64();
-    if(snd_iface_observation_submit(words, 10, deadline) < 0) goto done;
+    uint32_t remaining;
+    uint64_t finished;
     while(time_left(deadline, &remaining) == 0) {
         if(check_session() < 0) {
             if(errno == EAGAIN) { thd_pass(); continue; }
-            goto done;
+            return -1;
         }
         if(snd_iface_observation_read(AICA_MEM_COMPLETION_HEADER, &h, sizeof(h)) < 0 ||
            snd_iface_observation_read(AICA_MEM_COMPLETION_CHANNELS + channel * 64,
                                       &c, sizeof(c)) < 0) {
             if(errno == EAGAIN) { thd_pass(); continue; }
-            goto done;
+            return -1;
         }
         if(h.layout_version != AICA_COMPLETION_LAYOUT_VERSION || h.ready != 1) {
-            errno = EPROTO; goto done;
+            errno = EPROTO; return -1;
         }
         if(h.active_session != expected_session || c.session != expected_session) {
-            errno = ENODEV; goto done;
+            errno = ENODEV; return -1;
         }
         if(c.challenge_cookie != identity) { thd_pass(); continue; }
         for(unsigned i = 0; i < 12; ++i)
-            if(h.reserved[i]) { errno = EPROTO; goto done; }
+            if(h.reserved[i]) { errno = EPROTO; return -1; }
         if(c.state > AICA_COMPLETION_INTERFERED ||
            c.attribution_kind > AICA_OBSERVATION_ATTR_LEGACY ||
            (c.flags & ~(AICA_COMPLETION_ELIGIBLE | AICA_COMPLETION_END_SEEN)) ||
@@ -587,14 +568,82 @@ int snd_observation_completion_until(unsigned channel, uint32_t expected_session
             (c.command_token || c.state != AICA_COMPLETION_INTERFERED)) ||
            (c.attribution_kind == AICA_OBSERVATION_ATTR_NONE &&
             c.state != AICA_COMPLETION_EMPTY)) {
-            errno = EPROTO; goto done;
+            errno = EPROTO; return -1;
         }
-        if(check_session() < 0 || time_left(deadline, &remaining) < 0) goto done;
+        if(check_session() < 0 || time_left(deadline, &remaining) < 0) return -1;
         finished = timer_ms_gettime64();
-        if(finished < started || finished >= deadline) { errno = ETIMEDOUT; goto done; }
-        *out = c; *start_out = started; *finish_out = finished;
-        result = 0; goto done;
+        if(finished < started || finished >= deadline) { errno = ETIMEDOUT; return -1; }
+        *out = c;
+        *finish_out = finished;
+        return 0;
     }
+    return -1;
+}
+
+static int sample_channels(unsigned first, unsigned second, unsigned count,
+    uint32_t expected_session, uint64_t deadline, aica_completion_channel_t *out,
+    uint64_t *start_out, uint64_t *finish_out) {
+    unsigned channel[2] = { first, second };
+    unsigned lo = first < second ? first : second;
+    unsigned hi = first < second ? second : first;
+    uint32_t identity[2];
+    uint64_t started[2], finished[2];
+    aica_completion_channel_t state[2];
+    int result = -1;
+
+    if(first >= 64 || second >= 64 || (count == 2 && first == second) ||
+       !out || !start_out || !finish_out) {
+        errno = EINVAL; return -1;
+    }
+    if(available() < 0) return -1;
+    if(!(snd_iface_observation_features() & AICA_DRIVER_FEATURE_COMPLETION)) {
+        errno = ENOTSUP; return -1;
+    }
+    if(expected_session != session) { errno = ENODEV; return -1; }
+    /* Lock in channel order, issue and collect in playback order. */
+    if(ensure_bound(deadline) < 0 || lock_until(&channel_mutex[lo], deadline) < 0)
+        return -1;
+    if(count == 2 && lock_until(&channel_mutex[hi], deadline) < 0)
+        return unlock_result(&channel_mutex[lo], -1);
+    if(slots[first].token || slots[second].token) { errno = EBUSY; goto done; }
+    if(check_session() < 0) goto done;
+    for(unsigned i = 0; i < count; ++i)
+        if(next_cookie(&identity[i]) < 0) goto done;
+
+    /* SAMPLE is read-only and creates no receipt. If the second submit
+       fails, the first response cannot match any later challenge. */
+    for(unsigned i = 0; i < count; ++i) {
+        uint32_t words[10] = {0};
+        packet_init((aica_cmd_t *)words, 10, AICA_CMD_OBSERVATION_SAMPLE, identity[i]);
+        words[8] = session;
+        words[9] = channel[i];
+        started[i] = timer_ms_gettime64();
+        if(snd_iface_observation_submit(words, 10, deadline) < 0) goto done;
+    }
+    for(unsigned i = 0; i < count; ++i)
+        if(read_completion(channel[i], expected_session, identity[i], deadline,
+                           started[i], &state[i], &finished[i]) < 0) goto done;
+    for(unsigned i = 0; i < count; ++i) {
+        out[i] = state[i];
+        start_out[i] = started[i];
+        finish_out[i] = finished[i];
+    }
+    result = 0;
 done:
-    return unlock_result(&channel_mutex[channel], result);
+    if(count == 2) unlock_result(&channel_mutex[hi], result);
+    return unlock_result(&channel_mutex[lo], result);
+}
+
+int snd_observation_completion_until(unsigned channel, uint32_t expected_session,
+    uint64_t deadline, aica_completion_channel_t *out,
+    uint64_t *start_out, uint64_t *finish_out) {
+    return sample_channels(channel, channel, 1, expected_session, deadline,
+                           out, start_out, finish_out);
+}
+
+int snd_observation_pair_until(unsigned left, unsigned right, uint32_t expected_session,
+    uint64_t deadline, aica_completion_channel_t state[2],
+    uint64_t started[2], uint64_t finished[2]) {
+    return sample_channels(left, right, 2, expected_session, deadline,
+                           state, started, finished);
 }

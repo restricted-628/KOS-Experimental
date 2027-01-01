@@ -2184,13 +2184,18 @@ static int ordinary_pcm16_sample(snd_ordinary_pcm16_t *pcm, uint32_t upper_rate,
                                  uint64_t deadline) {
     const strchan_t *stream = &streams[pcm->handle];
     ordinary_pcm16_cursor_t next[2];
+    aica_completion_channel_t c[2];
+    uint64_t before[2], after[2];
+    int result = pcm->channels == 2
+        ? snd_observation_pair_until(stream->ch[0], stream->ch[1], pcm->session,
+                                     deadline, c, before, after)
+        : snd_observation_completion_until(stream->ch[0], pcm->session,
+                                           deadline, c, before, after);
+    if(result < 0)
+        return -1;
     for(unsigned i = 0; i < pcm->channels; ++i) {
-        aica_completion_channel_t c;
-        uint64_t before, after;
-        if(snd_observation_completion_until(stream->ch[i], pcm->session, deadline,
-                                            &c, &before, &after) < 0 ||
-           ordinary_pcm16_unwrap(&pcm->voice[i], pcm->session, pcm->ring,
-                                 upper_rate, &c, before, after, &next[i]) < 0)
+        if(ordinary_pcm16_unwrap(&pcm->voice[i], pcm->session, pcm->ring,
+                                 upper_rate, &c[i], before[i], after[i], &next[i]) < 0)
             return -1;
     }
     for(unsigned i = 0; i < pcm->channels; ++i) {
