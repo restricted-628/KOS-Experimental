@@ -2281,7 +2281,13 @@ static int ordinary_pcm16_control_tl(snd_ordinary_pcm16_t *pcm,
 
 static void ordinary_pcm16_dma_done(void *data) {
     snd_ordinary_pcm16_t *pcm = data;
+    /* Stereo uploads wait for each plane in turn. Give a blocked owner
+       its turn on IRQ return instead of losing a scheduler tick per plane.
+       A completion before the wait only needs to publish the signal. */
+    const bool waiting = irq_inside_int() && sem_count(&pcm->dma) < 0;
     sem_signal(&pcm->dma);
+    if(waiting)
+        thd_schedule(false);
 }
 
 /* Only this leg's callback retires its borrowed staging. Raw external

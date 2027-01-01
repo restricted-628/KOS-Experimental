@@ -20,6 +20,7 @@ def function(relative, signature):
 stream = 'kernel/arch/dreamcast/sound/snd_stream.c'
 service = 'kernel/arch/dreamcast/sound/snd_stream_service.c'
 parts = [(stream, 'static uint32_t stream_time_remaining('),
+         (stream, 'static void ordinary_pcm16_dma_done('),
          (stream, 'static int stream_wait_channels_stopped('),
          (stream, 'int snd_stream_stop_ex('), (stream, 'int snd_stream_destroy_ex('),
          (service, 'static uint32_t deadline_remaining('),

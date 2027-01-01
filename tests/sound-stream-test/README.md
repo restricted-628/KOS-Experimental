@@ -2,9 +2,14 @@
 
 Run `make test` with Python 3 and a sanitizer-capable host C compiler available.
 The ordinary C fixture tests exact PCM/ADPCM splitting, including short tails.
-The Python runner compiles exact source slices for checked stream stop/destroy
-and service destroy, with deterministic external dependencies and reduced types.
+The Python runner compiles exact source slices for PCM16 DMA completion,
+checked stream stop/destroy and service destroy, with deterministic external
+dependencies and reduced types.
 It does not duplicate the production stop/destroy control flow.
+
+Six cases cover PCM16 DMA completion with and without an interrupt for
+negative, zero and positive semaphore counts. Every completion signals once.
+Only an interrupt with a blocked waiter requests scheduling after the signal.
 
 Eleven cases check ownership/refusal, callback reentry, command admission,
 FIFO barrier, DMA/status/playing failure, ordered success, and service self-call,

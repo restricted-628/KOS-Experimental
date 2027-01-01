@@ -16,6 +16,18 @@ static void retained(int expected) {
     assert(!stream_state_mutex);
 }
 int main(void) {
+    for(int irq = 0; irq <= 1; ++irq) {
+        for(int count = -1; count <= 1; ++count) {
+            reset();
+            in_irq = irq;
+            snd_ordinary_pcm16_t pcm = { .dma = count };
+            ordinary_pcm16_dma_done(&pcm);
+            assert(pcm.dma == count + 1);
+            assert(!strcmp(trace, irq && count < 0 ? "WQ" : "W"));
+        }
+    }
+    in_irq = false;
+    puts("STREAM: PCM16 DMA signals before scheduling a blocked IRQ waiter PASS");
     reset(); streams[0].service_owner = &streams[0]; retained(EBUSY);
     assert(!trace_size); puts("STREAM: service ownership retains allocation PASS");
     reset(); streams[0].callback_active = 1; retained(EDEADLK);
@@ -53,6 +65,6 @@ int main(void) {
     assert(snd_stream_service_destroy(s, 3) == 0);
     assert(joins == 1 && heap_frees == 1 && !strcmp(trace, "WTJscmF"));
     puts("SERVICE: successful retry joins before destroying dependencies PASS");
-    puts("STREAM/SERVICE: PASS 11 control-flow cases; 1 explicit release-tail model gap");
+    puts("STREAM/SERVICE: PASS 6 DMA completion cases, 11 lifecycle cases, 1 explicit release-tail model gap");
     return 0;
 }

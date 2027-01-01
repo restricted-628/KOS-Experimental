@@ -59,6 +59,11 @@ static kthread_t service_thread, main_thread;
 static int require_thread_context(void) { return 0; }
 static kthread_t *thd_get_current(void) { return self_context ? &service_thread : &main_thread; }
 static void sem_signal(semaphore_t *s) { ++*s; mark('W'); }
+typedef struct { semaphore_t dma; } snd_ordinary_pcm16_t;
+static bool in_irq;
+static bool irq_inside_int(void) { return in_irq; }
+static int sem_count(const semaphore_t *s) { return *s; }
+static void thd_schedule(bool front) { assert(in_irq && !front); mark('Q'); }
 static int cond_wait_timed(condvar_t *c, mutex_t *m, int timeout) {
     (void)c; assert(*m == 1 && timeout > 0); mark('T');
     if(finish_service) {
