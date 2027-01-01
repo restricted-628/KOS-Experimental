@@ -49,6 +49,7 @@ snd_dsp.o: snd_iface_internal.h
 snd_dsp.o snd_dsp_program.o: ../include/dc/sound/dsp.h
 
 snd_stream.o: snd_flycast_pcm16_pause.h snd_flycast_pcm16_pause.inc \
+	snd_pcm16_restart.h snd_pcm16_restart.inc snd_pcm16_park.inc \
 	snd_flycast_pcm16_restart.h snd_flycast_pcm16_restart.inc \
 	arm/aica_pitch.h arm/flycast_pcm16_cut.h
 

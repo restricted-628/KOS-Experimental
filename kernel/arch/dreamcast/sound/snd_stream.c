@@ -155,6 +155,10 @@ static uint32_t *sep_buffer[2] = {NULL, NULL};
 static semaphore_t stream_sem = SEM_INITIALIZER(1);
 static mutex_t stream_state_mutex = RECURSIVE_MUTEX_INITIALIZER;
 
+#ifdef AICA_PCM16_RESTART
+enum { PARK_FRAMES = 256 };
+static uint32_t park_ram, park_session;
+#endif
 static int max_channels = 0;
 static size_t max_buffer_size = 0;
 
@@ -451,6 +455,28 @@ int snd_stream_init_ex(int channels, size_t buffer_size) {
         mutex_unlock(&stream_state_mutex);
         return -1;
     }
+
+#ifdef AICA_PCM16_RESTART
+    /* Never return the silent successor to the sample allocator. It may
+       remain referenced even after all clients have closed. */
+    uint32_t session;
+    if(snd_observation_session(&session) < 0) {
+        free(new_buffer);
+        mutex_unlock(&stream_state_mutex);
+        return -1;
+    }
+    if(session != park_session) {
+        park_ram = snd_mem_malloc(PARK_FRAMES * sizeof(int16_t));
+        if(!park_ram) {
+            free(new_buffer);
+            mutex_unlock(&stream_state_mutex);
+            errno = ENOMEM;
+            return -1;
+        }
+        spu_memset(park_ram, 0, PARK_FRAMES * sizeof(int16_t));
+        park_session = session;
+    }
+#endif
 
     /* Publish the global limits only after every fallible initialization step
        has succeeded. Each separation buffer occupies half the allocation. */
@@ -2561,7 +2587,7 @@ static bool ordinary_pcm16_can_stage_tl(const snd_ordinary_pcm16_t *pcm) {
     if(pause_owner == pcm)
         return pcm->pause_state == PAUSE_CUT;
 #endif
-#ifdef AICA_FLYCAST_PCM16_RESTART
+#if defined(AICA_FLYCAST_PCM16_RESTART) || defined(AICA_PCM16_RESTART)
     return pcm->stopped;
 #else
     return false;
@@ -2689,8 +2715,8 @@ int snd_ordinary_pcm16_close(snd_ordinary_pcm16_t *pcm) {
 #include "snd_flycast_pcm16_pause.inc"
 #endif
 
-#ifdef AICA_FLYCAST_PCM16_RESTART
-#include "snd_flycast_pcm16_restart.inc"
+#if defined(AICA_FLYCAST_PCM16_RESTART) || defined(AICA_PCM16_RESTART)
+#include "snd_pcm16_restart.inc"
 #endif
 
 /* Retained PCM uses the existing stream allocator, PCM splitter and two-stage

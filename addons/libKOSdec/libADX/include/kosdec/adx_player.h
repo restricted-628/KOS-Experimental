@@ -710,7 +710,7 @@ int kosdec_adx_player_stop(struct kosdec_adx_player *, uint32_t timeout_ms);
    requires the original source Hz and two full PCM halves. Checked ordinary
    can resolve a new nominal source Hz in the supported 8000..48000 range.
    The checked ordinary
-   mono/stereo path requires the opt-in Flycast restart build and uses the
+   mono/stereo path requires a matching restart provider and uses the
    original owned reservation, with fresh clock anchors. A zero result only
    admits preparation. Drive the compatibility service to start playback.
    Any failure after binding requires checked stop before releasing the

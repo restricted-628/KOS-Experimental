@@ -26,3 +26,16 @@ generated source/binary/manifest directory (default `.lifetime-build`, ignored).
 The source slices and their original input hashes are recorded in manifest.json.
 This runner does not execute the complete stream service, firmware, DMA, VFS,
 IRQ or cache implementation. Hardware sample retirement remains an open gate.
+
+## Dreamcast restart test
+
+With the SDK environment sourced, build the standalone SH-4 program here.
+
+```sh
+sound="$KOS_BASE/kernel/arch/dreamcast/sound"
+kos-cc -DAICA_PCM16_RESTART -I"$sound" restart.c "$sound/snd_stream.c" -o restart.elf
+```
+
+Boot the ELF and look for `PCM16 RESTART PASS`. It alternates PCM16 and ADPCM
+samples on a single mono port, rejects live and stale identities, and restarts
+mono and stereo rings at alternating rates. All test samples are silent.

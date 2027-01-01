@@ -699,7 +699,19 @@ Repeating re-prime uses the same staged setting. An out-of-device-domain
 request remains in the requested cache and the next START uses neutral
 pitch, matching reset and replay on the allocated stock port.
 
-For same-title replay with checked mono or stereo live transpose, build
+For Dreamcast replay with checked mono or stereo live transpose, build
+libADX with `ADX_ORDINARY_STEREO=1 ADX_ORDINARY_RESTART=1` and compile
+the matching stream provider with `AICA_PCM16_RESTART`. Stream startup
+reserves a 512-byte silent loop once per sound session. After checked STOP,
+restart verifies channel identity and observes each channel moving on this
+loop before refilling the old PCM ring. Keep the session exclusive and do
+not reset sound RAM while it is live. A failed attempted restart requires
+checked STOP. The same opt-in provider offers `snd_pcm16_park_port` for
+stopped mono sound ports. A failed handoff must keep the original samples
+reserved. The handoff checks register and cursor state. Physical last-fetch
+timing remains unverified.
+
+For the older emulator-specific replay profile, build
 libADX with `ADX_ORDINARY_STEREO=1 ADX_FLYCAST_ORDINARY_RESTART=1` against
 a kernel built with `AICA_FLYCAST_PCM16_RESTART`. Use the qualified
 Flycast mixer with Timer B available. After checked STOP and producer

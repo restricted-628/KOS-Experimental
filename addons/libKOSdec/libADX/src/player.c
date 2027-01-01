@@ -15,8 +15,12 @@
 static int ordinary_snapshot(const struct kosdec_adx_player *, uint64_t,
     struct kosdec_adx_source_output *);
 #endif
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_PCM16_RESTART
+#include "snd_pcm16_restart.h"
+#define MEDIA_ADX_RESTART snd_ordinary_pcm16_restart
+#elif defined(MEDIA_ADX_FLYCAST_RESTART)
 #include "snd_flycast_pcm16_restart.h"
+#define MEDIA_ADX_RESTART snd_flycast_pcm16_restart
 #endif
 #ifdef MEDIA_ADX_FLYCAST_PAUSE
 #include "snd_flycast_pcm16_pause.h"
@@ -1070,7 +1074,7 @@ static bool compat_reprime_port(const struct kosdec_adx_player *p) {
     if(!p->compat_service || p->compat_phased || p->retained_offsets ||
        !p->info.sources_started || p->requested_rate || !compat_single_title(p))
         return false;
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
     if(p->ordinary_pcm) return !p->flycast_pause_enabled;
 #endif
     return p->sound != SND_STREAM_INVALID && p->info.channels == 2;
@@ -1100,7 +1104,7 @@ int kosdec_adx_compat_player_reprime(struct kosdec_adx_player *p, struct kosdec_
     p->pcm_enabled = false;
     p->info.retained_sound = SND_STREAM_INVALID;
     p->info.source_frames = 0;
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
     if(p->ordinary_pcm) {
         p->ordinary_requested_base = p->info.requested_frames;
         p->compat_playend = (struct kosdec_adx_playend){
@@ -1547,7 +1551,7 @@ static uint32_t initial_pitch_rate(const struct kosdec_adx_player *p,
     return pitch;
 }
 
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
 static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {
     uint64_t now = timer_ms_gettime64();
     if(now >= p->prefill_deadline) {
@@ -1565,7 +1569,7 @@ static int restart_checked_output(struct kosdec_adx_player *p, uint32_t rate) {
         return -1;
 #endif
     bool attempted;
-    if(snd_flycast_pcm16_restart(p->ordinary_pcm,&config,ordinary_pcm16_fill,p,
+    if(MEDIA_ADX_RESTART(p->ordinary_pcm,&config,ordinary_pcm16_fill,p,
                                 timeout,&attempted) < 0) {
         if(attempted)
             p->ordinary_reprime_pending = false;
@@ -1596,7 +1600,7 @@ static int start_output(struct kosdec_adx_player *p, uint32_t start_rate) {
             !snd_flycast_pcm16_pause_geometry_supported(p->info.sample_rate,ring)))
             return unsupported();
 #endif
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
         if(p->ordinary_reprime_pending) {
             int result = restart_checked_output(p,start_rate);
             if(result <= 0) return result;
@@ -2781,7 +2785,7 @@ int kosdec_adx_compat_player_set_live_transpose(struct kosdec_adx_player *p,
     }
     int units;
     if(cache_pitch_units(p,semitones,cents,&units) < 0) {
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
         if(errno == ERANGE && p->ordinary_pcm && !p->flycast_pause_enabled) {
             p->compat_start_pitch = false;
             p->compat_start_rate = 0;
@@ -2812,7 +2816,7 @@ int kosdec_adx_compat_player_set_live_transpose(struct kosdec_adx_player *p,
             return failed(p,errno);
         }
         p->output.sample_rate = p->info.output_rate = rate;
-#ifdef MEDIA_ADX_FLYCAST_RESTART
+#ifdef MEDIA_ADX_RESTART
         if(!p->flycast_pause_enabled) {
             p->compat_start_pitch_units = (int16_t)units;
             p->compat_start_pitch = true;
