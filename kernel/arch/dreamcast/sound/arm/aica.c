@@ -149,7 +149,8 @@ void aica_channel_start(int ch, const aica_channel_config_t *config,
     uint32 play_control;
 
     aica_stop(ch);
-    if(!delayed && !config->loop && config->type == AICA_SM_16BIT) {
+    if(!delayed && !config->loop &&
+       (config->type == AICA_SM_16BIT || config->type == AICA_SM_ADPCM)) {
         /* Experimental LP boundary: discard old evidence before new keyon.
            Existing selector delay is not a physical retirement fence. */
         aica_get_pos(ch);

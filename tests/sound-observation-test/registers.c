@@ -103,13 +103,16 @@ int main(void) {
         CHECK(registers[ch * 0x80 / 4] & AICA_CHANNEL_KEYONB);
         CHECK(registers[(ch * 0x80 + 0x0c) / 4] == config.loopend);
     }
-    for(unsigned mode = 0; mode < 4; ++mode) {
-        config.loop = mode == 1;
-        config.type = mode < 2 ? AICA_SM_16BIT : mode - 1;
-        pending[0] = 1;
-        unsigned before = lp_reads;
-        aica_channel_start(0, &config, mode == 0);
-        CHECK(lp_reads == before && pending[0]);
+    for(unsigned type = AICA_SM_16BIT; type <= AICA_SM_ADPCM_LS; ++type) {
+        for(unsigned mode = 0; mode < 4; ++mode) {
+            config.type = type;
+            config.loop = mode & 1;
+            pending[0] = 1;
+            unsigned before = lp_reads;
+            unsigned clear = !mode && (type == AICA_SM_16BIT || type == AICA_SM_ADPCM);
+            aica_channel_start(0, &config, mode >> 1);
+            CHECK(lp_reads == before + clear && pending[0] == !clear);
+        }
     }
     check_routing(config);
     check_pan(config);

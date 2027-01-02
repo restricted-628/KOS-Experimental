@@ -126,11 +126,29 @@ static void completion_tests(void) {
     after_sample = NULL;
     CHECK(snd_port_playback_stop(p, &op) == 0); settle(&op);
     CHECK(snd_port_playback_detach(p) == 0);
+    /* A finite ADPCM shot can end while the key register remains set.
+       The completion follows the START, never the channel alone. */
+    p = completion_port(); idx = SND_PORT_SLOT_INDEX(p);
+    config.format = SND_CHANNEL_SAMPLE_ADPCM;
+    CHECK(snd_port_playback_start(p, &config, 9, &op) == 1); settle(&op);
+    ch = pb_states[idx].channel;
+    lp_bits[ch] = 1;
+    selected_channel = ch;
+    aica_observer_refresh(&arm, ch, 0, 1, 23, loop_end());
+    CHECK(completions[ch].key_on == 1 && (completions[ch].flags & AICA_COMPLETION_END_SEEN));
+    CHECK(snd_port_playback_get_states(&p, 1, PROTOCOL_WAIT_MS, &state) == 0 &&
+          state.start_token == op.token && (state.flags & SND_PLAYBACK_END_SEEN) &&
+          state.first_end_tick == 23 && !ports[idx].priority && !lp_bits[ch]);
+    CHECK(snd_port_playback_detach(p) < 0 && errno == EBUSY);
+    CHECK(snd_port_playback_start(p, &config, 9, &op) == 1); settle(&op);
+    CHECK(snd_port_playback_get_state(p, PROTOCOL_WAIT_MS, &state) == 0 &&
+          state.start_token == op.token && state.flags == SND_PLAYBACK_END_ELIGIBLE &&
+          !state.first_end_tick && ports[idx].priority == 9);
     /* Loop/unsupported format events do not reset, even with an LP input. */
-    for(unsigned mode = 0; mode < 3; ++mode) {
+    for(unsigned mode = 0; mode < 4; ++mode) {
         p = completion_port(); idx = SND_PORT_SLOT_INDEX(p);
-        config.loop_enabled = mode == 0;
-        config.format = mode == 0 ? SND_CHANNEL_SAMPLE_PCM16 : mode;
+        config.loop_enabled = mode == 0 || mode == 2;
+        config.format = mode;
         lp_on_start = 1;
         CHECK(snd_port_playback_start(p, &config, 9, &op) == 1); settle(&op);
         CHECK(snd_port_playback_get_state(p, PROTOCOL_WAIT_MS, &state) == 0 && !state.flags &&

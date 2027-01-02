@@ -555,9 +555,9 @@ static int read_completion(unsigned channel, uint32_t expected_session, uint32_t
            c.format > AICA_SM_ADPCM_LS || c.reserved[0] || c.reserved[1] ||
            (c.flags && !c.start_token) ||
            ((c.flags & AICA_COMPLETION_ELIGIBLE) &&
-            (c.state != AICA_COMPLETION_ACTIVE || c.loop_enabled || c.format != AICA_SM_16BIT)) ||
+            (c.state != AICA_COMPLETION_ACTIVE || c.loop_enabled || (c.format != AICA_SM_16BIT && c.format != AICA_SM_ADPCM))) ||
            ((c.flags & AICA_COMPLETION_END_SEEN) &&
-            (c.loop_enabled || c.format != AICA_SM_16BIT ||
+            (c.loop_enabled || (c.format != AICA_SM_16BIT && c.format != AICA_SM_ADPCM) ||
              (c.state == AICA_COMPLETION_ACTIVE && !(c.flags & AICA_COMPLETION_ELIGIBLE)))) ||
            (!(c.flags & AICA_COMPLETION_END_SEEN) && c.first_end_tick) ||
            (c.state == AICA_COMPLETION_EMPTY && (c.start_token || c.command_token ||

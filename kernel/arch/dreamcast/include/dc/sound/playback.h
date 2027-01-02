@@ -9,10 +9,12 @@
     AICA has finished fetching them. Known refusal/rejection removes only that
     attempt's prospective reference, not any prior or other user's references.
 
-    EXPERIMENTAL: capable firmware latches a finite PCM16 LP end observation;
-    a fresh matching observation may reset software priority. Physical attribution
-    across replacement and selector timing remain unqualified. This is not a
-    sample-reuse guarantee. Other formats, loops and delayed starts are ineligible.
+    Experimental firmware latches the first LP end of finite PCM16 and
+    standard ADPCM one-shots. END_SEEN can be set while the key bit remains
+    on. A matching observation may reset software priority. Physical attribution
+    across replacement and selector timing remain unqualified. Retain sample
+    storage independently. Loops, delayed starts, PCM8 and streaming ADPCM
+    are ineligible. Only PCM16 supports the total frame count query.
     A lost firmware session pins the attachment/channel capacity until runtime restart; no abandon
     or automatic recovery is supplied. Normally observe STOP, consume its result,
     and detach before exclusive sound shutdown. This releases software ownership

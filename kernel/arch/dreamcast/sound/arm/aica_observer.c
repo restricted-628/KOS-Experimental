@@ -68,7 +68,8 @@ void aica_observer_capture_stop(aica_observer_t *o, uint32_t channel,
     o->read(channel, &position, &key);
     uint32_t lp = o->loop_end();
     completion_sample(o, channel, position, key, tick, lp, 0, 0);
-    if(lp || !begin(&record->sequence))
+    /* Only finite PCM16 exposes a stopped frame count. */
+    if(lp || c->format != AICA_SM_16BIT || !begin(&record->sequence))
         return;
     record->session = c->session;
     record->start_token = c->start_token;
@@ -90,7 +91,8 @@ static void completion_control(aica_observer_t *o,
         c->start_token = p->token;
         c->state = AICA_COMPLETION_ACTIVE;
         c->flags = 0;
-        if(!p->start_flags && !p->config.loop && p->config.type == AICA_SM_16BIT)
+        if(!p->start_flags && !p->config.loop &&
+           (p->config.type == AICA_SM_16BIT || p->config.type == AICA_SM_ADPCM))
             c->flags = AICA_COMPLETION_ELIGIBLE;
         c->first_end_tick = c->challenge_cookie = 0;
         c->format = p->config.type; c->loop_enabled = p->config.loop;

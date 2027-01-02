@@ -428,12 +428,21 @@ int main(void) {
     CHECK(completions[0].state == AICA_COMPLETION_INTERFERED && !completions[0].flags &&
           lp_reads == old_lp);
     ack(132, 0, 133);
-    for(unsigned mode = 0; mode < 3; ++mode) {
+    for(unsigned mode = 0; mode < 4; ++mode) {
         c = control(140 + mode * 2, 0); c->operation = AICA_CHANNEL_OP_START;
         c->config.base = AICA_RAM_START; c->config.length = c->config.loopend = 100;
         c->config.freq = 22050; c->config.loop = mode == 0;
-        c->config.type = mode == 0 ? AICA_SM_16BIT : mode;
-        dispatch(); CHECK(!completions[0].flags && lp_reads == old_lp);
+        c->config.type = mode;
+        dispatch();
+        if(mode == AICA_SM_ADPCM) {
+            CHECK(completions[0].flags == (AICA_COMPLETION_ELIGIBLE | AICA_COMPLETION_END_SEEN));
+            ++old_lp;
+            CHECK(lp_reads == old_lp && !lp_bits[0]);
+            refresh_channel(0);
+            CHECK(lp_reads == old_lp);
+        } else {
+            CHECK(!completions[0].flags && lp_reads == old_lp);
+        }
         ack(140 + mode * 2, 0, 141 + mode * 2);
     }
     completions[0].sequence = UINT32_MAX - 1; refresh_channel(0);
