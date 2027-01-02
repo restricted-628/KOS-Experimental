@@ -6,8 +6,11 @@ The expected image contains blue, green, and red vertical panels from left to
 right. Seeing only one panel indicates that pass accumulation or continuation
 failed.
 
-The example also checks invalid pass transitions and the terminal PVR fault
-record. It prints `RESULT: PASS (PVR hardware multipass)` after 120 frames.
+Only the first pass enables an empty punch-through list. On the first frame
+the example lets the tile accelerator switch banks before closing the scene,
+then checks that the new bank received no extra lists. It also checks invalid
+pass transitions and the terminal PVR fault record. It prints
+`RESULT: PASS (PVR hardware multipass)` after 120 frames.
 
 Multipass currently uses direct store-queue list submission. The established
 one-pass initializer and its DMA mode are unchanged.

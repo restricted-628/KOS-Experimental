@@ -562,16 +562,21 @@ void pvr_scene_begin(void) {
 }
 
 static int finish_direct_pass_lists(void) {
+    const pvr_multipass_state_t *mp = pvr_state.multipass;
     int i;
 
     if(pvr_state.list_reg_open != PVR_LIST_NONE && pvr_list_finish() < 0)
         return -1;
 
-    /* Every enabled list must contribute an end marker before continuation or
-       final rendering. Empty lists receive the established blank header. */
+    /* The last EOL can start rendering and switch the TA to pass zero
+       before we get here, or while closing an empty list below. Only
+       emit missing end markers for the pass owned by this scene. */
+    const uint32_t enabled = mp ? mp->lists_enabled[mp->build_pass] :
+                                  pvr_state.lists_enabled;
+    const uint32_t missing = enabled & ~pvr_state.lists_closed;
+
     for(i = 0; i < PVR_OPB_COUNT; ++i) {
-        if((pvr_state.lists_enabled & BIT(i)) &&
-                !(pvr_state.lists_closed & BIT(i))) {
+        if(missing & BIT(i)) {
             if(pvr_list_begin(i) < 0)
                 return -1;
 

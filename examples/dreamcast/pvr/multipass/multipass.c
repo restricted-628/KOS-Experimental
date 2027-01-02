@@ -41,8 +41,9 @@ int main(int argc, char **argv) {
         .opb_overflow_count = 1
     };
     const pvr_pass_config_t passes[3] = {
+        /* Only pass zero has an empty punch-through list. */
         { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_0,
-                         PVR_BINSIZE_0, PVR_BINSIZE_0 } },
+                         PVR_BINSIZE_0, PVR_BINSIZE_8 } },
         { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_0,
                          PVR_BINSIZE_0, PVR_BINSIZE_0 } },
         { .opb_sizes = { PVR_BINSIZE_16, PVR_BINSIZE_0, PVR_BINSIZE_0,
@@ -92,9 +93,20 @@ int main(int argc, char **argv) {
             errno = 0;
             assert(pvr_scene_next_pass() == -1);
             assert(errno == EALREADY);
+
+            /* Let the final EOL switch the TA bank before scene finish. */
+            assert(pvr_wait_ready() == 0);
         }
 
         assert(pvr_scene_finish() == 0);
+
+        if(frame == 0) {
+            /* Finishing the old scene must leave the new bank empty. */
+            assert(pvr_wait_render_done() == 0);
+            vid_waitvbl();
+            assert(pvr_get_pipeline_status(&status) == 0);
+            assert(status.transferred_lists == 0);
+        }
     }
 
     assert(pvr_wait_ready() == 0);
