@@ -890,7 +890,11 @@ typedef void (*cdrom_media_event_callback_t)(
     driver is explicitly switched to its BIOS backend. `state->backend`
     identifies the sampler used. Under normal drive availability, the snapshot
     is at most 100 milliseconds old. A long operation owning G1 can defer
-    sampling without delaying that operation.
+    sampling without delaying that operation. If a direct status packet
+    times out before data arrives and settles without a reset or bus fault,
+    the monitor retains the previous sample and timestamp for one retry.
+    A second consecutive packet timeout reports an error. This deferral
+    never applies to failed media requests or confirmed drive events.
     In particular, a staged stream session owns G1 continuously and suspends
     sampling until the session ends; ordinary chained reads release G1 between
     segments. A media-significant stream/request failure is still reported

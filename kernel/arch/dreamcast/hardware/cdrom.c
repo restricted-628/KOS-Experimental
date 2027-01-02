@@ -823,7 +823,9 @@ void cdrom_media_monitor_use_direct(bool direct) {
 }
 
 static int sample_media_status(cd_check_drive_status_t *sample,
-                               cdrom_request_backend_t *backend) {
+                               cdrom_request_backend_t *backend,
+                               bool *timeout_pending) {
+    bool missed_packet = false;
     gdrom_direct_status_t direct_status;
     gdrom_direct_result_t transport;
     bool direct;
@@ -843,10 +845,22 @@ static int sample_media_status(cd_check_drive_status_t *sample,
             sample->status = direct_status.status;
             sample->disc_type = direct_status.disc_type;
         }
+        else if(errno == ETIMEDOUT
+                && transport.phase == GDROM_DIRECT_PHASE_WAIT_PACKET
+                && !transport.recovery_attempted && !transport.sense_valid
+                && !g1_bus_is_faulted()) {
+            /* A late monitor wake can miss the status packet deadline.
+               A settled abort with no data is not a media observation.
+               Defer once, keeping the original sample and timestamp. */
+            missed_packet = true;
+            if(!*timeout_pending)
+                rv = 1;
+        }
     }
     else {
         rv = syscall_gdrom_check_drive(sample);
     }
+    *timeout_pending = missed_packet;
 
     /* A failed direct recovery marks G1 faulted and releases waiters itself.
        Calling unlock in that state would report another error and is not the
@@ -1075,6 +1089,7 @@ static void *media_monitor_routine(void *data) {
     cd_check_drive_status_t sample;
     cdrom_request_backend_t backend;
     cdrom_media_event_type_t pending_type;
+    bool timeout_pending = false;
     int sample_result;
 
     (void)data;
@@ -1084,9 +1099,10 @@ static void *media_monitor_routine(void *data) {
             publish_forced_media_event(pending_type, backend);
 
         /* A monitor sample must never queue behind a long read or a staged
-           stream. Failure to claim G1 returns a positive deferral; a real
-           transport failure becomes a cached ERROR/FATAL observation. */
-        sample_result = sample_media_status(&sample, &backend);
+           stream. Contention and one missed status packet defer the sample.
+           A repeated timeout or other failure publishes ERROR/FATAL. */
+        sample_result = sample_media_status(&sample, &backend,
+                                            &timeout_pending);
         if(!media_monitor_quit) {
             if(sample_result == 0)
                 publish_media_sample(&sample, backend);
