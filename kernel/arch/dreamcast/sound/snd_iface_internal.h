@@ -73,5 +73,17 @@ int snd_observation_completion_until(unsigned channel, uint32_t expected_session
 int snd_observation_pair_until(unsigned left, unsigned right, uint32_t expected_session,
     uint64_t deadline, aica_completion_channel_t state[2],
     uint64_t started[2], uint64_t finished[2]);
+/* Scratch owned by the caller. Deliver each qualified reply while the
+   channels remain locked. The visitor must not issue sound commands. */
+typedef struct snd_completion_request {
+    unsigned channel;
+    uint32_t identity;
+    uint64_t started;
+} snd_completion_request_t;
+typedef int (*snd_completion_visitor_t)(void *context, unsigned index,
+    const aica_completion_channel_t *record, uint64_t started, uint64_t finished);
+int snd_observation_batch_until(snd_completion_request_t *requests, unsigned count,
+    uint32_t expected_session, uint64_t deadline,
+    snd_completion_visitor_t visit, void *context);
 void snd_playback_reset(void);
 #endif /* __SND_IFACE_INTERNAL_H */

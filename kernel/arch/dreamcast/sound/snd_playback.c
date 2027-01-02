@@ -517,10 +517,54 @@ int snd_port_playback_close_all(uint32_t timeout_ms, size_t *closed) {
     return 0;
 }
 
+static int pb_apply_sample(playback_state_t *s, const aica_completion_channel_t *c,
+                           uint64_t started, uint64_t finished,
+                           snd_port_playback_state_t *out) {
+    snd_port_playback_state_t value = {0};
+    if(c->start_token != s->start_token) {
+        s->control = PB_INTERFERED; errno = EBUSY; return -1;
+    }
+    if(c->attribution_kind != AICA_OBSERVATION_ATTR_MANAGED ||
+       c->command_token != s->last_applied || c->state == AICA_COMPLETION_INTERFERED) {
+        s->control = PB_INTERFERED;
+        if(c->attribution_kind != AICA_OBSERVATION_ATTR_LEGACY ||
+           c->state != AICA_COMPLETION_INTERFERED) {
+            errno = EBUSY; return -1;
+        }
+    }
+    uint32_t autonomous_stop = AICA_DRIVER_FEATURE_STOP_ALL;
+    if(c->loop_enabled)
+        autonomous_stop |= AICA_DRIVER_FEATURE_OBSERVATION_TIMED_STOP;
+    if(s->control == PB_ACTIVE && c->state == AICA_COMPLETION_STOPPED &&
+       (snd_iface_observation_features() & autonomous_stop)) {
+        if(snd_port_playback_stopped(s->port) < 0) {
+            s->control = PB_LOST;
+            errno = EPROTO;
+            return -1;
+        }
+        s->control = PB_STOPPED;
+    }
+    if(s->control == PB_ACTIVE && c->state == AICA_COMPLETION_ACTIVE &&
+       (c->flags & AICA_COMPLETION_END_SEEN) && s->end_reset_token != s->start_token) {
+        if(snd_port_playback_stopped(s->port) < 0) {
+            s->control = PB_LOST; errno = EPROTO; return -1;
+        }
+        s->end_reset_token = s->start_token;
+    }
+    value.port = s->port; value.session = s->session; value.channel = s->channel;
+    value.start_token = c->start_token; value.command_token = c->command_token;
+    value.state = s->control == PB_INTERFERED ? SND_PLAYBACK_INTERFERED : c->state;
+    value.flags = c->flags; value.first_end_tick = c->first_end_tick;
+    value.position = c->position; value.key_on = c->key_on;
+    value.observation_tick = c->observation_tick;
+    value.host_challenge_started_ms = started; value.host_observed_ms = finished;
+    *out = value;
+    return 0;
+}
+
 static int pb_current(playback_state_t *s, uint64_t deadline,
                        snd_port_playback_state_t *out) {
     aica_completion_channel_t c;
-    snd_port_playback_state_t value = {0};
     uint64_t started, finished;
     if(!(snd_iface_observation_features() & SND_DRIVER_FEATURE_COMPLETION)) {
         errno = ENOTSUP; return -1;
@@ -532,45 +576,62 @@ static int pb_current(playback_state_t *s, uint64_t deadline,
         if(errno == ENODEV) s->control = PB_LOST;
         return -1;
     }
-    if(c.start_token != s->start_token) {
-        s->control = PB_INTERFERED; errno = EBUSY; return -1;
+    return pb_apply_sample(s, &c, started, finished, out);
+}
+
+typedef struct pb_batch {
+    const snd_port_t *ports;
+    snd_port_playback_state_t *states;
+} pb_batch_t;
+
+static int pb_visit(void *context, unsigned i, const aica_completion_channel_t *c,
+                    uint64_t started, uint64_t finished) {
+    pb_batch_t *batch = context;
+    playback_state_t *s = &pb_states[SND_PORT_SLOT_INDEX(batch->ports[i])];
+    return pb_apply_sample(s, c, started, finished, &batch->states[i]);
+}
+
+int snd_port_playback_get_states(const snd_port_t *ports, size_t count,
+                                 uint32_t timeout, snd_port_playback_state_t *states) {
+    uint64_t deadline = timer_ms_gettime64() + timeout;
+    snd_completion_request_t requests[SND_PLAYBACK_BATCH_MAX];
+    uint8_t order[SND_PORT_SLOT_COUNT] = {0};
+    pb_batch_t batch = {ports, states};
+    unsigned acquired = 0;
+    int result = -1;
+    if(!ports || !states || !count || count > SND_PLAYBACK_BATCH_MAX || !timeout) {
+        errno = EINVAL; return -1;
     }
-    if(c.attribution_kind != AICA_OBSERVATION_ATTR_MANAGED ||
-       c.command_token != s->last_applied || c.state == AICA_COMPLETION_INTERFERED) {
-        s->control = PB_INTERFERED;
-        if(c.attribution_kind != AICA_OBSERVATION_ATTR_LEGACY ||
-           c.state != AICA_COMPLETION_INTERFERED) {
-            errno = EBUSY; return -1;
-        }
+    if(irq_inside_int()) { errno = EPERM; return -1; }
+    for(unsigned i = 0; i < count; ++i) {
+        unsigned slot = SND_PORT_SLOT_INDEX(ports[i]);
+        if(!ports[i] || order[slot]) { errno = EINVAL; return -1; }
+        order[slot] = i + 1;
     }
-    uint32_t autonomous_stop = AICA_DRIVER_FEATURE_STOP_ALL;
-    if(c.loop_enabled)
-        autonomous_stop |= AICA_DRIVER_FEATURE_OBSERVATION_TIMED_STOP;
-    if(s->control == PB_ACTIVE && c.state == AICA_COMPLETION_STOPPED &&
-       (snd_iface_observation_features() & autonomous_stop)) {
-        if(snd_port_playback_stopped(s->port) < 0) {
-            s->control = PB_LOST;
-            errno = EPROTO;
-            return -1;
-        }
-        s->control = PB_STOPPED;
+    /* Slot order precedes physical channel order, even after port reuse. */
+    for(unsigned slot = 0; slot < SND_PORT_SLOT_COUNT; ++slot) {
+        if(!order[slot]) continue;
+        unsigned i = order[slot] - 1;
+        if(pb_lock(ports[i], deadline) < 0) goto done;
+        acquired = slot + 1;
+        playback_state_t *s = pb_lookup(ports[i]);
+        if(!s) goto done;
+        if(s->receipt.token) { errno = EBUSY; goto done; }
+        if(!s->start_token) { errno = EAGAIN; goto done; }
+        requests[i].channel = s->channel;
     }
-    if(s->control == PB_ACTIVE && c.state == AICA_COMPLETION_ACTIVE &&
-       (c.flags & AICA_COMPLETION_END_SEEN) && s->end_reset_token != s->start_token) {
-        if(snd_port_playback_stopped(s->port) < 0) {
-            s->control = PB_LOST; errno = EPROTO; return -1;
-        }
-        s->end_reset_token = s->start_token;
+    result = snd_observation_batch_until(requests, count,
+        pb_states[SND_PORT_SLOT_INDEX(ports[0])].session, deadline, pb_visit, &batch);
+    if(result < 0 && errno == ENODEV) {
+        for(unsigned i = 0; i < count; ++i)
+            pb_states[SND_PORT_SLOT_INDEX(ports[i])].control = PB_LOST;
     }
-    value.port = s->port; value.session = s->session; value.channel = s->channel;
-    value.start_token = c.start_token; value.command_token = c.command_token;
-    value.state = s->control == PB_INTERFERED ? SND_PLAYBACK_INTERFERED : c.state;
-    value.flags = c.flags; value.first_end_tick = c.first_end_tick;
-    value.position = c.position; value.key_on = c.key_on;
-    value.observation_tick = c.observation_tick;
-    value.host_challenge_started_ms = started; value.host_observed_ms = finished;
-    *out = value;
-    return 0;
+done:
+    while(acquired) {
+        --acquired;
+        if(order[acquired]) pb_unlock(acquired, result);
+    }
+    return result;
 }
 
 int snd_port_playback_get_state(snd_port_t port, uint32_t timeout,

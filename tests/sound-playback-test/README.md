@@ -8,7 +8,7 @@ observer code. It reuses the P1a fixture's fake OS, FIFO and G2 RAM, with a sele
 ARM callback result for classified rejection. The separate ARM dispatcher suite
 covers real ARM validation; this is a host ownership/deadline test, not hardware.
 
-Coverage includes all256 active priority pairs, retained sample obligations,
+Coverage includes all 256 active priority pairs, retained sample obligations,
 refusal/rejection and prior attribution, exactly-once commits, interference and
 STOP recovery, ACK retry, close/attach races, stale generations, nested deadlines,
 identity exhaustion and LOST retaining capacity. Test-only resets clear the fake
@@ -22,6 +22,12 @@ firmware loss, header/record errors, saturation, deadlines and old capability
 fallback. ARM dispatch tests separately exercise destructive LP inputs, delayed
 starts, alternating channels and tick0. Register inputs are simulated; neither
 host suite qualifies physical LP attribution or sample-memory reuse.
+
+The batch case starts 32 independent voices and queries them in reverse
+port order. With ARM replies paused, it checks that all requests reach
+the queue before the first timeout. It then verifies fresh cookies,
+per-port tokens, priority changes, stopped voices, outstanding receipts,
+lost attribution and lock release on both lock levels.
 
 ## Test timing
 

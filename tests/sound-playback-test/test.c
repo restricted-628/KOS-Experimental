@@ -196,6 +196,7 @@ int main(void) {
     CHECK(snd_port_playback_attach(p) == -1 && errno == EOVERFLOW && !ports[SND_PORT_SLOT_INDEX(p)].attached);
     CHECK(!timed_zero);
     completion_tests();
+    batch_tests();
     printf("Managed mono playback: %u checks passed\n", checks);
     return 0;
 }

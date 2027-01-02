@@ -155,6 +155,23 @@ int snd_port_playback_get_total_frames(snd_port_t port, uint32_t timeout_ms,
 int snd_port_playback_get_state(snd_port_t port, uint32_t timeout_ms,
                                 snd_port_playback_state_t *state);
 
+/** Maximum number of independent mono ports in one playback query. */
+#define SND_PLAYBACK_BATCH_MAX 32u
+
+/** Request fresh playback states for distinct attached mono ports.
+    Submits all channel queries before waiting for replies. The intervals
+    can overlap, but the observations are not simultaneous. The same
+    generation, priority and ownership rules as snd_port_playback_get_state
+    apply to each result. No allocation or firmware extension is required.
+
+    Provide separate arrays with count entries (1..SND_PLAYBACK_BATCH_MAX)
+    and a nonzero timeout covering the entire batch. Returns 0 in input
+    order, or -1 with errno (including EINVAL for duplicate ports). Discard
+    the entire output on failure. Already observed priority resets and
+    interference are retained. No command receipts or sample loans change. */
+int snd_port_playback_get_states(const snd_port_t *ports, size_t count,
+                                 uint32_t timeout_ms, snd_port_playback_state_t *states);
+
 /** Detach only after no applied START, or last-observed APPLIED STOP, and no
     outstanding operation. EBUSY on active/interfered/pending state; ENODEV on
     lost session. Failure preserves ownership. Success permits snd_port_close,

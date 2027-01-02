@@ -186,3 +186,78 @@ static void completion_tests(void) {
     CHECK(snd_iface_observation_read(AICA_MEM_COMPLETION_CHANNELS, buf, 32) == -1 && errno == EINVAL);
     CHECK(timed_zero == 0);
 }
+
+static void batch_tests(void) {
+    enum { count = SND_PLAYBACK_BATCH_MAX };
+    snd_port_t query[count];
+    snd_port_playback_state_t states[count];
+    snd_port_operation_t op;
+    unsigned tokens[count];
+    pb_test_reset();
+    driver_features |= SND_DRIVER_FEATURE_COMPLETION;
+    for(unsigned i = count; i--;) {
+        query[i] = new_port();
+        CHECK(snd_port_playback_start(query[i], &config, 8, &op) == 1);
+        tokens[i] = op.token;
+        settle(&op);
+    }
+    unsigned first = SND_PORT_SLOT_INDEX(query[0]);
+    unsigned last = SND_PORT_SLOT_INDEX(query[count - 1]);
+    unsigned ch = pb_states[first].channel;
+    unsigned sent = packets;
+    CHECK(snd_port_playback_get_states(query, 0, 20, states) < 0 && errno == EINVAL);
+    CHECK(snd_port_playback_get_states(query, count + 1, 20, states) < 0 && errno == EINVAL);
+    CHECK(snd_port_playback_get_states(query, count, 0, states) < 0 && errno == EINVAL);
+    snd_port_t duplicate[] = {query[0], query[0]};
+    CHECK(snd_port_playback_get_states(duplicate, 2, 20, states) < 0 && errno == EINVAL);
+    in_irq = 1;
+    CHECK(snd_port_playback_get_states(query, count, 20, states) < 0 && errno == EPERM);
+    in_irq = 0;
+    CHECK(packets == sent);
+
+    /* Block the last lock in each order. Neither failure can retain the
+       earlier locks or publish even the first request. */
+    CHECK(mutex_lock(&pb_mutex[first]) == 0);
+    CHECK(snd_port_playback_get_states(query, count, 5, states) < 0 && errno == ETIMEDOUT);
+    CHECK(mutex_unlock(&pb_mutex[first]) == 0 && !pb_mutex[last].depth);
+    CHECK(mutex_lock(&channel_mutex[ch]) == 0);
+    CHECK(snd_port_playback_get_states(query, count, 5, states) < 0 && errno == ETIMEDOUT);
+    CHECK(mutex_unlock(&channel_mutex[ch]) == 0 && !pb_mutex[first].depth &&
+          !channel_mutex[pb_states[last].channel].depth && packets == sent);
+
+    /* No ARM responses. All samples must already have been sent when
+       the first reply times out. Leave the stale replies in flight. */
+    paused = true;
+    CHECK(snd_port_playback_get_states(query, count, 10, states) < 0 && errno == ETIMEDOUT);
+    CHECK(packets == sent + count);
+    uint32_t prior = cookie;
+    paused = false;
+    lp_bits[ch] = 1;
+    CHECK(snd_port_playback_get_states(query, count, PROTOCOL_WAIT_MS, states) == 0);
+    CHECK(packets == sent + 2 * count);
+    for(unsigned i = 0; i < count; ++i) {
+        unsigned slot = SND_PORT_SLOT_INDEX(query[i]);
+        unsigned channel = pb_states[slot].channel;
+        CHECK(states[i].port == query[i] && states[i].channel == channel &&
+              states[i].session == session && states[i].state == SND_PLAYBACK_ACTIVE &&
+              states[i].command_token == tokens[i] && states[i].start_token == tokens[i] &&
+              states[i].host_challenge_started_ms <= states[i].host_observed_ms &&
+              completions[channel].challenge_cookie == prior + i + 1);
+        CHECK(!pb_mutex[slot].depth && !channel_mutex[channel].depth);
+        CHECK(ports[slot].priority == (i ? 8 : 0));
+    }
+    CHECK(states[0].flags & SND_PLAYBACK_END_SEEN);
+    CHECK(snd_port_playback_stop(query[0], &op) == 0);
+    sent = packets;
+    CHECK(snd_port_playback_get_states(query, count, PROTOCOL_WAIT_MS, states) < 0 &&
+          errno == EBUSY && sent == packets && pb_states[first].receipt.token == op.token);
+    settle(&op);
+    CHECK(snd_port_playback_get_states(query, count, PROTOCOL_WAIT_MS, states) == 0 &&
+          states[0].state == SND_PLAYBACK_STOPPED && states[0].start_token == tokens[0]);
+    corrupt_mode = 1;
+    after_sample = corrupt_completion;
+    CHECK(snd_port_playback_get_states(query + 1, 2, PROTOCOL_WAIT_MS, states) < 0 &&
+          errno == EBUSY && pb_states[SND_PORT_SLOT_INDEX(query[1])].control == PB_INTERFERED);
+    after_sample = NULL;
+    CHECK(!pb_mutex[SND_PORT_SLOT_INDEX(query[2])].depth);
+}

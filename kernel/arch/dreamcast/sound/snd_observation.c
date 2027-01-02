@@ -580,58 +580,94 @@ static int read_completion(unsigned channel, uint32_t expected_session, uint32_t
     return -1;
 }
 
-static int sample_channels(unsigned first, unsigned second, unsigned count,
-    uint32_t expected_session, uint64_t deadline, aica_completion_channel_t *out,
-    uint64_t *start_out, uint64_t *finish_out) {
-    unsigned channel[2] = { first, second };
-    unsigned lo = first < second ? first : second;
-    unsigned hi = first < second ? second : first;
-    uint32_t identity[2];
-    uint64_t started[2], finished[2];
-    aica_completion_channel_t state[2];
+/* One cookie per channel. A partial submission has no acknowledgement
+   obligation and its delayed replies cannot satisfy any future request. */
+int snd_observation_batch_until(snd_completion_request_t *requests, unsigned count,
+    uint32_t expected_session, uint64_t deadline,
+    snd_completion_visitor_t visit, void *context) {
+    uint8_t order[64];
+    unsigned acquired = 0;
     int result = -1;
-
-    if(first >= 64 || second >= 64 || (count == 2 && first == second) ||
-       !out || !start_out || !finish_out) {
-        errno = EINVAL; return -1;
+    if(!requests || !visit || !count || count > 64) { errno = EINVAL; return -1; }
+    for(unsigned i = 0; i < count; ++i) {
+        unsigned ch = requests[i].channel;
+        if(ch >= 64) { errno = EINVAL; return -1; }
+        /* Single and stereo cursor reads visit just their own channels. */
+        unsigned j = i;
+        while(j && order[j - 1] > ch) {
+            order[j] = order[j - 1];
+            --j;
+        }
+        if(j && order[j - 1] == ch) { errno = EINVAL; return -1; }
+        order[j] = ch;
     }
     if(available() < 0) return -1;
     if(!(snd_iface_observation_features() & AICA_DRIVER_FEATURE_COMPLETION)) {
         errno = ENOTSUP; return -1;
     }
     if(expected_session != session) { errno = ENODEV; return -1; }
-    /* Lock in channel order, issue and collect in playback order. */
-    if(ensure_bound(deadline) < 0 || lock_until(&channel_mutex[lo], deadline) < 0)
-        return -1;
-    if(count == 2 && lock_until(&channel_mutex[hi], deadline) < 0)
-        return unlock_result(&channel_mutex[lo], -1);
-    if(slots[first].token || slots[second].token) { errno = EBUSY; goto done; }
+    if(ensure_bound(deadline) < 0) return -1;
+    /* Lock in physical order, submit and collect in caller order. */
+    while(acquired < count) {
+        unsigned ch = order[acquired];
+        if(lock_until(&channel_mutex[ch], deadline) < 0) goto done;
+        ++acquired;
+        if(slots[ch].token) { errno = EBUSY; goto done; }
+    }
     if(check_session() < 0) goto done;
     for(unsigned i = 0; i < count; ++i)
-        if(next_cookie(&identity[i]) < 0) goto done;
-
-    /* SAMPLE is read-only and creates no receipt. If the second submit
-       fails, the first response cannot match any later challenge. */
+        if(next_cookie(&requests[i].identity) < 0) goto done;
     for(unsigned i = 0; i < count; ++i) {
         uint32_t words[10] = {0};
-        packet_init((aica_cmd_t *)words, 10, AICA_CMD_OBSERVATION_SAMPLE, identity[i]);
+        packet_init((aica_cmd_t *)words, 10, AICA_CMD_OBSERVATION_SAMPLE, requests[i].identity);
         words[8] = session;
-        words[9] = channel[i];
-        started[i] = timer_ms_gettime64();
+        words[9] = requests[i].channel;
+        requests[i].started = timer_ms_gettime64();
         if(snd_iface_observation_submit(words, 10, deadline) < 0) goto done;
     }
-    for(unsigned i = 0; i < count; ++i)
-        if(read_completion(channel[i], expected_session, identity[i], deadline,
-                           started[i], &state[i], &finished[i]) < 0) goto done;
     for(unsigned i = 0; i < count; ++i) {
-        out[i] = state[i];
-        start_out[i] = started[i];
-        finish_out[i] = finished[i];
+        const snd_completion_request_t *r = &requests[i];
+        aica_completion_channel_t state;
+        uint64_t finished;
+        if(read_completion(r->channel, expected_session, r->identity, deadline,
+                           r->started, &state, &finished) < 0 ||
+           visit(context, i, &state, r->started, finished) < 0) goto done;
     }
     result = 0;
 done:
-    if(count == 2) unlock_result(&channel_mutex[hi], result);
-    return unlock_result(&channel_mutex[lo], result);
+    while(acquired)
+        unlock_result(&channel_mutex[order[--acquired]], result);
+    return result;
+}
+
+typedef struct sample_pair {
+    aica_completion_channel_t states[2];
+    uint64_t finished[2];
+} sample_pair_t;
+
+static int save_sample(void *context, unsigned i, const aica_completion_channel_t *state,
+                       uint64_t started, uint64_t finished) {
+    sample_pair_t *pair = context;
+    (void)started;
+    pair->states[i] = *state;
+    pair->finished[i] = finished;
+    return 0;
+}
+
+static int sample_channels(unsigned first, unsigned second, unsigned count,
+    uint32_t expected_session, uint64_t deadline, aica_completion_channel_t *out,
+    uint64_t *start_out, uint64_t *finish_out) {
+    snd_completion_request_t requests[2] = { {.channel = first}, {.channel = second} };
+    sample_pair_t pair;
+    if(!out || !start_out || !finish_out) { errno = EINVAL; return -1; }
+    if(snd_observation_batch_until(requests, count, expected_session, deadline,
+                                   save_sample, &pair) < 0) return -1;
+    for(unsigned i = 0; i < count; ++i) {
+        out[i] = pair.states[i];
+        start_out[i] = requests[i].started;
+        finish_out[i] = pair.finished[i];
+    }
+    return 0;
 }
 
 int snd_observation_completion_until(unsigned channel, uint32_t expected_session,
