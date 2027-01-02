@@ -1180,6 +1180,9 @@ void pvr_scene_begin_txr(pvr_ptr_t txr, uint32_t *rx, uint32_t *ry)
     This is the preferred render-to-texture API and does not require a
     screen-sized backing texture. The PVR will render into a region of render_w
     by render_h pixels, using stride_px pixels as the backing memory pitch.
+    Only tiles intersecting this area are rendered. The pixel clip limits
+    writes at partial edges. Use pvr_scene_set_region() before registration
+    to narrow the tile window further or pass NULL to restore this extent.
 
     render_w and render_h describe the area to draw. stride_px describes the
     number of pixels between rows in memory and must be greater than or equal

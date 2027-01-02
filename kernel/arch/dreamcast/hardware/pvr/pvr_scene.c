@@ -783,6 +783,9 @@ int pvr_scene_begin_rtt(pvr_ptr_t txr, uint32_t render_w,
     pvr_state.next_to_txr_addr = (uint32_t)(address - PVR_RAM_INT_BASE);
 
     pvr_state.next_to_texture = 1;
+    /* Pixel clipping alone still walks the display's entire region array.
+       Retain the full OPB layout and select only the tiles covering the RTT. */
+    pvr_state.window = pvr_rtt_window(render_w, render_h, pvr_state.fsaa);
     set_next_full_pixel_clip(render_w, render_h);
     set_next_default_background(render_w, render_h);
     pvr_status_advance();
@@ -954,16 +957,13 @@ int pvr_scene_set_region(const pvr_user_clip_t *tiles, bool defer_flip) {
         errno = ENOTSUP;
         return -1;
     }
-    unsigned cols = pvr_state.tw, rows = pvr_state.th;
-    if(pvr_state.next_to_texture) {
-        unsigned width = pvr_state.fsaa ? 16u : 32u;
-        cols = (pvr_state.next_to_txr_w + width - 1u) / width;
-        rows = (pvr_state.next_to_txr_h + 31u) / 32u;
-    }
-    pvr_region_window_t window = {0, 0, cols - 1u, rows - 1u, false};
+    pvr_region_window_t window = {0, 0, pvr_state.tw - 1u, pvr_state.th - 1u, false};
+    if(pvr_state.next_to_texture)
+        window = pvr_rtt_window(pvr_state.next_to_txr_w, pvr_state.next_to_txr_h,
+                                pvr_state.fsaa);
     if(tiles) {
-        if(tiles->left > tiles->right || tiles->right >= cols ||
-           tiles->top > tiles->bottom || tiles->bottom >= rows) {
+        if(tiles->left > tiles->right || tiles->right > window.right ||
+           tiles->top > tiles->bottom || tiles->bottom > window.bottom) {
             errno = EINVAL;
             return -1;
         }
@@ -996,8 +996,7 @@ int pvr_scene_begin_rtt_rgb565(pvr_ptr_t target, uint32_t width, uint32_t height
         width = columns * 32u;
     if(rows < (height + 31u) / 32u)
         height = rows * 32u;
-    pvr_state.window.right = (width - 1u) / (pvr_state.fsaa ? 16u : 32u);
-    pvr_state.window.bottom = (height - 1u) / 32u;
+    pvr_state.window = pvr_rtt_window(width, height, pvr_state.fsaa);
     pvr_state.next_output.pack = 1; /* RGB565 */
     pvr_state.next_output.no_dither = true;
     return 0;

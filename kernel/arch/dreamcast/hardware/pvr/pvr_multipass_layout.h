@@ -67,6 +67,15 @@ typedef struct pvr_region_window {
     bool horizontal;
 } pvr_region_window_t;
 
+/* Nonzero output dimensions, in pixels. Pitch does not select tiles. */
+static inline pvr_region_window_t pvr_rtt_window(uint32_t width, uint32_t height,
+                                                  bool fsaa) {
+    pvr_region_window_t window = {
+        0, 0, (width - 1u) / (fsaa ? 16u : 32u), (height - 1u) / 32u, false
+    };
+    return window;
+}
+
 int pvr_ta_layout_build_window(uint32_t *regions, size_t capacity_words,
                                uint32_t opb_base, const pvr_ta_layout_t *layout,
                                const pvr_ta_pass_layout_t *passes,

@@ -330,6 +330,33 @@ static void test_rejections(void) {
     assert(errno == EOVERFLOW);
 }
 
+static void test_rtt_window(void) {
+    pvr_region_window_t window = pvr_rtt_window(1, 1, false);
+    assert(!window.left && !window.top && !window.right && !window.bottom);
+    window = pvr_rtt_window(17, 33, true);
+    assert(window.right == 1 && window.bottom == 1);
+    window = pvr_rtt_window(640, 480, true);
+    assert(window.right == 39 && window.bottom == 14);
+    window = pvr_rtt_window(256, 224, false);
+    assert(window.right == 7 && window.bottom == 6);
+
+    /* A 512x128 target on a 640x480 display. The last entry moves,
+       but the bin address still uses the full 20-column row stride. */
+    pvr_ta_pass_layout_t pass = { .opb_size = {32} };
+    pvr_ta_layout_t layout;
+    uint32_t words[6 + 20 * 15 * 6] = {0};
+    assert(!pvr_ta_layout_calculate(&layout, 20, 15, &pass, 1));
+    window = pvr_rtt_window(512, 128, false);
+    assert(!pvr_ta_layout_build_window(words, layout.region_words, 0x2000,
+                                      &layout, &pass, &window));
+    assert(words[64 * 6] == (EMPTY | 0x33c) && !words[65 * 6]);
+    assert(words[64 * 6 + 1] == 0x2000 + (3 * 20 + 15) * 32);
+    window = pvr_rtt_window(640, 480, false);
+    assert(!pvr_ta_layout_build_window(words, layout.region_words, 0x2000,
+                                      &layout, &pass, &window));
+    assert(!(words[64 * 6] & EMPTY) && (words[300 * 6] & EMPTY));
+}
+
 static void test_window_and_routes(void) {
     pvr_ta_pass_layout_t pass = {
         .opb_size = {32, 0, 64, 32, 0},
@@ -410,6 +437,7 @@ static void test_single_ta_layout(void) {
 
 int main(void) {
     test_single_ta_layout();
+    test_rtt_window();
     test_window_and_routes();
     test_scanout();
     test_one_pass_compatibility();
